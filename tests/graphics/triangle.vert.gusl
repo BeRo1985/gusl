@@ -1,0 +1,15 @@
+in(0) vec2 point;
+in(1) vec3 tint;
+out(0) vec3 vertexColor;
+out(1) flat uint objectID;
+push vec2 offset;
+
+T squared<T>(T value) {
+  return value * value;
+}
+
+vertex vec4 vertexMain() {
+  vertexColor = squared(tint);
+  objectID = instanceIndex;
+  return vec4(point + offset, 0, 1);
+}

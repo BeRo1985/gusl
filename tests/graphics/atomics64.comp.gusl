@@ -1,0 +1,8 @@
+buffer uint64 counts[];
+shared int64 scratch[1];
+
+kernel(1) void main() {
+  int64 prior = atomicMin(scratch[0], -2l);
+  uint64 saved = atomicAdd(counts[0], uint64(prior));
+  atomicCompareExchange(counts[1], saved, 0xfffffffffffffffful);
+}

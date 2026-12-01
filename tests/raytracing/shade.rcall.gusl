@@ -1,0 +1,4 @@
+import probe;
+callableData in Result callData;
+shaderRecord Result recordData;
+callable void main() { callData.value = recordData.value; }

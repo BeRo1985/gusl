@@ -1,0 +1,5 @@
+image2D r32ui counts;
+fragment sample_interlock_ordered void main() {
+  ivec2 coord = ivec2(fragCoord.xy);
+  imageStore(counts, coord, imageLoad(counts, coord) + uvec4(1u));
+}

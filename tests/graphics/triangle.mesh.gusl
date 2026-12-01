@@ -1,0 +1,15 @@
+import surface;
+payload DrawPayload draw;
+out Surface vertices[];
+
+mesh(3) triangles(maxVertices = 3, maxPrimitives = 1) void meshMain() {
+  setMeshOutputs(3u, 1u);
+  uint i = localIndex;
+  vec2 p = i == 0u ? vec2(-1, -1) : i == 1u ? vec2(1, -1) : vec2(0, 1);
+  meshPosition[i] = vec4(p, 0, 1);
+  vertices[i].color = vec3(1, 0, 0);
+  vertices[i].objectID = draw.ids[i];
+  if (i == 0u) {
+    primitiveIndices[0] = uvec3(0, 1, 2);
+  }
+}

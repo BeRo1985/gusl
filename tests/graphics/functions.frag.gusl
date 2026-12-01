@@ -1,0 +1,36 @@
+texture2D color;
+sampler linearFilter;
+sampler2D edges[4];
+buffer writeonly vec2 weightsOut[];
+in(0) vec2 uv;
+out(0) vec4 pixel;
+
+vec4 filtered(texture2D source, sampler filter, vec2 coord) {
+  return sample(source, filter, coord);
+}
+
+void edge(sampler2D source, vec2 coord, out vec2 found, inout float weight) {
+  found = sample(source, coord).rg;
+  weight += found.x;
+}
+
+vec2 lookup(sampler2D source, vec2 coord, inout float weight) {
+  vec2 found;
+  edge(source, coord, found, weight);
+  return found;
+}
+
+fragment void main() {
+  const float weights[2] = float[2](0.25, 0.75);
+  vec2 values[2] = vec2[2](uv, vec2(0));
+  int index = 0;
+  float weight = weights[1];
+  edge(edges[0], uv, values[index++].yx, weight);
+  edge(edges[0], uv, weightsOut[0], weight);
+  vec2 pair = lookup(edges[index], values[0], weight);
+  pixel = filtered(color, linearFilter, uv) + vec4(pair, weight, 1);
+  mat2x3 frame = outerProduct(vec3(uv, 1), pair);
+  vec3 direction = matrixCompMult(frame, frame) * pair;
+  pixel.xyz += faceforward(direction, vec3(uv, weight), direction);
+  pixel.xy += ldexp(asinh(sinh(uv)) + acosh(cosh(uv)) + atanh(uv * 0.5), sign(ivec2(uv)));
+}

@@ -1,0 +1,12 @@
+struct Varyings {
+  mat2x3 basis;
+  vec3 colors[2];
+};
+in(1) Varyings varyings;
+layout(location=8,component=0) in vec2 ab;
+layout(location=8,component=2) in vec2 cd;
+out(0) vec4 colors[2];
+fragment void main() {
+  colors[0] = vec4(varyings.colors[0], varyings.basis[2][1]);
+  colors[1] = vec4(varyings.colors[1], 1) + vec4(ab,cd);
+}

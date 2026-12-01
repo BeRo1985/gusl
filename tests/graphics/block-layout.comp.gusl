@@ -1,0 +1,28 @@
+uniform(0,0) std140 Scene {
+  layout(offset=16,align=32,column_major) mat2x3 bases[2];
+  layout(row_major) mat2x3 rows;
+} scene;
+
+buffer(0,1) std430 Result {
+  layout(offset=32,align=16,column_major) mat2x3 basis;
+  layout(offset=80) uint count;
+  layout(offset=96) uint pairs[][2];
+} target;
+
+kernel(1) void main() {
+  uint i = globalID.x % 2u;
+  target.basis = scene.bases[i];
+  target.basis[i].yx = scene.rows[i].xy;
+
+  uint step = 0u;
+  while (bool active = step++ < 2u) {
+    if (active) atomicAdd(target.count, 1u);
+  }
+  for (uint j = 0u; const bool active = j < 3u; j += uint(active)) {
+    if (j == 1u) continue;
+    atomicAdd(target.count, 2u);
+  }
+  for (int pair = 0; pair < target.pairs.length(); ++pair) {
+    target.pairs[pair][1] = uint(pair) + target.count;
+  }
+}

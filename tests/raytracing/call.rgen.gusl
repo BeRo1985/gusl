@@ -1,0 +1,3 @@
+import probe;
+callableData out Result args;
+rayGen void main() { executeCallable(0u, args); }

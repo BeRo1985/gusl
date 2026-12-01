@@ -1,0 +1,12 @@
+struct Varyings {
+  centroid noperspective vec3 uv;
+};
+in(0) Varyings surface;
+out(0) vec4 pixel;
+
+fragment early_fragment_tests void main() {
+  sampleMask[0] = sampleMaskIn[0] & 7;
+  vec3 smoothCoord = interpolateAtOffset(surface.uv, vec2(0));
+  vec2 edge = interpolateAtCentroid(surface.uv.yx) - interpolateAtSample(surface.uv.yx, sampleID);
+  pixel = vec4(smoothCoord + baryCoord, length(edge));
+}

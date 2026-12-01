@@ -1,0 +1,22 @@
+sampler3D volume;
+textureCube environment;
+sampler filterMode;
+sampler2DArray layers;
+samplerCubeArrayShadow depthMaps;
+utexture2DArray materialIDs;
+image3D readonly r32i voxels;
+in(0) vec3 position;
+out(0) vec4 pixel;
+
+fragment void main() {
+  vec3 dx = dFdx(position);
+  vec3 dy = dFdy(position);
+  vec4 color = sampleGrad(volume, position, dx, dy);
+  color += sampleBias(environment, filterMode, position, 0.25);
+  color += sampleGrad(layers, position, dx.xy, dy.xy);
+  float visibility = sample(depthMaps, vec4(position, 0.0), 0.5);
+  ivec3 extent = textureSize(materialIDs, 0);
+  uint material = texelFetch(materialIDs, extent - ivec3(1), 0).r;
+  int voxel = imageLoad(voxels, imageSize(voxels) - ivec3(1)).r;
+  pixel = color * visibility + vec4(float(material) + float(voxel));
+}

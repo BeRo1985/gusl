@@ -1,0 +1,11 @@
+import probe;
+accelerationStructure scene;
+buffer writeonly uint pixels[];
+rayPayload out Result payloadValue;
+
+rayGen void main() {
+  uint pixel = launchID.x;
+  traceRay(scene, probeRay(pixel), payloadValue, flags: rayFlagsNoOpaque, mask: 255u,
+           hitOffset: 0u, hitStride: 0u, missIndex: 0u);
+  pixels[pixel] = payloadValue.value;
+}

@@ -1,0 +1,24 @@
+layout(binding=0,offset=4) uniform atomic_uint;
+layout(binding=0) uniform atomic_uint counter, bins[2];
+buffer writeonly uint observed[];
+
+uint next(atomic_uint element) {
+  return atomicCounterIncrement(element);
+}
+
+kernel(1) void main() {
+  observed[0] = next(counter);
+  observed[1] = atomicCounterDecrement(counter);
+  observed[2] = atomicCounterAdd(counter, 4u);
+  observed[3] = atomicCounterSubtract(counter, 2u);
+  observed[4] = atomicCounterMin(counter, 6u);
+  observed[5] = atomicCounterMax(counter, 9u);
+  observed[6] = atomicCounterAnd(counter, 3u);
+  observed[7] = atomicCounterOr(counter, 8u);
+  observed[8] = atomicCounterXor(counter, 7u);
+  observed[9] = atomicCounterExchange(counter, 3u);
+  observed[10] = atomicCounterCompSwap(counter, 3u, 42u);
+  observed[11] = next(bins[globalID.x + 1u]);
+  memoryBarrierAtomicCounter();
+  observed[12] = atomicCounter(counter);
+}

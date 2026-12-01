@@ -1,0 +1,12 @@
+subroutine uint MapValue(uint);
+layout(index=2) subroutine(MapValue) uint twice(uint x) {
+  return 2u * x;
+}
+subroutine(MapValue) uint increment(uint x) {
+  return x + 1u;
+}
+layout(location=0) subroutine uniform MapValue transform[2];
+buffer uint values[];
+kernel(1) void main() {
+  values[0] = transform[0](transform[localIndex + 1u](values[0]));
+}

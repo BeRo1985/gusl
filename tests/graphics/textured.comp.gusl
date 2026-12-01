@@ -1,0 +1,8 @@
+buffer writeonly vec4 pixels[];
+texture2D(4,17) sourceImage;
+sampler(0,0) filterMode;
+push float lod;
+
+kernel(1) void main() {
+  pixels[globalID.x] = sampleLod(sourceImage, filterMode, vec2(0.5), lod);
+}

@@ -1,0 +1,13 @@
+sampler2D surface;
+in(0) vec2 uv;
+out(0) vec4 pixel;
+
+fragment void main() {
+  const ivec2 offset = ivec2(1,-1);
+  const ivec2 offsets[4] = ivec2[4](offset, ivec2(1), ivec2(0,1), ivec2(-1));
+  pixel = textureGather(surface, uv, 2) + textureGatherOffset(surface, uv, offset);
+  pixel += textureGatherOffsets(surface, uv, offsets, 1);
+  pixel += textureLodOffset(surface, uv, 1, offset) + textureOffset(surface, uv, offset);
+  pixel += textureGradOffset(surface, uv, dFdxFine(uv), dFdyCoarse(uv), offset);
+  pixel += texelFetchOffset(surface, ivec2(fragCoord.xy), 1, offset);
+}

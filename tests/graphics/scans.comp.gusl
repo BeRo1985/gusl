@@ -1,0 +1,14 @@
+buffer uvec4 results[];
+kernel(32) void main() {
+  uvec4 ballot = subgroupBallot(localIndex < 17u);
+  uint prefix = subgroupExclusiveAdd(localIndex);
+  uint product = subgroupInclusiveMul(1u + localIndex);
+  uint bits = subgroupExclusiveAnd(localIndex) ^ subgroupInclusiveOr(localIndex);
+  bits ^= subgroupXor(bits) | subgroupAnd(bits) | subgroupOr(bits);
+  if ((localIndex & 1u) != 0u) {
+    bits += subgroupExclusiveMax(localIndex) + subgroupInclusiveMin(bits) + subgroupExclusiveXor(bits);
+  }
+  if (subgroupElect()) {
+    results[groupID.x + subgroupID] = ballot + uvec4(prefix,product,bits,localID.y);
+  }
+}

@@ -1,0 +1,3 @@
+import probe;
+rayPayload in Result payloadValue;
+miss void main() { payloadValue.value = 0u; }

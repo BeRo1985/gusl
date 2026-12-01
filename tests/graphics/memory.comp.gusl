@@ -1,0 +1,28 @@
+buffer(0,0) coherent restrict readonly uint source[];
+buffer(0,1) volatile writeonly uint result[];
+uimage2D(0,2) coherent restrict r32ui texels;
+shared uint count;
+shared uint rows[2][3];
+uint invocationValue = 2u;
+uint saved;
+
+void saveValue(uint value) {
+  saved = value + invocationValue;
+}
+
+kernel(4) void main() {
+  if (localIndex == 0u) {
+    count = source[0] + workgroupSize.x;
+    atomicCompSwap(count,0u,1u);
+  }
+  barrier();
+  uint previous = 0u;
+  if ((localIndex == 0u) ^^ false || localIndex != 0u) {
+    previous = (previous++, atomicAdd(count, 1u));
+  }
+  rows[localIndex & 1u][localIndex >> 1u] = previous;
+  barrier();
+  saveValue(rows[localIndex & 1u][localIndex >> 1u]);
+  result[localIndex] = saved + count;
+  imageStore(texels, ivec2(localIndex,0), uvec4(previous));
+}

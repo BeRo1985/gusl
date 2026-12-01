@@ -1,0 +1,22 @@
+sampler2DMSArray samples;
+samplerBuffer vertices;
+sampler2DArray colors;
+image2DMS readonly r32ui stencil;
+
+in(0) centroid noperspective vec2 uv;
+out(0) vec4 pixel;
+
+vec2 lookup(sampler2DArray source, in vec2 coord, out int levels) {
+  levels = textureQueryLevels(source);
+  return textureQueryLod(source, coord);
+}
+
+fragment early_fragment_tests void main() {
+  int levels;
+  vec2 lod = lookup(colors, uv, levels);
+  int sampleCount = textureSamples(samples);
+  pixel = texelFetch(samples, ivec3(0), sampleID) + texelFetch(vertices, textureSize(vertices) - 1);
+  pixel += vec4(lod, samplePosition) + vec4(float(levels + sampleCount));
+  pixel.r += float(imageLoad(stencil, ivec2(0), imageSamples(stencil) - 1).x);
+  fragDepth = 0.5;
+}

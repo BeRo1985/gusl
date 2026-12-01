@@ -1,0 +1,13 @@
+sampler1D ramp;
+sampler3D volume;
+sampler2D image;
+samplerCube env;
+sampler1DShadow shadow;
+sampler2DShadow depth;
+
+fragment void main() {
+  vec4 coord = gl_TexCoord[0];
+  gl_FragColor = texture1DProj(ramp, coord) + texture3DProjLod(volume, coord, 1);
+  gl_FragColor += texture2D(image, coord.xy) + textureCubeLod(env, coord.xyz, 1);
+  gl_FragColor += shadow1DLod(shadow, coord.xyz, 0) + shadow2DProj(depth, coord);
+}

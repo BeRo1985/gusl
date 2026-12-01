@@ -1,0 +1,19 @@
+buffer uvec4 results[];
+buffer writeonly int exponents[];
+kernel(1) void main() {
+  uvec2 x = results[0].xy;
+  uvec2 y = results[0].zw;
+  uvec2 hi, lo, carry, borrow;
+  umulExtended(x, y, hi, lo);
+  results[1] = uvec4(hi, lo);
+  results[2].xy = uaddCarry(x, y, carry);
+  results[2].zw = usubBorrow(x, y, borrow);
+  results[3] = uvec4(carry, borrow);
+  ivec2 signedHi, signedLo;
+  imulExtended(ivec2(x), ivec2(y), signedHi, signedLo);
+  results[4] = uvec4(uvec2(signedHi), uvec2(signedLo));
+  vec2 whole;
+  vec2 fraction = modf(vec2(4.5,-1.75), whole.yx);
+  float mantissa = frexp(whole.y, exponents[0]);
+  results[5] = floatBitsToUint(vec4(fraction, whole.x, mantissa));
+}

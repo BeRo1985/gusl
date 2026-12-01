@@ -1,0 +1,5 @@
+hitAttribute vec2 attrib;
+intersection void main() {
+  attrib = vec2(0.25, 0.5);
+  reportIntersection(1.0, 0u);
+}

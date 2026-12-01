@@ -1,0 +1,4 @@
+fragment void main() {
+  gl_LightSourceParameters light = gl_LightSource[0];
+  gl_FragColor = gl_Color * light.diffuse + gl_TexCoord[0] * gl_Fog.color;
+}

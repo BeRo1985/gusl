@@ -1,0 +1,15 @@
+texture2D color;
+sampler filter;
+sampler1D ramp;
+sampler2DShadow depth;
+in(0) vec4 uvq;
+out(0) vec4 pixel;
+
+fragment void main() {
+  pixel = textureProj(color,filter,uvq.xyw);
+  pixel += textureProjLodOffset(color,filter,uvq,1.0,ivec2(1,-1));
+  pixel += textureProjGradOffset(color,filter,uvq,dFdx(uvq.xy),dFdy(uvq.xy),ivec2(0,1));
+  pixel += textureProjOffset(color,filter,uvq,ivec2(0),0.25);
+  pixel += textureProj(ramp,uvq) + textureProj(ramp,uvq.xw);
+  pixel += vec4(textureProj(depth,uvq));
+}

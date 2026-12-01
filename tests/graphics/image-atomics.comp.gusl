@@ -1,0 +1,15 @@
+image2D r32ui counts;
+buffer uint values[];
+
+kernel(1) void main() {
+  ivec2 coord = ivec2(globalID.xy);
+  uint previous = imageAtomicAdd(counts, coord, 1u);
+  previous += imageAtomicMin(counts, coord, 12u);
+  previous += imageAtomicMax(counts, coord, 4u);
+  previous += imageAtomicAnd(counts, coord, 15u);
+  previous += imageAtomicOr(counts, coord, 2u);
+  previous += imageAtomicXor(counts, coord, 8u);
+  previous += imageAtomicExchange(counts, coord, 7u);
+  values[globalID.x] = previous + imageAtomicCompSwap(counts, coord, 7u, 3u);
+  memoryBarrierImage();
+}

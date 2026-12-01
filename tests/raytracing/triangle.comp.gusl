@@ -1,0 +1,10 @@
+import inlineQuery;
+accelerationStructure scene;
+buffer writeonly uint pixels[];
+
+kernel(1) void main() {
+  uint pixel = globalID.x;
+  rayQuery q;
+  rayQueryInit(q, scene, probeRay(pixel), mask: 255u, flags: rayFlagsNoOpaque | rayFlagsSkipAABBs);
+  pixels[pixel] = finishQuery(q);
+}

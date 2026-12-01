@@ -1,0 +1,4 @@
+out(0) vec4 pixel;
+fragment void main() {
+  pixel = vec4(pointCoord, float(primitiveID), float(layer + viewportIndex));
+}

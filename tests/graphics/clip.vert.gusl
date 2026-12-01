@@ -1,0 +1,7 @@
+in(0) vec3 position;
+vertex clip_distances(2) vec4 main() {
+  pointSize = 1.0;
+  clipDistance[0] = position.x;
+  clipDistance[1] = position.y;
+  return vec4(position, 1);
+}

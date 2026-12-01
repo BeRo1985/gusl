@@ -1,0 +1,10 @@
+struct Result { uint value; };
+
+ray probeRay(uint pixel) {
+  return ray(vec3(pixel == 0u ? 0.0 : 4.0, 0, -1), 0.0, vec3(0, 0, 1), 10.0);
+}
+
+// A central hit has weights (0.25, 0.5) and an instance custom index of 7.
+uint hitValue(vec2 bary, uint instance) {
+  return instance + uint(bary.x * 100.0) + uint(bary.y * 100.0);
+}

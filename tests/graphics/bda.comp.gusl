@@ -1,0 +1,38 @@
+buffer_reference(align=16) readonly Vertex VertexRef;
+buffer_reference(align=16) Vertex WritableVertexRef;
+buffer_reference(align=4) uint CounterRef;
+
+struct Vertex {
+  vec3 position;
+  uint material;
+};
+
+push VertexRef vertices;
+push uvec2 destination;
+push CounterRef counters;
+
+Vertex readVertex(VertexRef source, uint index) {
+  return source[index];
+}
+
+kernel(1) void main() {
+  uint index = globalID.x;
+  Vertex v = readVertex(vertices, index);
+  Vertex first = load<Vertex>(uvec2(vertices));
+  WritableVertexRef outputVertices = WritableVertexRef(destination);
+  outputVertices[index] = v;
+  outputVertices[index].position.xy = v.position.yx;
+  outputVertices[index].material += first.material;
+  outputVertices[index].position.z = index < 4u ? v.position.z : load<float>(uvec2(0));
+  if (index == 0u) {
+    store<uint>(uvec2(counters), first.material);
+    counters[1] = 10u;
+    atomicAdd(counters[1], 3u);
+    uint cursor = 1u;
+    counters[cursor++] += 2u;
+    uint beforeOr = atomicOr(counters[1], 16u);
+    uint beforeAnd = atomicAnd(counters[1], 30u);
+    uint beforeXor = atomicXor(counters[1], 3u);
+    counters[2] = cursor + beforeOr + beforeAnd + beforeXor;
+  }
+}

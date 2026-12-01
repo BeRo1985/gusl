@@ -1,0 +1,28 @@
+struct Params {
+  uint tag;
+  u64vec3 masks[2];
+};
+
+uniform Params params;
+buffer uint64 words[];
+buffer int64 signedWords[];
+
+A mixBits<A,B>(A bits, B offset) {
+  return bits ^ (A(offset) << 33);
+}
+
+T add<T>(T a, T b) {
+  return a + b;
+}
+
+kernel(1) void main() {
+  uint64 bits = mixBits(params.masks[1].y, 3u);
+  uint64 mask = 18446744073709551615ul;
+  words[0] = (bits & mask) / 0x100000001ul;
+  int64 delta = add(int64(-3), -1l);
+  signedWords[0] = mixBits(delta, 2u) >> 3;
+  words[1] = uint64(int(-2)) + uint64(add(ivec2(1),ivec2(2)).x);
+  signedWords[1] = int64(uint(words[0])) + int64(words[1] > bits);
+  signedWords[1] += signedWords[0] % 5l;
+  signedWords[1] += delta % int64(params.tag);
+}

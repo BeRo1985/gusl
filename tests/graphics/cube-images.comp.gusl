@@ -1,0 +1,11 @@
+iimageCube readonly rg16i faces;
+imageCubeArray writeonly rg16f filtered;
+uimageCubeArray r32ui counts;
+buffer uint dimensions[];
+
+kernel(1) void main() {
+  ivec3 coord = ivec3(0,0,int(globalID.x));
+  ivec4 texel = imageLoad(faces, ivec3(coord.xy, coord.z % 6));
+  imageStore(filtered, coord, vec4(texel));
+  dimensions[0] = uint(imageSize(filtered).z) + imageAtomicAdd(counts, coord, 1u);
+}

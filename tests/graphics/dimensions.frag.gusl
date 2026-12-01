@@ -1,0 +1,12 @@
+sampler1D ramp;
+sampler1DArray curves;
+image1D readonly r32ui counters;
+out(0) vec4 pixel;
+fragment void main() {
+  float p = fragCoord.x;
+  vec2 slice = vec2(p,0);
+  pixel = textureOffset(ramp,p,1) + sampleLod(curves,slice,0);
+  pixel += texelFetchOffset(curves,ivec2(0),0,-1);
+  pixel += vec4(float(textureSize(ramp,0) + textureSize(curves,0).y + textureQueryLevels(ramp)));
+  pixel += vec4(float(imageLoad(counters,0).x));
+}

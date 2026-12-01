@@ -1,0 +1,9 @@
+import probe;
+rayPayload in Result payloadValue;
+hitAttribute vec2 bary;
+closestHit void main() {
+  vec4 origin = objectToWorld * vec4(0, 0, 0, 1);
+  vec4 local = worldToObject * origin;
+  if (origin.z != 2.0 || local.z != 0.0) { payloadValue.value = 1u; return; }
+  payloadValue.value = uint(rayTMax) + hitValue(bary, instanceCustomIndex);
+}

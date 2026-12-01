@@ -1,0 +1,14 @@
+buffer double values[];
+spec double scale = -1.0000000000000002LF;
+kernel(1) void main() {
+  double next = 1.0000000000000002LF;
+  dmat2x3 matrix = dmat2x3(next, 2, 3, 4, 5, 6);
+  matrix *= dmat2(next);
+  matrix *= scale;
+  dvec3 value = matrix * dvec2(next, values[0]);
+  matrix += outerProduct(value, dvec2(next, scale));
+  matrix = matrixCompMult(matrix, matrix);
+  dmat3x2 reverse = transpose(matrix);
+  values[0] = fma(next, next, (reverse * value)[1]) + determinant(dmat2(next)) + (values[0] % next);
+  values[1] = ldexp(packDouble2x32(unpackDouble2x32(values[0])), 2);
+}

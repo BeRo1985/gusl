@@ -1,0 +1,23 @@
+in(0) vec2 uv;
+push int limit;
+out(0) vec4 pixel;
+
+fragment void main() {
+  float width = fwidth(uv.x);
+  int index = 0;
+  do {
+    ++index;
+    switch (index) {
+      case 1:
+        continue;
+      case 2:
+        width += 1.0;
+      case 3:
+        width += 0.5;
+        break;
+      default:
+        discard;
+    }
+  } while (index < limit);
+  pixel = vec4(width * 0.125);
+}

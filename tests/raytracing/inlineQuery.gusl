@@ -1,0 +1,16 @@
+import probe;
+
+uint finishQuery(rayQuery q) {
+  while (rayQueryProceed(q)) {
+    if (rayQueryCandidateType(q) == hitTriangle && rayQueryFlags(q) == (rayFlagsNoOpaque | rayFlagsSkipAABBs)) {
+      rayQueryConfirmTriangle(q);
+    }
+  }
+  if (rayQueryCommittedType(q) == hitTriangle) {
+    vec4 origin = rayQueryCommittedObjectToWorld(q) * vec4(0, 0, 0, 1);
+    vec4 local = rayQueryCommittedWorldToObject(q) * origin;
+    if (origin.z != 2.0 || local.z != 0.0) { return 1u; }
+    return uint(rayQueryCommittedT(q)) + hitValue(rayQueryCommittedBarycentrics(q), rayQueryCommittedInstanceCustomIndex(q));
+  }
+  return 0u;
+}

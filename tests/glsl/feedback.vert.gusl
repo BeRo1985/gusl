@@ -1,0 +1,15 @@
+struct Capture {
+  vec2 position;
+  float weight;
+};
+layout(xfb_buffer=1,xfb_stride=24) out;
+layout(location=0,xfb_offset=4) out Capture captured;
+layout(xfb_buffer=0,xfb_offset=0) out(2) flat uint serial;
+
+vertex vec4 main() {
+  float index = float(vertexIndex);
+  captured.position = vec2(index, index + 10.0);
+  captured.weight = index + 20.0;
+  serial = vertexIndex;
+  return vec4(0,0,0,1);
+}

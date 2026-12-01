@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if (( $# != 0 )) && [[ $# != 1 || $1 != --vulkan ]] && [[ $# != 2 || $1 != --metal-ssh || -z ${2:-} || ${2:-} == -* ]]; then
+  echo "Usage: $0 [--vulkan | --metal-ssh [user@]mac-host]" >&2
+  exit 2
+fi
+
+graphics_dir="$(cd "$(dirname "$0")" && pwd)"
+root="$(cd "$graphics_dir/../.." && pwd)"
+work="$(mktemp -d)"
+trap 'rm -rf -- "$work"' EXIT
+
+fpc -B -O3 -Fu"$root/src" -Fi"$root/src" -FU"$work" -FE"$work" "$graphics_dir/graphics.dpr"
+"$work/graphics" "$graphics_dir" "$work"
+
+environments=(vulkan1.1 vulkan1.1spv1.4 vulkan1.2 vulkan1.3)
+for index in "${!environments[@]}"; do
+  stages=(vertex fragment samplefrag samplecomp control textures wide atomics64 tables
+          bda bdawide bdanodes bdamatrix bdanarrow bdanarrowwide bdashort bdashortwide bdaatomic64 bdavertex)
+  if (( index >= 1 )); then
+    stages+=(task mesh direct blockvert blockfrag lines points primitivefrag bdamesh bdahit)
+  fi
+  for stage in "${stages[@]}"; do
+    spirv-val --target-env "${environments[$index]}" "$work/$stage$index.spv"
+  done
+done
+spirv-val --target-env vulkan1.1 "$work/std140.spv"
+for shader in functions.frag dimensions.frag projected.frag multisample.frag ms-storage.comp image-atomics.comp gather.frag raster.frag bary-both.frag clip.vert interlock.frag scans.comp fp64.comp demote.frag decompose.comp cube-images.comp relational.comp stage-arrays.vert stage-arrays.frag stage-double.vert; do
+  spirv-val --target-env vulkan1.2 "$work/$shader.spv"
+  glslangValidator "$work/$shader"
+done
+glslangValidator -l "$work/stage-arrays.vert" "$work/stage-arrays.frag"
+spirv-val --target-env vulkan1.2 "$work/memory.comp.spv"
+glslangValidator "$work/memory.comp"
+spirv-val --target-env vulkan1.2 "$work/dual-source.frag.spv"
+glslangValidator "$work/dual-source.frag"
+for shader in draw.vert draw.frag cull.vert coordinates.frag; do
+  spirv-val --target-env vulkan1.2 "$work/$shader.spv"
+  glslangValidator "$work/$shader"
+done
+glslangValidator "$work/sample-count.frag"
+spirv-val --target-env vulkan1.2 "$work/subpass.frag.spv"
+spirv-val --target-env vulkan1.2 "$work/view.vert.spv"
+spirv-val --target-env vulkan1.2 "$work/feedback.vert.spv"
+spirv-val --target-env vulkan1.1 "$work/nested.spv"
+spirv-val --target-env vulkan1.1 "$work/block-layout.comp.spv"
+glslangValidator "$work/block-layout.comp"
+spirv-val --target-env vulkan1.1 "$work/coherent-matrix.spv"
+spirv-val --target-env vulkan1.1 "$work/grid-std140.spv"
+spirv-val --target-env vulkan1.1 "$work/storage-std140.spv"
+spirv-val --target-env vulkan1.1 "$work/storage-std430.spv"
+spirv-val --target-env vulkan1.1 --scalar-block-layout "$work/storage-scalar.spv"
+for shader in "$work"/storage-*.comp; do
+  glslangValidator "$shader"
+done
+spirv-val --target-env vulkan1.1 --uniform-buffer-standard-layout "$work/grid-std430.spv"
+glslangValidator "$work/grid-std140.comp"
+# glslang does not implement GL_NV_uniform_buffer_std430_layout. The desktop
+# runtime suite exercises std430 uniform blocks when the driver exposes it.
+for shader in "$work"/formats-*.comp; do
+  spirv-val --target-env vulkan1.2 "$shader.spv"
+  glslangValidator "$shader"
+done
+spirv-val --target-env vulkan1.1 --uniform-buffer-standard-layout "$work/std430.spv"
+spirv-val --target-env vulkan1.1 --scalar-block-layout "$work/scalar.spv"
+spirv-val --target-env vulkan1.3 --scalar-block-layout "$work/wide-scalar.spv"
+glslangValidator "$work/std140.comp"
+glslangValidator "$work/control.frag"
+glslangValidator "$work/textures.frag"
+glslangValidator "$work/wide.comp"
+glslangValidator "$work/atomics64.comp"
+glslangValidator "$work/tables.comp"
+if [[ ${1:-} == --vulkan ]]; then
+  "${CXX:-c++}" -std=c++17 -O2 "$graphics_dir/bda.cpp" -lvulkan -o "$work/bda"
+  "$work/bda" "$work/bda2.spv" "$work/bdawide2.spv"
+fi
+metal_check='
+  failed=0
+  for shader in ./*.metal; do
+    echo "Compiling $shader on $(hostname)"
+    IFS= read -r first_line < "$shader"
+    case "$first_line" in
+      "#if __METAL_VERSION__ < 320") standard=metal3.2 ;;
+      "#if __METAL_VERSION__ < 400") standard=metal4.0 ;;
+      *) standard=metal3.1 ;;
+    esac
+    if ! xcrun -sdk macosx metal -std="$standard" -fpreserve-invariance -c "$shader" -o "$shader.air" ||
+       ! xcrun -sdk macosx metallib "$shader.air" -o "$shader.metallib"; then
+      failed=$((failed+1))
+    fi
+  done
+  if [ "$failed" -ne 0 ]; then
+    echo "Metal compilation or linking failed for $failed shader(s)" >&2
+    exit 1
+  fi'
+if [[ "$(uname -s)" == Darwin ]]; then
+  (cd "$work" && sh -c "$metal_check")
+fi
+if [[ ${1:-} == --metal-ssh ]]; then
+  (
+    cd "$work"
+    tar -cf - ./*.metal
+  ) | ssh -T -- "$2" 'set -eu
+    work=$(mktemp -d)
+    trap '\''rm -rf -- "$work"'\'' EXIT
+    cd "$work"
+    tar -xf -
+  '"$metal_check"
+fi
+echo 'graphics: all checks passed'

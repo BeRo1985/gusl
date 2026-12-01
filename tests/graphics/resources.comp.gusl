@@ -1,0 +1,16 @@
+struct Params {
+  float weights[2];
+  mat2 basis;
+  float bias;
+  vec3 color;
+};
+
+uniform(2,7) Params scene;
+image2D(0,4) readonly rgba32f sourceImage;
+image2D(0,5) writeonly rgba32f destination;
+
+kernel(1) void main() {
+  ivec2 pixel = ivec2(globalID.xy);
+  vec4 value = imageLoad(sourceImage, pixel);
+  imageStore(destination, pixel, value + vec4(scene.color, scene.weights[1] + scene.basis[1].y + scene.bias));
+}

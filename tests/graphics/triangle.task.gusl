@@ -1,0 +1,8 @@
+import surface;
+payload DrawPayload draw;
+push uint visible;
+
+task(3) void taskMain() {
+  draw.ids[localIndex] = groupID.x;
+  emitMeshTasks(visible == 0u ? 0u : 1u, 1u, 1u);
+}

@@ -1,0 +1,16 @@
+struct Cell { uint value; uint padding[3]; };
+spec uint lanes = 4u;
+buffer Cell cells[];
+shared uint groupValues[lanes];
+push uint addend;
+kernel(lanes) void main() {
+  uint i = localIndex;
+  uint j = globalID.x;
+  groupValues[i] = cells[j].value + addend;
+  barrier();
+  mat2 transform = mat2(1, 2, 3, 4);
+  vec2 p = transform * vec2(1, 2);
+  uint value = groupValues[lanes - 1u - i] + uint(p.x);
+  value /= (i == 0u ? 0u : 2u);
+  cells[j].value = value;
+}

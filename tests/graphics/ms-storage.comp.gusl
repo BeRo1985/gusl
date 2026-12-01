@@ -1,0 +1,8 @@
+image2DMSArray r32ui counts;
+kernel(1) void main() {
+  int last = imageSamples(counts) - 1;
+  ivec3 p = ivec3(0);
+  uint previous = imageAtomicCompSwap(counts, p, last, 2u, 3u);
+  uvec4 value = imageLoad(counts, p, last);
+  imageStore(counts, p, 0, value + uvec4(previous));
+}

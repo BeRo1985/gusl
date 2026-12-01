@@ -1,0 +1,15 @@
+sampler2D(3,19) albedo;
+texture2D(1,7) detail;
+sampler(2,7) pointFilter;
+sampler(2,20) smoothFilter;
+out(0) vec4 pixel;
+
+vec4 readDetail(vec2 uv) {
+  return sampleLod(detail, pointFilter, uv, 0.0);
+}
+
+fragment void main() {
+  vec2 uv = vec2(0.5);
+  pixel = vec4(sample(albedo, uv).r, readDetail(uv).g,
+               textureProj(detail, smoothFilter, vec4(uv * 2.0, 0.25, 2.0)).b, readDetail(uv).a);
+}

@@ -1,0 +1,5 @@
+hitAttribute vec2 attrib;
+anyHit void main() {
+  if (attrib.x < 0.0) { ignoreIntersection(); }
+  if (attrib.y > 0.0) { terminateRay(); }
+}

@@ -1,0 +1,5 @@
+vertex vec4 main() {
+  layer = int(baseInstance);
+  viewportIndex = baseVertex < 0 ? 1 : 0;
+  return vec4(float(vertexIndex), 0, 0, 1);
+}

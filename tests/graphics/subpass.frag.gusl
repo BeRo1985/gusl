@@ -1,0 +1,6 @@
+subpassInputMS(1,2,3) color;
+out(0) vec4 pixel;
+
+fragment early_fragment_tests void main() {
+  pixel = subpassLoad(color, sampleID);
+}
