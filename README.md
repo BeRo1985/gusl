@@ -19,6 +19,26 @@ The compiler exposes resource bindings, buffer layouts, specialization constants
 interfaces through reflection. The host chooses the output target and available device features.
 Feature support is specific to each target.
 
+## Optimization
+
+`TGUSLCompiler.OptimizeAST` and `TGUSLCompiler.OptimizeSPIRV` are independent and both default
+to `false`. Set either property before `Compile`, or set the corresponding fields in `TGUSLOptions`.
+
+The AST pass runs after type checking for every target. It folds scalar integer and Boolean
+expressions, simplifies short-circuit expressions with a known left operand and selects constant
+`if` branches. Specialization constants retain their pipeline-time values.
+
+The SPIR-V pass removes unused arithmetic, conversions and composite operations from the emitted
+module before validation. It preserves descriptor bindings, push offsets, specialization IDs and
+stage interfaces. Both passes run inside the Pascal compiler.
+
+The SPIR-V writer represents mutable locals as function variables with explicit loads and stores.
+The built-in optimizer removes dead instructions. Promotion of locals to SSA and insertion of phi
+nodes are left to downstream optimizers and drivers.
+
+Run `bash tests/optimizer/run.sh` to check all four configurations. Add `--vulkan` to dispatch
+the compute shader with default and overridden specialization values and verify buffer readback.
+
 ## Compiling a shader
 
 This Free Pascal program compiles a compute shader and writes its SPIR-V module. Build it

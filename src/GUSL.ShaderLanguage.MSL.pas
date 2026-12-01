@@ -1443,6 +1443,9 @@ begin
   case Literal.Kind of
    TGUSLLiteralKind.Int:begin
     result:=TGUSLUTF8String(IntToStr(Literal.IntValue));
+    if Literal.IntValue<0 then begin
+     result:='('+result+')';
+    end;
    end;
    TGUSLLiteralKind.UInt:begin
     result:=TGUSLUTF8String(IntToStr(Literal.IntValue))+'u';

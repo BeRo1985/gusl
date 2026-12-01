@@ -79,6 +79,8 @@ end;
 
 procedure Compile(const aCompiler:TGUSLCompiler;const aSource:UTF8String;const aTarget:TGUSLTarget);
 begin
+ aCompiler.OptimizeAST:=GetEnvironmentVariable('GUSL_TEST_OPTIMIZE_AST')='1';
+ aCompiler.OptimizeSPIRV:=GetEnvironmentVariable('GUSL_TEST_OPTIMIZE_SPIRV')='1';
  if not aCompiler.Compile(aSource,aTarget) then begin
   raise Exception.CreateFmt('%d:%d %s',[aCompiler.ErrorLine,aCompiler.ErrorColumn,String(aCompiler.ErrorMessage)]);
  end;

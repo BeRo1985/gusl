@@ -422,6 +422,8 @@ type
        // Whether the names of functions and variables go into the SPIR-V
        DebugNames:boolean;
        MSLArgumentBuffers:boolean;
+       OptimizeAST:boolean;
+       OptimizeSPIRV:boolean;
 
        // SPIR-V 1.3, no capabilities, no library, with names
        class function Default:TGUSLOptions; static;
@@ -1293,6 +1295,8 @@ begin
  result.ModuleSource:=nil;
  result.DebugNames:=true;
  result.MSLArgumentBuffers:=false;
+ result.OptimizeAST:=false;
+ result.OptimizeSPIRV:=false;
 end;
 
 function GUSLVersionText(const aVersion:TGUSLSPIRVVersion):TGUSLUTF8String;

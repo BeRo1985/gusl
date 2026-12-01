@@ -92,6 +92,7 @@ begin
  Library_:=TGUSLLibrary.Create;
  Mapping:=TStringList.Create;
  try
+  Compiler.OptimizeAST:=GetEnvironmentVariable('GUSL_TEST_OPTIMIZE_AST')='1';
   Compiler.ModuleSource:=Library_.Resolve;
   Library_.Add('surface',LoadSource('../graphics/surface.gusl'));
   Compiler.Capabilities:=[TGUSLCapability.TaskShader,TGUSLCapability.MeshShader,TGUSLCapability.RayQuery,TGUSLCapability.RayTracingPipeline];

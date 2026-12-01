@@ -105,6 +105,8 @@ begin
  Compiler:=TGUSLCompiler.Create;
  Library_:=TGUSLLibrary.Create;
  try
+  Compiler.OptimizeAST:=GetEnvironmentVariable('GUSL_TEST_OPTIMIZE_AST')='1';
+  Compiler.OptimizeSPIRV:=GetEnvironmentVariable('GUSL_TEST_OPTIMIZE_SPIRV')='1';
   Compiler.Version:=high(TGUSLSPIRVVersion);
   Library_.Add('probe',LoadSource('probe.gusl'));
   Library_.Add('inlineQuery',LoadSource('inlineQuery.gusl'));

@@ -416,6 +416,8 @@ type // How a kernel may use a buffer
        property Capabilities:TGUSLCapabilities read fOptions.Capabilities write fOptions.Capabilities;
        property ModuleSource:TGUSLModuleSource read fOptions.ModuleSource write fOptions.ModuleSource;
        property DebugNames:boolean read fOptions.DebugNames write fOptions.DebugNames;
+       property OptimizeAST:boolean read fOptions.OptimizeAST write fOptions.OptimizeAST;
+       property OptimizeSPIRV:boolean read fOptions.OptimizeSPIRV write fOptions.OptimizeSPIRV;
        property Validate:boolean read fValidate write fValidate;
        // Continues after independent statement errors in the parser and checker.
        property CollectDiagnostics:boolean read fCollectDiagnostics write fCollectDiagnostics;
@@ -441,6 +443,9 @@ function GUSLCheckGraphicsInterface(const aVertex,aFragment:TGUSLReflection;out 
 function GUSLWordsToBytes(const aWords:TGUSLWords):TGUSLUInt8DynamicArray;
 
 implementation
+
+uses GUSL.ShaderLanguage.ASTOptimizer,
+     GUSL.ShaderLanguage.SPIRVOptimizer;
 
 function GUSLCheckTaskMeshInterface(const aTask,aMesh:TGUSLReflection;out aMessage:string):boolean;
 begin
@@ -1178,6 +1183,9 @@ begin
   Program_:=GUSLCheck(aSource,fOptions,aTarget,Issues);
 
   try
+   if fOptions.OptimizeAST then begin
+    GUSLOptimizeAST(Program_);
+   end;
    if aTarget=TGUSLTarget.GLSL then begin
     fGLSL:=GUSLWriteGLSL(Program_,Extensions_);
     Reflect(Program_,nil,Extensions_);
@@ -1186,6 +1194,9 @@ begin
     Reflect(Program_,nil,nil);
    end else begin
     fWords:=GUSLWriteSPIRV(Program_,Capabilities_,Extensions_);
+    if fOptions.OptimizeSPIRV then begin
+     fWords:=GUSLOptimizeSPIRV(fWords);
+    end;
     Reflect(Program_,Capabilities_,Extensions_);
    end;
   finally
