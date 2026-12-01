@@ -1,0 +1,24 @@
+{
+  "name": "GUSL",
+  "scopeName": "source.gusl",
+  "patterns": [
+    { "name": "comment.line.double-slash.gusl", "match": "//.*$" },
+    { "name": "comment.block.gusl", "begin": "/\\*", "end": "\\*/" },
+    { "name": "storage.modifier.gusl", "match": "\\bbuffer_reference\\b" },
+    { "name": "keyword.other.gusl", "match": "\\b(align|offset|location|binding|component|index|xfb_buffer|xfb_offset|xfb_stride)\\b(?=\\s*=)|\\b(column_major|row_major)\\b" },
+    { "name": "storage.modifier.stage.gusl", "match": "\\b(kernel|vertex|fragment|mesh|task|rayGen|closestHit|anyHit|intersection|miss|callable)\\b" },
+    { "name": "keyword.control.gusl", "match": "\\b(if|else|for|while|do|switch|case|default|discard|demote|return|break|continue|import)\\b" },
+    { "name": "storage.modifier.gusl", "match": "\\b(const|in|out|inout|buffer|uniform|uniform_value|subroutine|layout|std140|std430|scalar|packed|push|spec|shared|payload|rayPayload|hitAttribute|shaderRecord|callableData)\\b" },
+    { "name": "storage.modifier.gusl", "match": "\\b(precision|lowp|mediump|highp|precise|invariant|coherent|volatile|restrict|readonly|writeonly|flat|smooth|noperspective|centroid|sample(?!\\s*\\()|perPrimitive)\\b" },
+    { "name": "storage.modifier.gusl", "match": "\\b(early_fragment_tests|origin_upper_left|pixel_center_integer|depth_(?:any|greater|less|unchanged)|clip_distances|cull_distances|sample_mask_words|(?:pixel|sample)_interlock_(?:ordered|unordered))\\b" },
+    { "match": "\\b(struct)\\s+([A-Za-z_]\\w*)", "captures": { "1": { "name": "storage.type.gusl" }, "2": { "name": "entity.name.type.struct.gusl" } } },
+    { "name": "storage.type.gusl", "match": "\\b(void|auto|bool|u?int(8|16|64)?|float|half|double|(?:[biuhd]?|[iu]64)vec[234]|d?mat[234](?:x[234])?|ray|rayQuery|accelerationStructure|atomic_uint)\\b" },
+    { "name": "storage.type.gusl", "match": "\\b(?:[iu]?(?:sampler|texture|image)(?:1D(?:Array)?|2D(?:Rect|(?:MS)?(?:Array)?)|3D|Cube(?:Array)?|Buffer)|(?:sampler|texture)(?:1D(?:Array)?|2D(?:Array|Rect)?|Cube(?:Array)?)Shadow|[iu]?subpassInput(?:MS)?|sampler)\\b" },
+    { "name": "storage.modifier.format.gusl", "match": "\\b(?:(?:r|rg|rgba)(?:32(?:f|i|ui)|16(?:f|i|ui|_snorm)?|8(?:i|ui|_snorm)?)|r11f_g11f_b10f|rgb10_a2(?:ui)?)\\b" },
+    { "name": "support.variable.gusl", "match": "\\b(globalID|localID|groupID|groupCount|localIndex|subgroupSize|subgroupInvocation|subgroupID|subgroupCount|workgroupSize|vertexIndex|instanceIndex|baseVertex|baseInstance|drawID|viewIndex|fragCoord|frontFacing|sampleID|samplePosition|helperInvocation|fragDepth|pointSize|pointCoord|clipDistance|cullDistance|sampleMaskIn|sampleMask|baryCoord|baryCoordNoPersp|primitiveID|layer|viewportIndex|numSamples|meshPosition|primitiveIndices|launchID|launchSize|instanceID|instanceCustomIndex|geometryIndex|worldRayOrigin|worldRayDirection|objectRayOrigin|objectRayDirection|rayTMin|rayTMax|incomingRayFlags|objectToWorld|worldToObject|hitKind)\\b" },
+    { "name": "constant.language.gusl", "match": "\\b(true|false)\\b" },
+    { "name": "constant.numeric.gusl", "match": "(?<!\\w)(?:(?:(?:[0-9]+\\.[0-9]*|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?|[0-9]+[eE][+-]?[0-9]+)(?:[lL]?[fF])?|(?:0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)(?:[uU][lL]?|[lL][uU]?)?)" },
+    { "name": "entity.name.function.gusl", "match": "\\b[A-Za-z_]\\w*(?=\\s*(?:<\\s*\\w+(?:\\s*,\\s*\\w+)*\\s*>\\s*)?\\()" },
+    { "name": "variable.other.member.gusl", "match": "(?<=\\.)[A-Za-z_]\\w*" }
+  ]
+}

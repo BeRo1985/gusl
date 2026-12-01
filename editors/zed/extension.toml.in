@@ -1,0 +1,15 @@
+id = "gusl"
+name = "GUSL"
+version = "0.1.0"
+schema_version = 1
+authors = ["Benjamin Rosseaux"]
+description = "GUSL shader language support"
+repository = "https://github.com/BeRo1985/gusl"
+
+[language_servers.gusllsp]
+name = "GUSL"
+languages = ["GUSL"]
+
+[grammars.gusl]
+repository = "@GRAMMAR_REPOSITORY@"
+rev = "@GRAMMAR_REVISION@"

@@ -6,6 +6,60 @@ The [language reference](LANGUAGE.md) covers declarations, expressions, control 
 
 GUSL uses [PasDblStrUtils](https://github.com/BeRo1985/pasdblstrutils) to read and write decimal shader literals consistently across Pascal compilers. The zlib-licensed unit is included in `src/`.
 
+## Editor support
+
+`gusllsp` is the native language server for VS Code, Zed and other LSP clients. It provides
+completion, hover, go-to-definition, document symbols and compiler diagnostics for `.gusl`
+files. Both editor extensions also provide syntax highlighting and bracket matching.
+
+Build the server from the repository root with Free Pascal and FCL. Run the protocol tests
+with Node.js.
+
+```sh
+mkdir -p build/units
+fpc -Fusrc -Fisrc -FUbuild/units -FEbuild tools/gusllsp.dpr
+node tests/lsp/protocol.mjs build/gusllsp
+```
+
+Put `gusllsp` on PATH or configure the executable in your editor.
+
+- **VS Code** — In `editors/vscode`, run `npm install` and `vsce package`, then use
+  **Extensions: Install from VSIX**. Set `gusl.serverPath` to an absolute path for a local build.
+- **Zed** — With Node.js, Git, the Tree-sitter CLI (0.25 or newer) and a Rust toolchain for
+  Zed extensions installed, run `node editors/zed/prepare.mjs` from the repository root.
+  The script generates the parser, checks it against the shader fixtures and prepares
+  `build/zed`. Select that directory with **Install Dev Extension**. An executable outside
+  PATH can be selected with `lsp.gusllsp.binary.path`.
+
+The server reads unsaved editor buffers when resolving imports. For `import surface;` it
+looks for `surface.gusl` beside the importing file, then in `modulePaths`, then at the workspace
+root. Opening a library checks its syntax. Each open shader also checks the library in the context
+of its stage and target. The server reports independent statement errors together and associates
+import diagnostics with the module that contains them. Lexical and structural errors can end a check early.
+The compilation API stops at the first error by default. Set `Compiler.CollectDiagnostics:=true` to
+collect statement errors in `Compiler.Diagnostics[0..Count-1]`. `ErrorMessage`, `ErrorModule`,
+`ErrorLine` and `ErrorColumn` identify the first diagnostic in either mode. While editing incomplete
+expressions the server can use declarations from the last successful parse.
+
+The default editor profile checks SPIR-V semantics at version 1.6 with all GUSL capabilities
+enabled. An explicit `target` of `spirv`, `metal` or `glsl` also runs that backend. To check a
+specific device, set `capabilities` to a list of GUSL capability names. An empty list selects the
+core feature set. Profiles apply in order to matching filenames or workspace-relative paths.
+Patterns support `*` (including directory separators) and `?`.
+
+For example, the following VS Code workspace settings restrict desktop fragment shaders to
+GLSL 3.30. Zed accepts the same options without the `gusl.` prefix under
+`lsp.gusllsp.initialization_options`.
+
+```json
+{
+  "gusl.modulePaths": ["shaders/modules"],
+  "gusl.profiles": [
+    { "pattern": "*.frag.gusl", "target": "glsl", "glslVersion": 330, "capabilities": [] }
+  ]
+}
+```
+
 ## Design
 
 GUSL supports vertex, fragment, compute, task and mesh shaders, plus the six Vulkan ray tracing stages.

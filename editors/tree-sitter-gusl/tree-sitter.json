@@ -1,0 +1,6 @@
+{
+  "grammars": [
+    { "name": "gusl", "camelcase": "Gusl", "scope": "source.gusl", "path": ".", "file-types": ["gusl"] }
+  ],
+  "metadata": { "version": "0.1.0", "license": "Zlib", "description": "GUSL shader grammar" }
+}
