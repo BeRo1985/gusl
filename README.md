@@ -1,6 +1,6 @@
 # gusl
 
-GUSL is a portable shading language for graphics, compute and ray tracing, with an embeddable compiler targeting SPIR-V, Metal Shading Language and desktop OpenGL GLSL.
+GUSL stands for **Generic Unified Shading Language**. It is a portable shading language for graphics, compute and ray tracing, with an embeddable compiler targeting SPIR-V, Metal Shading Language and desktop OpenGL GLSL.
 
 The [language reference](LANGUAGE.md) covers declarations, expressions, control flow, built-ins and texture operations.
 
