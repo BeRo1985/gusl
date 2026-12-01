@@ -2,6 +2,8 @@
 
 GUSL stands for **Generic Unified Shading Language**. It is a portable shading language for graphics, compute and ray tracing, with an embeddable compiler targeting SPIR-V, Metal Shading Language and desktop OpenGL GLSL.
 
+GUSL grew out of two practical needs. I wanted to compile Vulkan shaders independently of the Vulkan SDK and external compilers such as glslang or Slang, and to share shader source across Vulkan, Metal and OpenGL. Compiler independence was the main motivation for PasVulkan. In klangknecht and BeRoTracker, I needed a common shader base for all three APIs, and in PasLLM I needed one for Vulkan and Metal. The GUSL compiler is written in Pascal and can be built and debugged alongside the host application. Applications can precompile shaders or ship source and compile the variants they actually use, avoiding large bundles of precompiled SPIR-V because GUSL can generate it directly without relying on the shader compilers supplied with the Vulkan SDK. During development, an embedded compiler lets you edit a single shader and try it directly in the renderer without rebuilding and repackaging the entire shader library.
+
 The [language reference](LANGUAGE.md) covers declarations, expressions, control flow, built-ins and texture operations.
 
 GUSL uses [PasDblStrUtils](https://github.com/BeRo1985/pasdblstrutils) to read and write decimal shader literals consistently across Pascal compilers. The zlib-licensed unit is included in `src/`.
