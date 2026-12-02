@@ -289,7 +289,9 @@ pointer conversion. For storage setup and host reflection see the [Vulkan integr
 
 ## OpenGL uniforms and subroutines
 
-`uniform_value uint scale = 3u;` declares a default-block uniform. Use
+`uniform uint scale = 3u;` declares an OpenGL default-block uniform of a built-in value type.
+`uniform Params params;` with a named struct type declares a portable uniform buffer.
+`uniform_value Params params;` explicitly selects an OpenGL default-block struct uniform. Use
 `layout(location=4) uniform Material settings[2];` for an explicit location.
 The host looks up the emitted `GLSLName` in `Reflection.UniformValues` and sets values with
 `glUniform*` or `glProgramUniform*`. Each scalar, vector or matrix uses one uniform location.

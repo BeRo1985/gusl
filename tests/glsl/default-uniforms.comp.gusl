@@ -4,7 +4,7 @@ struct Material {
 };
 layout(location=4) uniform Material settings[2];
 const uint initialScale = (9u / 3u) + (5u % 5u);
-uniform_value uint scale = initialScale;
+uniform uint scale = initialScale;
 buffer uint outputData[];
 kernel(1) void main() {
   outputData[0] = uint(settings[1].tint.x + settings[0].bias) * scale;

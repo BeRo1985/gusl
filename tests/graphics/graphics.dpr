@@ -602,11 +602,18 @@ begin
     end;
    end;
   end;
+  Variant:='uniform(0,0) std140 Params { float gain; } params; fragment void main(){fragDepth=params.gain;}';
+  for Target:=low(Target) to high(Target) do begin
+   Compile(Compiler,Variant,Target);
+   Binding:=Compiler.Reflection.Bindings[0];
+   Check(((Binding.Kind=TGUSLBindingKind.UniformBuffer) and (Binding.DescriptorSet=0)) and
+         ((Binding.Binding=0) and (Binding.Block.Members[0].Name='gain')),'Explicit uniform block binding');
+  end;
   Reject(Compiler,'uniform std140 {mat3 basis;}; kernel(1) void main(){}','name');
   Reject(Compiler,'layout(std140,binding=1) buffer; kernel(1) void main(){}','cannot specify a binding');
   Reject(Compiler,'layout(column_major) out(0) vec4 color; fragment void main(){}','uniform or buffer');
   Variant:='layout(column_major) buffer; buffer mat2x3 first[]; layout(row_major) buffer; '+
-           'buffer mat2x3 second[]; layout(column_major) uniform; uniform mat2x3 basis; '+
+           'buffer mat2x3 second[]; layout(column_major) uniform; uniform(0,2) mat2x3 basis; '+
            'kernel(1) void main(){first[0]=basis; second[0]=first[0];}';
   for Target:=low(Target) to high(Target) do begin
    Compile(Compiler,Variant,Target);

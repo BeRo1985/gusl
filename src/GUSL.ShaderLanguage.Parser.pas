@@ -1397,6 +1397,8 @@ var Token,TypeToken:TGUSLToken;
     TextureType:TGUSLTextureType;
     Family:TGUSLUTF8String;
     Layout:TGUSLBlockLayout;
+    ExplicitBlock:boolean;
+    ValueType:TGUSLType;
     Qualifier:TGUSLMemoryQualifier;
 
 begin
@@ -1427,15 +1429,13 @@ begin
  Variable.SpecFloat:=0.0;
  Variable.DescriptorSet:=0;
  Variable.DescriptorBinding:=-1;
- if aKind=TGUSLVariableKind.UniformValue then begin
-  Variable.Location:=-1;
-  Variable.ReadOnly:=true;
- end;
+ ExplicitBlock:=assigned(aOverrides);
 
  // A descriptor may specify its logical set and binding before the rest of the declaration.
  if (aKind in [TGUSLVariableKind.Buffer,TGUSLVariableKind.AccelerationStructure,TGUSLVariableKind.SampledImage,
                TGUSLVariableKind.Texture,TGUSLVariableKind.Sampler,TGUSLVariableKind.StorageImage,TGUSLVariableKind.UniformBuffer]) and
     Accept(TGUSLTokenKind.LeftParenthesis) then begin
+  ExplicitBlock:=true;
   Variable.DescriptorSet:=LayoutNumber('descriptor number');
   Expect(TGUSLTokenKind.Comma,'"," between the descriptor set and binding');
   Variable.DescriptorBinding:=LayoutNumber('descriptor number');
@@ -1527,6 +1527,7 @@ begin
    for Layout:=TGUSLBlockLayout.STD140 to high(Layout) do begin
     if Current.Text=GUSLBlockLayoutNames[Layout] then begin
      Variable.BlockLayout:=Layout;
+     ExplicitBlock:=true;
      inc(fIndex);
      break;
     end;
@@ -1543,6 +1544,9 @@ begin
    Block:=ParseStruct(aModule,Variable);
    Variable.DirectBlock:=true;
    Variable.IsArray:=false;
+  end else if ((aKind=TGUSLVariableKind.UniformBuffer) and not ExplicitBlock) and
+              TGUSLType.Parse(Global.TypeName,ValueType) then begin
+   Variable.Kind:=TGUSLVariableKind.UniformValue;
   end;
  end;
  if (assigned(Block) and (Variable.BlockNames<>TGUSLBlockNames.InstanceOnly)) and (Current.Kind=TGUSLTokenKind.Semicolon) then begin
@@ -1563,8 +1567,10 @@ begin
  end;
 
  // What follows the name: [] after a buffer, [length] after a shared array, = and the value after a spec constant
- case aKind of
+ case Variable.Kind of
   TGUSLVariableKind.UniformValue:begin
+   Variable.Location:=-1;
+   Variable.ReadOnly:=true;
    if Accept(TGUSLTokenKind.LeftBracket) then begin
     Variable.ArrayLength:=PositiveLiteral;
     Expect(TGUSLTokenKind.RightBracket,'"]" after the uniform array length');
@@ -1636,8 +1642,8 @@ begin
   end else begin
    Variable.DescriptorLength:=Count;
   end;
- end else if (aKind in [TGUSLVariableKind.SampledImage,TGUSLVariableKind.Texture,TGUSLVariableKind.Sampler,
-                        TGUSLVariableKind.StorageImage,TGUSLVariableKind.UniformBuffer]) and
+ end else if (Variable.Kind in [TGUSLVariableKind.SampledImage,TGUSLVariableKind.Texture,TGUSLVariableKind.Sampler,
+                               TGUSLVariableKind.StorageImage,TGUSLVariableKind.UniformBuffer]) and
     Accept(TGUSLTokenKind.LeftBracket) then begin
   if Current.Kind=TGUSLTokenKind.RightBracket then begin
    Variable.DescriptorLength:=-1;

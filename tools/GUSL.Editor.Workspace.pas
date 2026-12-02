@@ -753,7 +753,7 @@ begin
       Complete(Texture.TypeName('sampler'),'Comparison sampler',14);
      end;
     end;
-    Complete('uniform','Uniform block',14);
+    Complete('uniform','OpenGL default-block uniform or portable uniform buffer',14);
     Complete('layout','Interface and resource layout qualifiers',14);
     Complete('offset','Byte offset of a block member or an atomic counter',14);
     Complete('align','Byte alignment of a block member or buffer reference',14);

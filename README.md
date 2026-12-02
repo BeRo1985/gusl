@@ -254,7 +254,8 @@ use the first free bindings in set zero, in source order. Explicit bindings are 
 | `texture2D surface; sampler filterMode;` | Separate descriptors. Pass the texture and sampler as the first two arguments to either sampling function. |
 | `image2D writeonly rgba32f destination;` | Storage image with integer pixel coordinates. `imageLoad` reads a texel and `imageStore` writes one. The access qualifier may be `readonly`, `writeonly` or omitted for read/write. |
 | `uniform Material material;` | Read-only block of numeric data, including 64-bit integers with the Int64 capability. Structs may contain nested structs, fixed arrays and matrices. |
-| `uniform_value float exposure;` | OpenGL default-block uniform. `Reflection.UniformValues` gives the emitted name for `glGetUniformLocation`. |
+| `uniform(0,0) std140 Params { float gain; } params;` | Portable uniform block at set 0, binding 0. Read its member as `params.gain`. |
+| `uniform float exposure;` or `uniform_value float exposure;` | OpenGL default-block uniform. `Reflection.UniformValues` gives the emitted name for `glGetUniformLocation`. |
 | `subroutine uniform Lighting shade;` | OpenGL host-selected function. `Reflection.Subroutines` exposes type, uniform and implementation names. |
 | `buffer readonly Material materials[];` | Storage buffer holding a runtime array of elements in `std430` layout. |
 
