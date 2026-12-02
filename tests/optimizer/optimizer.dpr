@@ -48,6 +48,8 @@ const Source='buffer uint data[]; push uint bias; spec uint lanes=2u; '+
              'bool taken=false && (atomicAdd(data[index],1u)>0u);'+
              'if((atomicAdd(data[index],1u)>0u) && false){value+=99u;}'+
              'if(taken){value+=1u;}'+
+             'uint step=0u; bool odd=(index&1u)!=0u;'+
+             'value+=odd ? ++step : (step+=3u); value+=step;'+
              'atomicAdd(data[index],value); barrier();'+
              'data[index]=data[index]+(4294967295u*4294967295u);'+
              '}';
@@ -155,6 +157,8 @@ begin
 
   // An unreachable branch still participates in type checking.
   Check(not Compiler.Compile('kernel(1) void main(){if(false){unknown=1;}}'),'Missing type diagnostic');
+  Check(not Compiler.Compile('kernel(1) void main(){int x=0; ivec2 y=bvec2(true)?++x:0;}'),
+        'Vector condition accepted a side effect');
 
  finally
   FreeAndNil(Compiler);

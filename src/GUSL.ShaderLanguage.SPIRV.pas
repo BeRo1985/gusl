@@ -2918,19 +2918,35 @@ begin
 
 end;
 
-// In a shader with physical memory accesses, a scalar condition can guard an address that is valid in only one arm.
+// Scalar conditionals evaluate one arm. A vector mask selects individual components of both values.
 function TGUSLSPIRVWriter.ConditionalValue(const aConditional:TGUSLConditional):TGUSLUInt32;
 var Condition,Temporary,TrueBlock,FalseBlock,Merge:TGUSLUInt32;
+
+ procedure WriteArm(const aLabel:TGUSLUInt32;const aValue:TGUSLExpression);
+ var Value:TGUSLUInt32;
+ begin
+  Label_(aLabel);
+  Value:=Expression(aValue);
+  if Temporary<>0 then begin
+   Code(SpvOpStore,[Temporary,Value]);
+  end;
+  Branch(Merge);
+ end;
+
 begin
 
  Condition:=Expression(aConditional.Condition);
- if (not fProgram.UsesPhysicalStorage) or (aConditional.Condition.ExpressionType.Size>1) then begin
+ if aConditional.Condition.ExpressionType.Size>1 then begin
   result:=Select(Condition,aConditional.Condition.ExpressionType,Expression(aConditional.IfTrue),
                  Expression(aConditional.IfFalse),aConditional.ExpressionType);
   exit;
  end;
 
- Temporary:=LocalVariable(aConditional.ExpressionType);
+ if aConditional.ExpressionType.IsVoid then begin
+  Temporary:=0;
+ end else begin
+  Temporary:=LocalVariable(aConditional.ExpressionType);
+ end;
  TrueBlock:=fModule.NewID;
  FalseBlock:=fModule.NewID;
  Merge:=fModule.NewID;
@@ -2938,14 +2954,14 @@ begin
  Code(SpvOpBranchConditional,[Condition,TrueBlock,FalseBlock]);
  fEnded:=true;
 
- Label_(TrueBlock);
- Code(SpvOpStore,[Temporary,Expression(aConditional.IfTrue)]);
- Branch(Merge);
- Label_(FalseBlock);
- Code(SpvOpStore,[Temporary,Expression(aConditional.IfFalse)]);
- Branch(Merge);
+ WriteArm(TrueBlock,aConditional.IfTrue);
+ WriteArm(FalseBlock,aConditional.IfFalse);
  Label_(Merge);
- result:=Result_(SpvOpLoad,fModule.TypeOf(aConditional.ExpressionType),[Temporary]);
+ if Temporary<>0 then begin
+  result:=Result_(SpvOpLoad,fModule.TypeOf(aConditional.ExpressionType),[Temporary]);
+ end else begin
+  result:=0;
+ end;
 
 end;
 

@@ -4093,43 +4093,44 @@ end;
 // The condition a bool, or a bvec choosing each component of the vectors of its size
 function TGUSLChecker.CheckConditional(const aConditional:TGUSLConditional):TGUSLExpression;
 var Condition,Common:TGUSLType;
+
+ // Fixed arrays are values. A descriptor table or an unsized storage tail requires an index.
+ function CheckArm(const aArm:TGUSLExpression):TGUSLExpression;
+ begin
+  result:=CheckExpression(aArm,true);
+  if (result.ExpressionType.ArrayLength<0) or
+     ((result is TGUSLNameExpression) and (TGUSLNameExpression(result).Variable.DescriptorLength<>0)) then begin
+   FailAtStart(result,'A conditional arm requires a value of fixed size');
+  end;
+ end;
+
 begin
 
  result:=aConditional;
  aConditional.Condition:=CheckExpression(aConditional.Condition);
- aConditional.IfTrue:=CheckExpression(aConditional.IfTrue);
- aConditional.IfFalse:=CheckExpression(aConditional.IfFalse);
+ aConditional.IfTrue:=CheckArm(aConditional.IfTrue);
+ aConditional.IfFalse:=CheckArm(aConditional.IfFalse);
  Condition:=aConditional.Condition.ExpressionType;
 
  if Condition.Base<>TGUSLBase.Bool then begin
   FailAtStart(aConditional.Condition,'The condition of ?: is a bool or a bvec');
  end;
 
- // Both sides are worked out where ?: chooses by component, and in SPIR-V always: neither may change anything
- if HasEffect(aConditional.IfTrue) then begin
-  FailAtStart(aConditional.IfTrue,'A side of ?: assigns nothing; an if does');
- end;
-
- if HasEffect(aConditional.IfFalse) then begin
-  FailAtStart(aConditional.IfFalse,'A side of ?: assigns nothing; an if does');
- end;
-
- // Both sides of one type, that of the vectors a bvec chooses between
+ // A scalar condition evaluates one arm. A vector mask needs both values.
  if not CommonType(aConditional.IfTrue,aConditional.IfFalse,Common) then begin
-  Fail(aConditional,'The two sides of ?: are a '+String(aConditional.IfTrue.ExpressionType.Name)+' and a '+
-       String(aConditional.IfFalse.ExpressionType.Name));
- end;
-
- if Common.IsStruct then begin
-  Fail(aConditional,'?: chooses between scalars, vectors and matrices; an if chooses between structs');
+  Fail(aConditional,'The two sides of ?: are a '+string(aConditional.IfTrue.ExpressionType.Name)+' and a '+
+       string(aConditional.IfFalse.ExpressionType.Name));
  end;
 
  if Condition.Size>1 then begin
+  if HasEffect(aConditional.IfTrue) or HasEffect(aConditional.IfFalse) then begin
+   Fail(aConditional,'Both arms of a vector ?: must be free of side effects');
+  end;
   if Common.Base=TGUSLBase.BufferReference then begin
    Fail(aConditional,'Choosing a buffer reference requires a scalar bool');
   end;
-  if Common.Matrix or (Common.Size>Condition.Size) then begin
-   Fail(aConditional,'A '+String(Condition.Name)+' chooses between vectors of its size');
+  if (not (Common.IsScalar or Common.IsVector)) or (Common.Size>Condition.Size) then begin
+   Fail(aConditional,'A '+string(Condition.Name)+' chooses between vectors of its size');
   end;
 
   Common:=Common.WithSize(Condition.Size);

@@ -101,7 +101,7 @@ static void test(vk::PhysicalDevice physical, uint32_t family, const std::string
             queue.submit(vk::SubmitInfo({}, {}, cmd));
             queue.waitIdle();
             for (unsigned i = 0; i < count; ++i) {
-                const auto expected = 2 * (100 + i) + i + 22 + (lanes == 2 ? bias : 0);
+                const auto expected = 2 * (100 + i) + i + 22 + (lanes == 2 ? bias : 0) + (i % 2 ? 2 : 6);
                 if (data[i] != expected) throw std::runtime_error("Readback mismatch for mode " + std::to_string(mode) +
                     ", lanes " + std::to_string(lanes) + ", index " + std::to_string(i) + ": got " + std::to_string(data[i]));
             }

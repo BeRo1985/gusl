@@ -125,7 +125,8 @@ An integer literal can initialize a float, a half or a representable unsigned in
 A scalar can fill a vector of its base type. Use explicit constructors such as `float(i)`
 or `uint64(x)` for conversions between typed integers and floats. Vector comparisons yield
 a Boolean vector. `any` and `all` reduce it to a scalar condition. A Boolean vector condition
-in `?:` selects components. Both result arms of `?:` must be free of side effects.
+in `?:` selects components and requires two arms free of side effects. A scalar Boolean
+evaluates exactly one arm. That arm may call a function, assign a value or perform an atomic operation.
 Two fixed arrays of the same shape, two matrices of the same type or two instances
 of the same struct support `==` and `!=`. Their result is a scalar Boolean.
 
