@@ -31,6 +31,9 @@ kernel(1) void main(void) {
   data[4] = floatBitsToUint(mix(x, y, lessThanEqual(x, y)));
   data[5] = uvec4(greaterThan(ivec4(a), ivec4(b)));
   data[6].x = mix(a.x, b.x, same.x);
+  if ((a == b) != all(same) || (a != b) != any(notEqual(a,b))) {
+    data[6].x = 0xffffffffu;
+  }
   uint rows[][3] = grid(data[0].x);
   data[6].y = rows[0][2];
   update(rows);

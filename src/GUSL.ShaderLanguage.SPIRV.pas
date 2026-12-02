@@ -3107,7 +3107,7 @@ begin
  LeftType:=aBinary.Left.ExpressionType;
  RightType:=aBinary.Right.ExpressionType;
  if (aBinary.Operator_ in [TGUSLBinaryOperator.Equal,TGUSLBinaryOperator.NotEqual]) and
-    (LeftType.Matrix or LeftType.IsStruct or (LeftType.ArrayLength>0)) then begin
+    (aBinary.ExpressionType.IsScalar and not LeftType.IsScalar) then begin
   result:=EqualValues(LeftType,Left,Right);
   if aBinary.Operator_=TGUSLBinaryOperator.NotEqual then begin
    result:=Result_(SpvOpLogicalNot,fModule.TypeOf(TGUSLType.BoolType),[result]);

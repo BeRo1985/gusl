@@ -546,7 +546,7 @@ begin
   end;
   TGUSLBinaryOperator.Equal,TGUSLBinaryOperator.NotEqual,TGUSLBinaryOperator.Less,TGUSLBinaryOperator.LessEqual,
   TGUSLBinaryOperator.Greater,TGUSLBinaryOperator.GreaterEqual:begin
-   if Vector then begin
+   if Vector and aBinary.ExpressionType.IsVector then begin
     result:=GUSLComparisonNames[aBinary.Operator_]+'('+Left+','+Right+')';
    end else begin
     result:='('+Left+Symbols[aBinary.Operator_]+Right+')';

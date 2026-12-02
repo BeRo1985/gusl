@@ -125,8 +125,10 @@ An integer literal can initialize a float, a half or a representable unsigned in
 A scalar can fill a vector of its base type. Typed `int` and `uint` values convert implicitly to
 `float`. On targets supporting `double`, all three also convert to `double`. These rules apply
 to equal-width vectors, assignments, arithmetic, input parameters and return values.
-Converting a floating-point value to an integer requires an explicit constructor. Vector comparisons yield
-a Boolean vector. `any` and `all` reduce it to a scalar condition. A Boolean vector condition
+Converting a floating-point value to an integer requires an explicit constructor. Vector `==`
+tests whether all components are equal. Vector `!=` tests whether any component differs.
+Use `equal` or `notEqual` for component masks. Ordered vector comparisons also return masks,
+which `any` and `all` can reduce to a scalar condition. A Boolean vector condition
 in `?:` selects components and requires two arms free of side effects. A scalar Boolean
 evaluates exactly one arm. That arm may call a function, assign a value or perform an atomic operation.
 Two fixed arrays of the same shape, two matrices of the same type or two instances

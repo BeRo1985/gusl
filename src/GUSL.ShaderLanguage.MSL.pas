@@ -419,7 +419,7 @@ begin
  Left:=Expression(aBinary.Left);
  Right:=Expression(aBinary.Right);
  if (aBinary.Operator_ in [TGUSLBinaryOperator.Equal,TGUSLBinaryOperator.NotEqual]) and
-    (aBinary.Left.ExpressionType.Matrix or aBinary.Left.ExpressionType.IsStruct or (aBinary.Left.ExpressionType.ArrayLength>0)) then begin
+    (aBinary.ExpressionType.IsScalar and not aBinary.Left.ExpressionType.IsScalar) then begin
   Equality(aBinary.Left.ExpressionType);
   result:='gusl_equal('+Left+','+Right+')';
   if aBinary.Operator_=TGUSLBinaryOperator.NotEqual then begin

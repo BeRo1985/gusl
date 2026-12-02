@@ -35,8 +35,8 @@ unit GUSL.ShaderLanguage.Checker;
 // What it settles beyond GLSL:
 //  - Signed and unsigned 32-bit integers convert to float or double, and float converts to double.
 //    These conversions preserve vector width. A scalar of the same base type can fill a vector.
-//  - <, <=, >, >=, == and != of vectors give a bvec, and ?: with a bvec chooses each component; if, while and for
-//    want a bool, any() and all() make one.
+//  - Vector equality yields one bool. Ordered vector comparisons and the named comparison functions yield
+//    component masks, and ?: with a mask chooses each component.
 //  - A generic function has a specialization for each tuple of inferred scalar or vector types.
 //  - Parameters may have defaults, and arguments may name their parameter (fbm(p, octaves: 5)).
 //  - import noise; brings in the module noise of the library (the module source of the options), which may import
@@ -4033,7 +4033,11 @@ begin
 
    aBinary.Left:=ConvertTo(aBinary.Left,Common,'The left side');
    aBinary.Right:=ConvertTo(aBinary.Right,Common,'The right side');
-   aBinary.ExpressionType:=TGUSLType.Make(TGUSLBase.Bool,Common.Size);
+   if aBinary.Operator_ in [TGUSLBinaryOperator.Equal,TGUSLBinaryOperator.NotEqual] then begin
+    aBinary.ExpressionType:=TGUSLType.BoolType;
+   end else begin
+    aBinary.ExpressionType:=TGUSLType.Make(TGUSLBase.Bool,Common.Size);
+   end;
   end;
   TGUSLBinaryOperator.BitAnd,TGUSLBinaryOperator.BitOr,TGUSLBinaryOperator.BitXor:begin
 
