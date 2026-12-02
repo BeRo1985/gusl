@@ -2889,6 +2889,7 @@ begin
  if fProgram.Precise then begin
   Line('#pragma METAL fp math_mode(safe)');
   Line('#pragma METAL fp contract(off)');
+  Line('#pragma clang fp contract(off)');
  end;
  Line('#include <metal_interpolate>');
  if fProgram.UsesRayQuery or (length(fProgram.RayGlobals)>0) then begin
