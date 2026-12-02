@@ -222,6 +222,7 @@ const // The numbers of the instructions written
       SpvOpAtomicXor=242;
       SpvOpLoopMerge=246;
       SpvOpSelectionMerge=247;
+      SpvOpPhi=245;
       SpvOpLabel=248;
       SpvOpBranch=249;
       SpvOpBranchConditional=250;

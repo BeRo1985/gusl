@@ -55,7 +55,7 @@ begin
   SpvOpULessThan,SpvOpSLessThan,SpvOpULessThanEqual,SpvOpSLessThanEqual,SpvOpFOrdEqual,SpvOpFUnordNotEqual,
   SpvOpFOrdLessThan,SpvOpFOrdGreaterThan,SpvOpFOrdLessThanEqual,SpvOpFOrdGreaterThanEqual,SpvOpShiftRightLogical,
   SpvOpShiftRightArithmetic,SpvOpShiftLeftLogical,SpvOpBitwiseOr,SpvOpBitwiseXor,SpvOpBitwiseAnd,SpvOpNot,
-  SpvOpBitFieldSExtract,SpvOpBitFieldUExtract:begin
+  SpvOpBitFieldSExtract,SpvOpBitFieldUExtract,SpvOpPhi:begin
    result:=true;
   end;
   else begin

@@ -436,6 +436,7 @@ type
        MSLArgumentBuffers:boolean;
        OptimizeAST:boolean;
        OptimizeSPIRV:boolean;
+       OptimizeSPIRVSSA:boolean;
 
        // SPIR-V 1.3, no capabilities, no library, with names
        class function Default:TGUSLOptions; static;
@@ -1326,6 +1327,7 @@ begin
  result.MSLArgumentBuffers:=false;
  result.OptimizeAST:=false;
  result.OptimizeSPIRV:=false;
+ result.OptimizeSPIRVSSA:=false;
 end;
 
 function GUSLVersionText(const aVersion:TGUSLSPIRVVersion):TGUSLUTF8String;

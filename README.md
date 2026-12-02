@@ -77,23 +77,28 @@ Feature support is specific to each target.
 
 ## Optimization
 
-`TGUSLCompiler.OptimizeAST` and `TGUSLCompiler.OptimizeSPIRV` are independent and both default
-to `false`. Set either property before `Compile`, or set the corresponding fields in `TGUSLOptions`.
+`TGUSLCompiler` has three independent optimization switches. Each defaults to `false`.
+Set them before `Compile`, or set the corresponding fields in `TGUSLOptions`.
 
-The AST pass runs after type checking for every target. It folds scalar integer and Boolean
+`OptimizeAST` runs after type checking for every target. It folds scalar integer and Boolean
 expressions, simplifies short-circuit expressions with a known left operand and selects constant
 `if` branches. Specialization constants retain their pipeline-time values.
 
-The SPIR-V pass removes unused arithmetic, conversions and composite operations from the emitted
-module before validation. It preserves descriptor bindings, push offsets, specialization IDs and
-stage interfaces. Both passes run inside the Pascal compiler.
-
 The SPIR-V writer represents mutable locals as function variables with explicit loads and stores.
-The built-in optimizer removes dead instructions. Promotion of locals to SSA and insertion of phi
-nodes are left to downstream optimizers and drivers.
+Set `OptimizeSPIRVSSA := true` to run the experimental SSA pass on that output. It replaces
+direct loads of local Booleans, 32- and 64-bit numbers and their vectors with the values stored
+on each path. At a live join, an `OpPhi` selects the value from the predecessor that ran,
+including on loop backedges. Locals with an address used by a call or an access chain, explicit
+memory operands, or a read without a known reaching store keep their storage.
 
-Run `bash tests/optimizer/run.sh` to check all four configurations. Add `--vulkan` to dispatch
-the compute shader with default and overridden specialization values and verify buffer readback.
+`OptimizeSPIRV` removes dead calculations, including unused phi nodes, before validation.
+It can run on the original writer output or after SSA. Both SPIR-V passes preserve resource
+bindings, stage interfaces and reflection.
+
+Run `bash tests/optimizer/run.sh` to validate all eight configurations. Add `--vulkan` to
+compare compute results against a host reference with default and overridden specialization
+values. Set `GUSL_TEST_OPTIMIZE_SPIRV_SSA=1` to exercise the pass in the graphics and ray
+tracing test suites.
 
 ## Compiling a shader
 

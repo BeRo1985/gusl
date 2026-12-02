@@ -107,6 +107,7 @@ begin
  try
   Compiler.OptimizeAST:=GetEnvironmentVariable('GUSL_TEST_OPTIMIZE_AST')='1';
   Compiler.OptimizeSPIRV:=GetEnvironmentVariable('GUSL_TEST_OPTIMIZE_SPIRV')='1';
+  Compiler.OptimizeSPIRVSSA:=GetEnvironmentVariable('GUSL_TEST_OPTIMIZE_SPIRV_SSA')='1';
   Compiler.Version:=high(TGUSLSPIRVVersion);
   Library_.Add('probe',LoadSource('probe.gusl'));
   Library_.Add('inlineQuery',LoadSource('inlineQuery.gusl'));

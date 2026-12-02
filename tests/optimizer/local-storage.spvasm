@@ -1,0 +1,51 @@
+; Every candidate has the same scalar type. Address use and control flow determine eligibility.
+OpCapability Shader
+OpMemoryModel Logical GLSL450
+OpEntryPoint GLCompute %10 "main"
+OpExecutionMode %10 LocalSize 1 1 1
+%1 = OpTypeVoid
+%2 = OpTypeInt 32 0
+%3 = OpTypePointer Function %2
+%4 = OpTypeFunction %1
+%5 = OpConstant %2 0
+%6 = OpConstant %2 1
+%7 = OpTypeFunction %1 %3
+%8 = OpTypeBool
+%9 = OpConstantTrue %8
+%50 = OpFunction %1 None %7
+%51 = OpFunctionParameter %3
+%52 = OpLabel
+OpStore %51 %6
+OpReturn
+OpFunctionEnd
+%10 = OpFunction %1 None %4
+%11 = OpLabel
+%20 = OpVariable %3 Function
+%21 = OpVariable %3 Function
+%22 = OpVariable %3 Function
+%23 = OpVariable %3 Function
+%24 = OpVariable %3 Function
+OpStore %20 %5
+OpStore %21 %6
+OpStore %24 %6
+; Volatile loads and pointers passed to a function retain their original storage.
+%25 = OpLoad %2 %21 Volatile
+%26 = OpFunctionCall %1 %50 %22
+; Both literals equal IDs that can be removed. Two cases branch straight to the same merge.
+OpSelectionMerge %13 None
+OpSwitch %25 %12 20 %13 24 %13
+%12 = OpLabel
+OpStore %20 %6
+OpStore %23 %6
+OpStore %24 %6
+OpBranch %13
+%13 = OpLabel
+; Only %20 needs a phi. %23 has a path without a store. %24 has one value on both edges.
+%30 = OpLoad %2 %20
+%31 = OpLoad %2 %23
+%32 = OpLoad %2 %24
+%33 = OpLoad %2 %22
+%34 = OpIAdd %2 %30 %32
+OpStore %21 %34 Volatile
+OpReturn
+OpFunctionEnd

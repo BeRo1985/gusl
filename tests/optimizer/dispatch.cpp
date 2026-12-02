@@ -54,7 +54,7 @@ static void test(vk::PhysicalDevice physical, uint32_t family, const std::string
     auto device = physical.createDeviceUnique(vk::DeviceCreateInfo({}, queueInfo));
     auto queue = device->getQueue(family, 0);
 
-    // All four modules use the same buffer, binding, push range and specialization ID.
+    // All configurations use the same buffer, binding, push range and specialization ID.
     vk::UniqueDeviceMemory memory;
     auto buffer = device->createBufferUnique({{}, bytes, vk::BufferUsageFlagBits::eStorageBuffer});
     const auto requirements = device->getBufferMemoryRequirements(*buffer);
@@ -80,7 +80,7 @@ static void test(vk::PhysicalDevice physical, uint32_t family, const std::string
     auto commands = device->createCommandPoolUnique({vk::CommandPoolCreateFlagBits::eResetCommandBuffer, family});
     auto cmd = device->allocateCommandBuffers({*commands, vk::CommandBufferLevel::ePrimary, 1}).front();
 
-    for (unsigned mode = 0; mode < 4; ++mode) {
+    for (unsigned mode = 0; mode < 8; ++mode) {
         const auto words = readModule(dir + "/" + std::to_string(mode) + ".spv");
         auto module = device->createShaderModuleUnique({{}, words.size() * sizeof(uint32_t), words.data()});
         for (const uint32_t lanes : {2u, 4u}) {
@@ -101,7 +101,19 @@ static void test(vk::PhysicalDevice physical, uint32_t family, const std::string
             queue.submit(vk::SubmitInfo({}, {}, cmd));
             queue.waitIdle();
             for (unsigned i = 0; i < count; ++i) {
-                const auto expected = 2 * (100 + i) + i + 22 + (lanes == 2 ? bias : 0) + (i % 2 ? 2 : 6);
+                uint32_t left = 1, right = 3;
+                for (uint32_t turn = 0; turn < i; ++turn) {
+                    const auto previous = left;
+                    left = right;
+                    right = previous + turn;
+                    if (turn == 2) continue;
+                    if (turn == 5) break;
+                    if ((turn & 3) < 2) ++left;
+                    else right += 2;
+                }
+                const auto branchValue = (i % 2 ? bias : i) + 1;
+                const auto expected = 2 * (100 + i) + i + 22 + (lanes == 2 ? bias : 0) + (i % 2 ? 2 : 6)
+                                    + branchValue + left + right;
                 if (data[i] != expected) throw std::runtime_error("Readback mismatch for mode " + std::to_string(mode) +
                     ", lanes " + std::to_string(lanes) + ", index " + std::to_string(i) + ": got " + std::to_string(data[i]));
             }

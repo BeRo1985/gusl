@@ -421,6 +421,7 @@ type // How a kernel may use a buffer
        property DebugNames:boolean read fOptions.DebugNames write fOptions.DebugNames;
        property OptimizeAST:boolean read fOptions.OptimizeAST write fOptions.OptimizeAST;
        property OptimizeSPIRV:boolean read fOptions.OptimizeSPIRV write fOptions.OptimizeSPIRV;
+       property OptimizeSPIRVSSA:boolean read fOptions.OptimizeSPIRVSSA write fOptions.OptimizeSPIRVSSA;
        property Validate:boolean read fValidate write fValidate;
        // Continues after independent statement errors in the parser and checker.
        property CollectDiagnostics:boolean read fCollectDiagnostics write fCollectDiagnostics;
@@ -448,6 +449,7 @@ function GUSLWordsToBytes(const aWords:TGUSLWords):TGUSLUInt8DynamicArray;
 implementation
 
 uses GUSL.ShaderLanguage.ASTOptimizer,
+     GUSL.ShaderLanguage.SPIRVSSA,
      GUSL.ShaderLanguage.SPIRVOptimizer;
 
 function GUSLCheckTaskMeshInterface(const aTask,aMesh:TGUSLReflection;out aMessage:string):boolean;
@@ -1207,6 +1209,9 @@ begin
     Reflect(Program_,nil,nil);
    end else begin
     fWords:=GUSLWriteSPIRV(Program_,Capabilities_,Extensions_);
+    if fOptions.OptimizeSPIRVSSA then begin
+     fWords:=GUSLPromoteSPIRVLocals(fWords);
+    end;
     if fOptions.OptimizeSPIRV then begin
      fWords:=GUSLOptimizeSPIRV(fWords);
     end;

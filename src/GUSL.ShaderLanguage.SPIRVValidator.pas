@@ -64,6 +64,9 @@ uses SysUtils,
 // Whether aWords is valid, and where it is not, why
 function GUSLValidateSPIRV(const aWords:TGUSLWords;out aMessage:string):boolean;
 
+// Operand kinds used by the validator and by transformations of generated instructions.
+function GUSLSPIRVOperandShape(const aOpcode:TGUSLUInt32;out aShape:string):boolean;
+
 implementation
 
 const // What decorations an ID has
@@ -81,7 +84,7 @@ const // What decorations an ID has
 // How the operands of an instruction are made, false for an instruction it does not know: T a result type, R a
 // result ID, I an ID, L a literal word, S a string, and after the last a * repeating it to the end and a ? for one
 // that may be missing
-function ShapeOf(const aOpcode:TGUSLUInt32;out aShape:string):boolean;
+function GUSLSPIRVOperandShape(const aOpcode:TGUSLUInt32;out aShape:string):boolean;
 begin
  result:=true;
  case aOpcode of
@@ -222,6 +225,9 @@ begin
   end;
   SpvOpFunctionCall,SpvOpAccessChain:begin
    aShape:='TRII*';
+  end;
+  SpvOpPhi:begin
+   aShape:='TRIII*';
   end;
   SpvOpArrayLength:begin
    aShape:='TRIL';
@@ -388,13 +394,14 @@ var Bound,Opcode,Count,Position,Section,LastSection,Operand,ShapeIndex,FunctionN
     Definition:PGUSLSPIRVDefinition;
     Shape_:Char;
     Repeating,InFunction,InBlock,FirstBlock,AfterParameters,SeenMemoryModel,Found:boolean;
-    PendingMerge:TGUSLUInt32;
+    PendingMerge,CurrentLabel:TGUSLUInt32;
+    HasPhi,PhiAllowed:boolean;
     RayStage,WorkgroupStage,MeshStage,SeenTopology,SeenVertices,SeenPrimitives,OutputBuiltin:boolean;
     HasFragmentOperations:boolean;
     ReferenceIDs:TGUSLInt32DynamicArray;
     ReferenceInstructions:TGUSLInt32DynamicArray;
     CountReferences:TGUSLInt32;
-    BranchTargets,BranchFunctions,BranchInstructions:TGUSLInt32DynamicArray;
+    BranchTargets,BranchFunctions,BranchInstructions,BranchSources:TGUSLInt32DynamicArray;
     CountBranches:TGUSLInt32;
     FunctionGlobals:TGUSLInt32DynamicArray;
     CountFunctionGlobals:TGUSLInt32;
@@ -499,19 +506,90 @@ var Bound,Opcode,Count,Position,Section,LastSection,Operand,ShapeIndex,FunctionN
  end;
 
  // Record the branch target for control-flow validation.
- procedure BranchTo(const aID:TGUSLUInt32);
+ procedure BranchTo(const aID:TGUSLUInt32;const aSource:TGUSLUInt32=0);
  begin
 
   if length(BranchTargets)<=CountBranches then begin
    SetLength(BranchTargets,(CountBranches*2)+64);
    SetLength(BranchFunctions,(CountBranches*2)+64);
    SetLength(BranchInstructions,(CountBranches*2)+64);
+   SetLength(BranchSources,(CountBranches*2)+64);
   end;
 
   BranchTargets[CountBranches]:=aID;
   BranchFunctions[CountBranches]:=FunctionNumber;
   BranchInstructions[CountBranches]:=InstructionCount;
+  BranchSources[CountBranches]:=aSource;
   inc(CountBranches);
+
+ end;
+
+ // Backedges may define incoming values after their phi. Check them once all blocks are known.
+ function CheckPhis:boolean;
+ var FirstEdge,NextEdge,ParentStamp:TGUSLInt32DynamicArray;
+     Edge,Offset,WordCount,ParentCount,PairOffset:TGUSLInt32;
+     LabelID,ParentID,ValueID:TGUSLUInt32;
+ begin
+
+  // Edges from a single terminator are consecutive. Repeated switch targets share one predecessor.
+  SetLength(FirstEdge,Bound);
+  SetLength(NextEdge,CountBranches);
+  SetLength(ParentStamp,Bound);
+  for Edge:=0 to CountBranches-1 do begin
+   if BranchSources[Edge]<>0 then begin
+    LabelID:=BranchTargets[Edge];
+    if (FirstEdge[LabelID]=0) or (BranchSources[FirstEdge[LabelID]-1]<>BranchSources[Edge]) then begin
+     NextEdge[Edge]:=FirstEdge[LabelID];
+     FirstEdge[LabelID]:=Edge+1;
+    end;
+   end;
+  end;
+
+  Offset:=5;
+  LabelID:=0;
+  while Offset<length(aWords) do begin
+   WordCount:=aWords[Offset] shr 16;
+   case aWords[Offset] and $ffff of
+    SpvOpLabel:begin
+     LabelID:=aWords[Offset+1];
+    end;
+    SpvOpPhi:begin
+     ParentCount:=0;
+     Edge:=FirstEdge[LabelID];
+     while Edge<>0 do begin
+      dec(Edge);
+      ParentStamp[BranchSources[Edge]]:=Offset;
+      inc(ParentCount);
+      Edge:=NextEdge[Edge];
+     end;
+     if WordCount<>(3+(2*ParentCount)) then begin
+      result:=Fail('A phi requires one incoming value per predecessor');
+      exit;
+     end;
+
+     PairOffset:=Offset+3;
+     while PairOffset<(Offset+WordCount) do begin
+      ValueID:=aWords[PairOffset];
+      ParentID:=aWords[PairOffset+1];
+      if ParentStamp[ParentID]<>Offset then begin
+       result:=Fail('A phi names a duplicate parent or a block outside its predecessors');
+       exit;
+      end;
+      ParentStamp[ParentID]:=0;
+      if (Definitions[ValueID].ResultType<>aWords[Offset+1]) or
+         ((Definitions[ValueID].Function_>=0) and (Definitions[ValueID].Function_<>Definitions[LabelID].Function_)) then begin
+       result:=Fail('A phi incoming value has the wrong type or belongs to another function');
+       exit;
+      end;
+      inc(PairOffset,2);
+     end;
+    end;
+    else begin
+    end;
+   end;
+   inc(Offset,WordCount);
+  end;
+  result:=true;
 
  end;
 
@@ -629,6 +707,9 @@ begin
   AfterParameters:=false;
   SeenMemoryModel:=false;
   HasFragmentOperations:=false;
+  HasPhi:=false;
+  PhiAllowed:=false;
+  CurrentLabel:=0;
   PendingMerge:=0;
   FunctionNumber:=-1;
   BlockWords:=0;
@@ -644,7 +725,7 @@ begin
     exit;
    end;
 
-   if not ShapeOf(Opcode,Shape) then begin
+   if not GUSLSPIRVOperandShape(Opcode,Shape) then begin
     Fail('Instruction '+IntToStr(InstructionCount)+' has the unknown opcode '+IntToStr(Opcode));
     exit;
    end;
@@ -1126,6 +1207,9 @@ begin
    end;
 
    // The structure of the functions
+   if InBlock and (Opcode<>SpvOpPhi) then begin
+    PhiAllowed:=false;
+   end;
    case Opcode of
     SpvOpFunction:begin
      if InFunction then begin
@@ -1167,7 +1251,20 @@ begin
      AfterParameters:=true;
      InBlock:=true;
      BlockWords:=0;
-     Definitions[aWords[Position+1]].Function_:=FunctionNumber;
+     CurrentLabel:=aWords[Position+1];
+     Definitions[CurrentLabel].Function_:=FunctionNumber;
+     PhiAllowed:=not FirstBlock;
+    end;
+    SpvOpPhi:begin
+     if ((not InBlock) or not PhiAllowed) or ((Count<5) or not odd(Count)) then begin
+      Fail('A phi requires value/parent pairs at the start of a non-entry block');
+      exit;
+     end;
+     if Definitions[aWords[Position+1]].Opcode=SpvOpTypeVoid then begin
+      Fail('A phi requires a non-void result type');
+      exit;
+     end;
+     HasPhi:=true;
     end;
     4448,4449,SpvOpEmitMeshTasksEXT,SpvOpBranch,SpvOpBranchConditional,SpvOpSwitch,SpvOpReturn,SpvOpReturnValue,SpvOpKill,SpvOpUnreachable:begin
      if not InBlock then begin
@@ -1186,10 +1283,10 @@ begin
      end;
 
      if Opcode=SpvOpBranch then begin
-      BranchTo(aWords[Position+1]);
+      BranchTo(aWords[Position+1],CurrentLabel);
      end else if Opcode=SpvOpBranchConditional then begin
-      BranchTo(aWords[Position+2]);
-      BranchTo(aWords[Position+3]);
+      BranchTo(aWords[Position+2],CurrentLabel);
+      BranchTo(aWords[Position+3],CurrentLabel);
      end else if Opcode=SpvOpSwitch then begin
       if (Count<3) or ((Count mod 2)=0) then begin
        Fail('A switch requires a selector, a default target and literal/label pairs');
@@ -1202,7 +1299,7 @@ begin
         Fail('Invalid switch target');
         exit;
        end;
-       BranchTo(ID);
+       BranchTo(ID,CurrentLabel);
        inc(Operand,2);
       end;
      end;
@@ -1275,6 +1372,10 @@ begin
     Fail('Instruction '+IntToStr(BranchInstructions[Index])+' branches to '+IntToStr(BranchTargets[Index])+', which is no label of its function');
     exit;
    end;
+  end;
+
+  if HasPhi and not CheckPhis then begin
+   exit;
   end;
 
   // The extensions of what the version has not in its core
