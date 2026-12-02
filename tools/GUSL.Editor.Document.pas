@@ -41,6 +41,7 @@ type // A source declaration and the end of its lexical scope, if local.
       Name:TGUSLUTF8String;
       TypeName:TGUSLUTF8String;
       Owner:TGUSLUTF8String;
+      UnqualifiedMember:boolean;
       Detail:TGUSLUTF8String;
       Kind:TGUSLInt32;
       Position:TGUSLPosition;
@@ -229,6 +230,7 @@ var Struct:TGUSLStructDeclaration;
   fSymbols[SymbolCount].Name:=aName;
   fSymbols[SymbolCount].TypeName:=aType;
   fSymbols[SymbolCount].Owner:=aOwner;
+  fSymbols[SymbolCount].UnqualifiedMember:=false;
   fSymbols[SymbolCount].Detail:=aDetail;
   fSymbols[SymbolCount].Kind:=aKind;
   fSymbols[SymbolCount].Position:=aPosition;
@@ -327,11 +329,15 @@ begin
   end else begin
    Signature:='struct '+Struct.Name;
   end;
-  Add(Struct.Name,Struct.Name,'',Signature,23,Struct.Position,Unscoped);
+  if (not assigned(Struct.BlockVariable)) or (Struct.BlockVariable.BlockNames<>TGUSLBlockNames.InstanceOnly) then begin
+   Add(Struct.Name,Struct.Name,'',Signature,23,Struct.Position,Unscoped);
+  end;
   for MemberIndex:=0 to length(Struct.MemberNames)-1 do begin
    Add(Struct.MemberNames[MemberIndex],Struct.MemberTypeNames[MemberIndex],Struct.Name,
        Struct.MemberTypeNames[MemberIndex]+' '+Struct.Name+'.'+Struct.MemberNames[MemberIndex],
        8,Struct.MemberPositions[MemberIndex],Unscoped);
+   fSymbols[SymbolCount-1].UnqualifiedMember:=assigned(Struct.BlockVariable) and
+                                             (Struct.BlockVariable.BlockNames=TGUSLBlockNames.TypeOnly);
    if Struct.MemberLengths[MemberIndex]<>0 then begin
     fSymbols[SymbolCount-1].ArrayRank:=length(Struct.MemberInnerLengths[MemberIndex])+1;
    end;
@@ -347,10 +353,15 @@ begin
  end;
  for Global in aModule.Globals do begin
   Variable:=Global.Variable;
-  if Variable.Name='' then begin
+  if (Variable.Name='') or (Variable.BlockNames=TGUSLBlockNames.TypeOnly) then begin
    continue;
   end;
-  Add(Variable.Name,Global.TypeName,'',Global.TypeName+' '+Variable.Name,13,Variable.Position,Unscoped);
+  if Variable.BlockNames=TGUSLBlockNames.InstanceOnly then begin
+   Signature:='interface block '+Variable.Name;
+  end else begin
+   Signature:=Global.TypeName+' '+Variable.Name;
+  end;
+  Add(Variable.Name,Global.TypeName,'',Signature,13,Variable.Position,Unscoped);
   if Variable.ArrayLength<>0 then begin
    fSymbols[SymbolCount-1].ArrayRank:=length(Variable.InnerLengths)+1;
   end;

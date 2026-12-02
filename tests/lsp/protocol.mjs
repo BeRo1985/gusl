@@ -184,6 +184,12 @@ try {
   change(compute, 7, 'struct Cell {uint value;};\nbuffer Block {Cell cells[][2];} data;\n' + arrayLine);
   assert.match((await query('hover', compute, 2, arrayLine.indexOf('value') + 1)).contents.value, /uint Cell\.value/);
   assert.deepEqual(diagnostics.get(compute).diagnostics, []);
+  const instanceLine = 'kernel(1) void main(){values[0]=Scene.basis[0].x;}';
+  change(compute, 8, 'uniform std140 {mat3 basis;} Scene;\nbuffer Values {float values[];};\n' + instanceLine);
+  assert.equal((await query('definition', compute, 2, instanceLine.indexOf('values') + 1)).range.start.line, 1);
+  assert.match((await query('hover', compute, 2, instanceLine.indexOf('basis') + 1)).contents.value, /mat3 Scene\.basis/);
+  assert.ok((await query('completion', compute, 2, instanceLine.indexOf('values'))).some(item => item.label === 'values'));
+  assert.deepEqual(diagnostics.get(compute).diagnostics, []);
   await request('shutdown', null);
   notify('exit');
   server.stdin.end();

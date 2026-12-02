@@ -567,6 +567,14 @@ begin
 
   Variant:=LoadSource('nested-order.comp.gusl');
   for Target:=low(Target) to high(Target) do begin
+   Compile(Compiler,'uniform std140 SceneBlock { mat3 basis; } Scene; '+
+           'kernel(1) void main(){mat3 m=Scene.basis;}',Target);
+   Check(Compiler.Reflection.Bindings[0].Name='Scene','Named block and named instance');
+   Compile(Compiler,'uniform std140 { mat3 basis; } Scene; buffer std430 Values {float tail[];}; '+
+           'kernel(1) void main(){if(tail.length()>0) tail[0]=Scene.basis[0].x;}',Target);
+   Check((length(Compiler.Reflection.Bindings)=2) and
+         ((Compiler.Reflection.Bindings[0].Name='Scene') and (Compiler.Reflection.Bindings[1].Name='Values')),
+         'Block reflection uses the instance name or the block name');
    Compile(Compiler,Variant,Target);
    Binding:=Compiler.Reflection.Bindings[0];
    Member:=Binding.Block.Members[0].Members[0];
@@ -593,6 +601,11 @@ begin
     end;
    end;
   end;
+  Reject(Compiler,'uniform std140 {mat3 basis;}; kernel(1) void main(){}','name');
+  Reject(Compiler,'uniform Block {uint a;}; kernel(1) void main(){uint b=Block.a;}','unknown name');
+  Reject(Compiler,'uniform Block {uint a;}; kernel(1) void main(){a=3u;}','cannot be assigned');
+  Reject(Compiler,'buffer Block {uint a;}; buffer Other {uint a;}; kernel(1) void main(){}','Duplicate block member');
+  Compile(Compiler,'buffer Block {uint a;}; kernel(1) void main(){a=1u; {uint a=2u; a++;} a++;}',TGUSLTarget.SPIRV);
 
   Compile(Compiler,'struct Row {mat2 m[2];}; struct Block {Row rows[3];}; uniform Block block; '+
           'buffer float output[]; kernel(1) void main(){output[0]=block.rows[globalID.x].m[1][0].x;}',TGUSLTarget.SPIRV);

@@ -563,7 +563,7 @@ begin
     result:=true;
     exit;
    end;
-   if Candidate.Owner<>Owner then begin
+   if (Candidate.Owner<>Owner) and not (Candidate.UnqualifiedMember and (Owner='')) then begin
     continue;
    end;
    if Candidate.ScopeEnd.Line>0 then begin
@@ -667,7 +667,7 @@ begin
    for DocumentIndex:=0 to fContext.Count-1 do begin
     Origin:=TGUSLEditorDocument(fContext[DocumentIndex]);
     for Symbol in Origin.Symbols do begin
-     if (Symbol.Owner<>Owner) or ((Symbol.ScopeEnd.Line>0) and
+     if ((Symbol.Owner<>Owner) and not (Symbol.UnqualifiedMember and (Owner=''))) or ((Symbol.ScopeEnd.Line>0) and
         ((Origin<>aDocument) or (Offset<Origin.Offset(Symbol.Position.Line-1,0)+Symbol.Position.Column-1) or
          (Offset>Origin.Offset(Symbol.ScopeEnd.Line-1,0)+Symbol.ScopeEnd.Column-1))) then begin
       continue;

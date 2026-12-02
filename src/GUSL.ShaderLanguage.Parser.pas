@@ -111,7 +111,7 @@ type { TGUSLIntegerConstant }
        function ParseInnerLengths(const aAllowInferred:boolean=false):TGUSLInt32DynamicArray;
        function ArrayConstructorAhead(const aName:TGUSLUTF8String):boolean;
        function ParseInterpolation(out aFlat:boolean):TGUSLInterpolations;
-       procedure ParseStruct(const aModule:TGUSLModule;const aBlockName:TGUSLUTF8String='');
+       function ParseStruct(const aModule:TGUSLModule;const aBlockVariable:TGUSLVariable=nil):TGUSLStructDeclaration;
        function ParseBufferReference:TGUSLBufferReferenceDeclaration;
        procedure ParseGlobal(const aModule:TGUSLModule;const aKind:TGUSLVariableKind);
        procedure ParseLayoutGlobal(const aModule:TGUSLModule);
@@ -1007,7 +1007,7 @@ begin
 end;
 
 // struct Row { uint offset; float scale, bias; };  the semicolon after the brace may be left out
-procedure TGUSLParser.ParseStruct(const aModule:TGUSLModule;const aBlockName:TGUSLUTF8String);
+function TGUSLParser.ParseStruct(const aModule:TGUSLModule;const aBlockVariable:TGUSLVariable):TGUSLStructDeclaration;
 var Token,TypeToken:TGUSLToken;
     Struct:TGUSLStructDeclaration;
     Count:TGUSLInt32;
@@ -1024,7 +1024,7 @@ var Token,TypeToken:TGUSLToken;
   Layout.Offset:=-1;
 
   while Current.Text='layout' do begin
-   if aBlockName='' then begin
+   if not assigned(aBlockVariable) then begin
     Fail('Member layout qualifiers require a uniform or storage block');
    end;
    inc(fIndex);
@@ -1056,15 +1056,18 @@ var Token,TypeToken:TGUSLToken;
 
 begin
 
- if aBlockName='' then begin
+ if assigned(aBlockVariable) then begin
+  Token:=Current;
+ end else begin
   Expect(TGUSLTokenKind.KeywordStruct,'"struct"');
   Token:=Expect(TGUSLTokenKind.Identifier,'The name of the struct');
- end else begin
-  Token:=fTokens[fIndex-1];
  end;
  Struct:=TGUSLStructDeclaration(Node(TGUSLStructDeclaration.Create,Token.Position));
- Struct.Name:=Token.Text;
- Struct.InterfaceBlock:=aBlockName<>'';
+ Struct.BlockVariable:=aBlockVariable;
+ Struct.InterfaceBlock:=assigned(aBlockVariable);
+ if not Struct.InterfaceBlock then begin
+  Struct.Name:=Token.Text;
+ end;
  Struct.Struct:=nil;
  Expect(TGUSLTokenKind.LeftBrace,'"{" after the name of the struct');
 
@@ -1119,6 +1122,7 @@ begin
 
  aModule.Structs[fStructCount]:=Struct;
  inc(fStructCount);
+ result:=Struct;
 
 end;
 
@@ -1302,6 +1306,7 @@ end;
 // Reads a storage or interface declaration following its leading qualifier.
 procedure TGUSLParser.ParseGlobal(const aModule:TGUSLModule;const aKind:TGUSLVariableKind);
 var Token,TypeToken:TGUSLToken;
+    Block:TGUSLStructDeclaration;
     Extent:TGUSLKernelSize;
     Global:TGUSLGlobalDeclaration;
     Variable:TGUSLVariable;
@@ -1408,7 +1413,8 @@ begin
 
  Global.Variable:=Variable;
 
- // Its type and its name
+ // An inline block may take its name from either side of the member list.
+ Block:=nil;
  if aKind=TGUSLVariableKind.StorageImage then begin
   for ImageFormat:=low(ImageFormat) to high(ImageFormat) do begin
    if Current.Text=GUSLImageFormatNames[ImageFormat] then begin
@@ -1434,17 +1440,34 @@ begin
    end;
   end;
   TypeQualifiers;
-  TypeToken:=Expect(TGUSLTokenKind.Identifier,'A type');
-  Global.TypeName:=TypeToken.Text;
   if (aKind in [TGUSLVariableKind.Buffer,TGUSLVariableKind.UniformBuffer]) and (Current.Kind=TGUSLTokenKind.LeftBrace) then begin
-   ParseStruct(aModule,TypeToken.Text);
+   Variable.BlockNames:=TGUSLBlockNames.InstanceOnly;
+  end else begin
+   TypeToken:=Expect(TGUSLTokenKind.Identifier,'A type');
+   Global.TypeName:=TypeToken.Text;
+  end;
+  if (aKind in [TGUSLVariableKind.Buffer,TGUSLVariableKind.UniformBuffer]) and (Current.Kind=TGUSLTokenKind.LeftBrace) then begin
+   Block:=ParseStruct(aModule,Variable);
    Variable.DirectBlock:=true;
    Variable.IsArray:=false;
   end;
  end;
- Token:=Expect(TGUSLTokenKind.Identifier,'A name');
+ if (assigned(Block) and (Variable.BlockNames<>TGUSLBlockNames.InstanceOnly)) and (Current.Kind=TGUSLTokenKind.Semicolon) then begin
+  Variable.BlockNames:=TGUSLBlockNames.TypeOnly;
+  Token:=TypeToken;
+ end else begin
+  Token:=Expect(TGUSLTokenKind.Identifier,'A name');
+ end;
  Variable.Name:=Token.Text;
  Variable.Position:=Token.Position;
+ if assigned(Block) then begin
+  if Variable.BlockNames=TGUSLBlockNames.InstanceOnly then begin
+   TypeToken:=Token;
+   Global.TypeName:=Token.Text;
+  end;
+  Block.Name:=TypeToken.Text;
+  Block.Position:=TypeToken.Position;
+ end;
 
  // What follows the name: [] after a buffer, [length] after a shared array, = and the value after a spec constant
  case aKind of

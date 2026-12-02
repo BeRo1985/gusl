@@ -177,8 +177,17 @@ in set zero. `push`, `spec` and `shared` declare push constants, specialization 
 and workgroup-shared arrays. Host binding, stage-specific built-ins and examples are in the
 [compiler and reflection guide](README.md#resources-and-host-layout).
 
-An inline block declares its instance after the closing brace. Its members can specify
-byte offsets, minimum alignment and matrix storage order.
+An inline block can have a block name, an instance name, or both. Its members can
+specify byte offsets, minimum alignment and matrix storage order.
+
+| Declaration | Member access | Reflected binding name |
+|---|---|---|
+| `uniform std140 SceneBlock { mat3 basis; } Scene;` | `Scene.basis` | `Scene` |
+| `uniform std140 { mat3 basis; } Scene;` | `Scene.basis` | `Scene` |
+| `uniform std140 SceneBlock { mat3 basis; };` | `basis` | `SceneBlock` |
+
+With the third form, member names share the global variable scope. An inner local
+can shadow them. A descriptor array requires an instance name.
 
 ```gusl
 uniform(0,0) std140 Scene {

@@ -164,7 +164,9 @@ use the first free bindings in set zero, in source order. Explicit bindings are 
 
 Uniform and storage blocks can also declare members inline, for example
 `buffer std430 Data { layout(offset=32) uint count; } data;`. Read or write
-`data.count` in the shader. For host uploads, use each reflected member's `Offset`,
+`data.count` in the shader. With `uniform std140 { mat3 basis; } Scene;`, use
+`Scene.basis`. With `uniform std140 Scene { mat3 basis; };`, use `basis` directly.
+For host uploads, use each reflected member's `Offset`,
 `MatrixStride` and `RowMajor` and the per-dimension `ArrayStrides`. The
 [language reference](LANGUAGE.md#stages-and-storage) gives a mixed-order matrix example.
 

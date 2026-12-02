@@ -811,6 +811,7 @@ type { TGUSLScope }
        function CheckConditional(const aConditional:TGUSLConditional):TGUSLExpression;
        function CheckAssignment(const aAssignment:TGUSLAssignment):TGUSLExpression;
        function CheckMember(const aMember:TGUSLMember):TGUSLExpression;
+       function ExpandBlockMember(const aName:TGUSLNameExpression;const aVariable:TGUSLVariable):TGUSLMember;
        function CheckIndex(const aIndex:TGUSLIndex):TGUSLExpression;
        procedure CheckRayCall(const aCall:TGUSLCall;const aOp:TGUSLRayOperation);
        procedure CheckSample(const aCall:TGUSLCall);
@@ -1948,6 +1949,23 @@ var Module:TGUSLModule;
     TextureCount,SamplerCount,CounterCount,UniformCount,Previous:TGUSLInt32;
     Stage:TGUSLStage;
 
+ // Members of a block without an instance enter the surrounding scope.
+ procedure RegisterBlockMembers;
+ var MemberIndex:TGUSLInt32;
+     Member:TGUSLVariable;
+ begin
+  for MemberIndex:=0 to Variable.VariableType.Struct.Count-1 do begin
+   Member:=TGUSLVariable(NewNode(TGUSLVariable.Create,Variable));
+   Member.BlockOwner:=Variable;
+   Member.Name:=Variable.VariableType.Struct[MemberIndex]^.Name;
+   if (assigned(fGlobals.FindHere(Member.Name)) or (fFunctions.IndexOf(string(Member.Name))>=0)) or
+      (fStructs.IndexOf(string(Member.Name))>=0) then begin
+    Fail(Member,'Duplicate block member name "'+string(Member.Name)+'" in the global scope');
+   end;
+   fGlobals.Add(Member);
+  end;
+ end;
+
  // Explicit bindings throughout the module are reserved before automatic slots are allocated.
  function Occupied(const aVariable:TGUSLVariable;const aBinding:TGUSLInt32):boolean;
  var Declaration:TGUSLGlobalDeclaration;
@@ -2286,7 +2304,8 @@ begin
     Fail(Variable,'Metal has no one-dimensional depth texture');
    end;
   end;
-  if (assigned(fGlobals.FindHere(Variable.Name)) or (fFunctions.IndexOf(String(Variable.Name))>=0)) or (fStructs.IndexOf(String(Variable.Name))>=0) then begin
+  if (assigned(fGlobals.FindHere(Variable.Name)) or (fFunctions.IndexOf(string(Variable.Name))>=0)) or
+     ((Variable.BlockNames=TGUSLBlockNames.TypeAndInstance) and (fStructs.IndexOf(string(Variable.Name))>=0)) then begin
    Fail(Variable,'"'+String(Variable.Name)+'" is there already');
   end;
 
@@ -2666,7 +2685,11 @@ begin
    end;
   end;
 
-  fGlobals.Add(Variable);
+  if Variable.BlockNames=TGUSLBlockNames.TypeOnly then begin
+   RegisterBlockMembers;
+  end else begin
+   fGlobals.Add(Variable);
+  end;
 
  end;
 
@@ -3713,7 +3736,15 @@ begin
   end else if aExpression is TGUSLNameExpression then begin
 
    Name:=TGUSLNameExpression(aExpression);
-   Variable:=fScope.Find(Name.Name);
+   if assigned(Name.Variable) and (Name.Variable.BlockNames=TGUSLBlockNames.TypeOnly) then begin
+    Variable:=Name.Variable;
+   end else begin
+    Variable:=fScope.Find(Name.Name);
+    if assigned(Variable) and assigned(Variable.BlockOwner) then begin
+     result:=CheckExpression(ExpandBlockMember(Name,Variable),aIndexBase,aOpaqueArgument,aBlockBase);
+     exit;
+    end;
+   end;
    if (not assigned(Variable)) and GUSLRayConstant(Name.Name,RayConstant) then begin
     if (RayConstant=256) or (RayConstant=512) then begin
      if not (TGUSLCapability.RayQuery in fOptions.Capabilities) then begin
@@ -4140,6 +4171,18 @@ begin
  aConditional.IfFalse:=ConvertTo(aConditional.IfFalse,Common,'The second side of ?:');
  aConditional.ExpressionType:=Common;
 
+end;
+
+// An unqualified block member uses the same access checks and storage path as an explicit member.
+function TGUSLChecker.ExpandBlockMember(const aName:TGUSLNameExpression;const aVariable:TGUSLVariable):TGUSLMember;
+var Owner:TGUSLNameExpression;
+begin
+ Owner:=TGUSLNameExpression(NewNode(TGUSLNameExpression.Create,aName));
+ Owner.Variable:=aVariable.BlockOwner;
+ Owner.Name:=Owner.Variable.Name;
+ result:=TGUSLMember(NewNode(TGUSLMember.Create,aName));
+ result.Target:=Owner;
+ result.Name:=aVariable.Name;
 end;
 
 // Validate the assignment target and convert the assigned value.
@@ -6007,11 +6050,16 @@ begin
  Variable:=nil;
  if Operand is TGUSLNameExpression then begin
   Variable:=fScope.Find(TGUSLNameExpression(Operand).Name);
-  if (assigned(Variable) and (Variable.Kind=TGUSLVariableKind.Buffer)) and Variable.IsArray then begin
+  if assigned(Variable) and assigned(Variable.BlockOwner) then begin
+   Operand:=ExpandBlockMember(TGUSLNameExpression(Operand),Variable);
+   aCall.Arguments[0]:=Operand;
+   Variable:=nil;
+  end else if (assigned(Variable) and (Variable.Kind=TGUSLVariableKind.Buffer)) and Variable.IsArray then begin
    TGUSLNameExpression(Operand).Variable:=Variable;
    aCall.LengthBuffer:=Variable;
   end;
- end else if Operand is TGUSLMember then begin
+ end;
+ if Operand is TGUSLMember then begin
   // The bound range supplies the length even when the texels or elements are write-only.
   SavedWriting:=fWriting;
   fWriting:=true;

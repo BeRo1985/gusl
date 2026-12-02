@@ -1,5 +1,6 @@
 // The editor grammar follows the compiler's declaration, statement and expression syntax.
 const separated = rule => seq(rule, repeat(seq(',', rule)));
+const storage = $ => choice($.storage, alias($.block_storage, $.storage));
 const sampledTypes = ['texture', 'sampler'].flatMap(family => [
   ...['', 'i', 'u'].flatMap(base => ['1D', '1DArray', '2D', '2DRect', '3D', 'Cube', '2DArray', 'CubeArray', '2DMS', '2DMSArray', 'Buffer'].map(shape => base + family + shape)),
   ...['1D', '1DArray', '2D', '2DRect', 'Cube', '2DArray', 'CubeArray'].map(shape => family + shape + 'Shadow')
@@ -28,8 +29,12 @@ module.exports = grammar({
     precision_declaration: $ => seq('precision', $.type_qualifier, field('type', choice($.identifier, $.sampled_type, $.image_type)), ';'),
     invariant_declaration: $ => seq('invariant', choice(seq($.identifier, ';'), $.global_declaration)),
     member_declaration: $ => seq(repeat($.interpolation), repeat($.type_qualifier), field('type', $.identifier), separated($.declarator), ';'),
-    block_declaration: $ => seq($.storage, field('type', $.identifier),
-      '{', repeat1($.block_member_declaration), '}', field('name', $.identifier), optional($.array_size), ';'),
+    block_declaration: $ => {
+      const members = seq('{', repeat1($.block_member_declaration), '}');
+      const instance = seq(field('name', $.identifier), optional($.array_size));
+      return seq(alias($.block_storage, $.storage), choice(seq(field('type', $.identifier), members, optional(instance)),
+        seq(members, instance)), ';');
+    },
     block_member_declaration: $ => seq(repeat($.member_layout), $.member_declaration),
     member_layout: $ => seq('layout', '(', separated(choice('row_major', 'column_major',
       seq(choice('offset', 'align'), '=', $._expression))), ')'),
@@ -41,14 +46,14 @@ module.exports = grammar({
     global_declaration: $ => choice(
       seq($.layout, 'uniform', 'atomic_uint', optional(separated($.declarator)), ';'),
       seq($.layout, 'out', ';'),
-      seq($.layout, $.storage, field('type', $.identifier), separated($.declarator), ';'),
+      seq($.layout, storage($), field('type', $.identifier), separated($.declarator), ';'),
       seq('accelerationStructure', optional($.descriptor_binding), field('name', $.identifier), ';'),
       seq($.attachment_type, optional(seq('(', $._expression, ',', $._expression, optional(seq(',', $._expression)), ')')),
         field('name', $.identifier), optional($.array_size), ';'),
       seq(choice($.sampled_type, 'sampler'), optional($.descriptor_binding), field('name', $.identifier), optional($.array_size), ';'),
       seq($.image_type, optional($.descriptor_binding), repeat($.memory_qualifier),
         field('format', $.identifier), field('name', $.identifier), optional($.array_size), ';'),
-      seq(optional($.storage), repeat($.type_qualifier), field('type', $.identifier), separated($.declarator), ';')
+      seq(optional(storage($)), repeat($.type_qualifier), field('type', $.identifier), separated($.declarator), ';')
     ),
     sampled_type: () => choice(...sampledTypes),
     attachment_type: () => choice('subpassInput', 'isubpassInput', 'usubpassInput', 'subpassInputMS', 'isubpassInputMS', 'usubpassInputMS'),
@@ -57,10 +62,12 @@ module.exports = grammar({
     descriptor_binding: $ => seq('(', $._expression, ',', $._expression, ')'),
     storage: $ => choice(
       'const', 'push', 'spec', 'shared', 'payload', 'hitAttribute', 'shaderRecord', 'uniform_value',
-      seq('buffer', optional($.descriptor_binding), repeat($.memory_qualifier), optional($.block_layout)),
-      seq('uniform', optional($.descriptor_binding), optional($.block_layout)),
       seq(choice('in', 'out'), optional(seq('(', $._expression, ')')), optional('perPrimitive'), optional('invariant'), repeat($.interpolation)),
       seq(choice('rayPayload', 'callableData'), choice('in', 'out'))
+    ),
+    block_storage: $ => choice(
+      seq('buffer', optional($.descriptor_binding), repeat($.memory_qualifier), optional($.block_layout)),
+      seq('uniform', optional($.descriptor_binding), optional($.block_layout))
     ),
 
     block_layout: () => choice('std140', 'std430', 'scalar', 'shared', 'packed'),

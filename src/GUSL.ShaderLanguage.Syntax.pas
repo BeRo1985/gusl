@@ -98,6 +98,9 @@ type TGUSLFunction=class;
        UniformValue
       );
 
+     // Which names occur in an inline uniform or storage block declaration.
+     TGUSLBlockNames=(TypeAndInstance,TypeOnly,InstanceOnly);
+
      // The values the device gives every invocation
      TGUSLBuiltinVariable=
       (
@@ -177,6 +180,8 @@ type TGUSLFunction=class;
        fTextureType:TGUSLTextureType;
        fBlockLayout:TGUSLBlockLayout;
        fDirectBlock:boolean;
+       fBlockNames:TGUSLBlockNames;
+       fBlockOwner:TGUSLVariable;
        fDescriptorLength:TGUSLInt32;
        fArgumentBuffer:TGUSLInt32;
        fArgumentID:TGUSLInt32;
@@ -240,6 +245,8 @@ type TGUSLFunction=class;
        property TextureType:TGUSLTextureType read fTextureType write fTextureType;
        property BlockLayout:TGUSLBlockLayout read fBlockLayout write fBlockLayout;
        property DirectBlock:boolean read fDirectBlock write fDirectBlock;
+       property BlockNames:TGUSLBlockNames read fBlockNames write fBlockNames;
+       property BlockOwner:TGUSLVariable read fBlockOwner write fBlockOwner;
        property DescriptorLength:TGUSLInt32 read fDescriptorLength write fDescriptorLength;
        property ArgumentBuffer:TGUSLInt32 read fArgumentBuffer write fArgumentBuffer;
        property ArgumentID:TGUSLInt32 read fArgumentID write fArgumentID;
@@ -890,6 +897,7 @@ type TGUSLFunction=class;
        fMemberInterpolation:TGUSLStructMemberInterpolations;
        fMemberLayouts:TGUSLMemberLayouts;
        fInterfaceBlock:boolean;
+       fBlockVariable:TGUSLVariable;
        fMemberLengths:TGUSLInt32DynamicArray;
        fMemberInnerLengths:TGUSLArrayDimensions;
 
@@ -908,6 +916,7 @@ type TGUSLFunction=class;
        property MemberInterpolation:TGUSLStructMemberInterpolations read fMemberInterpolation write fMemberInterpolation;
        property MemberLayouts:TGUSLMemberLayouts read fMemberLayouts;
        property InterfaceBlock:boolean read fInterfaceBlock write fInterfaceBlock;
+       property BlockVariable:TGUSLVariable read fBlockVariable write fBlockVariable;
        property MemberLengths:TGUSLInt32DynamicArray read fMemberLengths write fMemberLengths;
        property MemberInnerLengths:TGUSLArrayDimensions read fMemberInnerLengths write fMemberInnerLengths;
        property Struct:TGUSLStructType read fStruct write fStruct;

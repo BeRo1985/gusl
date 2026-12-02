@@ -1,5 +1,7 @@
 (struct_declaration "struct" @context name: (identifier) @name) @item
 (block_declaration type: (identifier) @context name: (identifier) @name) @item
+(block_declaration !type name: (identifier) @name) @item
+(block_declaration type: (identifier) @name !name) @item
 (buffer_reference_declaration "buffer_reference" @context name: (identifier) @name) @item
 (member_declaration type: (identifier) @context (declarator name: (identifier) @name)) @item
 (function_definition (stage)? @context type: (identifier) @context name: (identifier) @name) @item

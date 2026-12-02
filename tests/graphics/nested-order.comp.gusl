@@ -7,7 +7,7 @@ struct Group {
   Part parts[2];
 };
 
-uniform(0,0) std140 Data {
+uniform(0,0) std140 {
   layout(column_major) Group columns;
   layout(row_major) Group rows;
 } source;
@@ -16,12 +16,12 @@ buffer(0,1) std430 Result {
   uint count;
   layout(column_major) Group columns;
   layout(row_major) Group rows;
-} target;
+};
 
 kernel(1) void main() {
-  target.rows = source.columns;
-  target.columns = source.rows;
+  rows = source.columns;
+  columns = source.rows;
   uint index = globalID.x + 1u;
-  target.columns.parts[index].basis[2].x = target.rows.parts[index].gain;
-  target.count = uint(target.columns.parts[index].gain);
+  columns.parts[index].basis[2].x = rows.parts[index].gain;
+  count = uint(columns.parts[index].gain);
 }
