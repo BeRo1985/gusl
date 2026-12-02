@@ -1,0 +1,428 @@
+# GLSL 4.60.8, chapter 8. Each line gives result and argument types, then function names.
+# Generic types, image texel addresses and optional operands follow the tables in the specification.
+# out, shared, input and offset select a writable local, atomic destination, varying or constant offset.
+
+[8.1]
+genFType genFType | radians degrees sin cos tan asin acos atan sinh cosh tanh asinh acosh atanh
+genFType genFType genFType | atan
+
+[8.2]
+genFType genFType genFType | pow
+genFType genFType | exp log exp2 log2 sqrt inversesqrt
+genDType genDType | sqrt inversesqrt
+
+[8.3]
+genFType genFType | abs sign floor trunc round roundEven ceil fract
+genIType genIType | abs sign
+genDType genDType | abs sign floor trunc round roundEven ceil fract
+genFType genFType float | mod min max
+genFType genFType genFType | mod min max step
+genDType genDType double | mod min max
+genDType genDType genDType | mod min max step
+genFType genFType out:genFType | modf
+genDType genDType out:genDType | modf
+genIType genIType genIType | min max
+genIType genIType int | min max
+genUType genUType genUType | min max
+genUType genUType uint | min max
+genFType genFType genFType genFType | clamp mix smoothstep fma
+genFType genFType float float | clamp
+genDType genDType genDType genDType | clamp mix smoothstep fma
+genDType genDType double double | clamp
+genIType genIType genIType genIType | clamp
+genIType genIType int int | clamp
+genUType genUType genUType genUType | clamp
+genUType genUType uint uint | clamp
+genFType genFType genFType float | mix
+genDType genDType genDType double | mix
+genFType genFType genFType genBType | mix
+genDType genDType genDType genBType | mix
+genIType genIType genIType genBType | mix
+genUType genUType genUType genBType | mix
+genBType genBType genBType genBType | mix
+genFType float genFType | step
+genDType double genDType | step
+genFType float float genFType | smoothstep
+genDType double double genDType | smoothstep
+genBType genFType | isnan isinf
+genBType genDType | isnan isinf
+genIType genFType | floatBitsToInt
+genUType genFType | floatBitsToUint
+genFType genIType | intBitsToFloat
+genFType genUType | uintBitsToFloat
+genFType genFType out:genIType | frexp
+genDType genDType out:genIType | frexp
+genFType genFType genIType | ldexp
+genDType genDType genIType | ldexp
+
+[8.4]
+uint vec2 | packUnorm2x16 packSnorm2x16 packHalf2x16
+uint vec4 | packUnorm4x8 packSnorm4x8
+vec2 uint | unpackUnorm2x16 unpackSnorm2x16 unpackHalf2x16
+vec4 uint | unpackUnorm4x8 unpackSnorm4x8
+double uvec2 | packDouble2x32
+uvec2 double | unpackDouble2x32
+
+[8.5]
+float genFType | length
+double genDType | length
+float genFType genFType | distance dot
+double genDType genDType | distance dot
+vec3 vec3 vec3 | cross
+dvec3 dvec3 dvec3 | cross
+genFType genFType | normalize
+genDType genDType | normalize
+vec4 | ftransform
+genFType genFType genFType genFType | faceforward
+genDType genDType genDType genDType | faceforward
+genFType genFType genFType | reflect
+genDType genDType genDType | reflect
+genFType genFType genFType float | refract
+genDType genDType genDType double | refract
+
+[8.6]
+mat mat mat | matrixCompMult
+mat2 vec2 vec2 | outerProduct
+mat3 vec3 vec3 | outerProduct
+mat4 vec4 vec4 | outerProduct
+mat2x3 vec3 vec2 | outerProduct
+mat3x2 vec2 vec3 | outerProduct
+mat2x4 vec4 vec2 | outerProduct
+mat4x2 vec2 vec4 | outerProduct
+mat3x4 vec4 vec3 | outerProduct
+mat4x3 vec3 vec4 | outerProduct
+mat2 mat2 | transpose inverse
+mat3 mat3 | transpose inverse
+mat4 mat4 | transpose inverse
+mat2x3 mat3x2 | transpose
+mat3x2 mat2x3 | transpose
+mat2x4 mat4x2 | transpose
+mat4x2 mat2x4 | transpose
+mat3x4 mat4x3 | transpose
+mat4x3 mat3x4 | transpose
+float mat2 | determinant
+float mat3 | determinant
+float mat4 | determinant
+
+[8.7]
+bvec vec vec | lessThan lessThanEqual greaterThan greaterThanEqual equal notEqual
+bvec ivec ivec | lessThan lessThanEqual greaterThan greaterThanEqual equal notEqual
+bvec uvec uvec | lessThan lessThanEqual greaterThan greaterThanEqual equal notEqual
+bvec bvec bvec | equal notEqual
+bool bvec | any all
+bvec bvec | not
+
+[8.8]
+genUType genUType genUType out:genUType | uaddCarry usubBorrow
+void genUType genUType out:genUType out:genUType | umulExtended
+void genIType genIType out:genIType out:genIType | imulExtended
+genIType genIType int int | bitfieldExtract
+genUType genUType int int | bitfieldExtract
+genIType genIType genIType int int | bitfieldInsert
+genUType genUType genUType int int | bitfieldInsert
+genIType genIType | bitfieldReverse bitCount findLSB findMSB
+genUType genUType | bitfieldReverse
+genIType genUType | bitCount findLSB findMSB
+
+[8.9]
+int gsampler1D int | textureSize
+ivec2 gsampler2D int | textureSize
+ivec3 gsampler3D int | textureSize
+ivec2 gsamplerCube int | textureSize
+int sampler1DShadow int | textureSize
+ivec2 sampler2DShadow int | textureSize
+ivec2 samplerCubeShadow int | textureSize
+ivec3 gsamplerCubeArray int | textureSize
+ivec3 samplerCubeArrayShadow int | textureSize
+ivec2 gsampler2DRect | textureSize
+ivec2 sampler2DRectShadow | textureSize
+ivec2 gsampler1DArray int | textureSize
+ivec2 sampler1DArrayShadow int | textureSize
+ivec3 gsampler2DArray int | textureSize
+ivec3 sampler2DArrayShadow int | textureSize
+int gsamplerBuffer | textureSize
+ivec2 gsampler2DMS | textureSize
+ivec3 gsampler2DMSArray | textureSize
+vec2 gsampler1D float | textureQueryLod
+vec2 gsampler2D vec2 | textureQueryLod
+vec2 gsampler3D vec3 | textureQueryLod
+vec2 gsamplerCube vec3 | textureQueryLod
+vec2 gsampler1DArray float | textureQueryLod
+vec2 gsampler2DArray vec2 | textureQueryLod
+vec2 gsamplerCubeArray vec3 | textureQueryLod
+vec2 sampler1DShadow float | textureQueryLod
+vec2 sampler2DShadow vec2 | textureQueryLod
+vec2 samplerCubeShadow vec3 | textureQueryLod
+vec2 sampler1DArrayShadow float | textureQueryLod
+vec2 sampler2DArrayShadow vec2 | textureQueryLod
+vec2 samplerCubeArrayShadow vec3 | textureQueryLod
+int gsampler1D | textureQueryLevels
+int gsampler2D | textureQueryLevels
+int gsampler3D | textureQueryLevels
+int gsamplerCube | textureQueryLevels
+int gsampler1DArray | textureQueryLevels
+int gsampler2DArray | textureQueryLevels
+int gsamplerCubeArray | textureQueryLevels
+int sampler1DShadow | textureQueryLevels
+int sampler2DShadow | textureQueryLevels
+int samplerCubeShadow | textureQueryLevels
+int sampler1DArrayShadow | textureQueryLevels
+int sampler2DArrayShadow | textureQueryLevels
+int samplerCubeArrayShadow | textureQueryLevels
+int gsampler2DMS | textureSamples
+int gsampler2DMSArray | textureSamples
+gvec4 gsampler1D float ?bias | texture
+gvec4 gsampler2D vec2 ?bias | texture
+gvec4 gsampler3D vec3 ?bias | texture
+gvec4 gsamplerCube vec3 ?bias | texture
+float sampler1DShadow vec3 ?bias | texture
+float sampler2DShadow vec3 ?bias | texture
+float samplerCubeShadow vec4 ?bias | texture
+gvec4 gsampler2DArray vec3 ?bias | texture
+gvec4 gsamplerCubeArray vec4 ?bias | texture
+gvec4 gsampler1DArray vec2 ?bias | texture
+float sampler1DArrayShadow vec3 ?bias | texture
+float sampler2DArrayShadow vec4 | texture
+gvec4 gsampler2DRect vec2 | texture
+float sampler2DRectShadow vec3 | texture
+float samplerCubeArrayShadow vec4 float | texture
+gvec4 gsampler1D vec2 ?bias | textureProj
+gvec4 gsampler1D vec4 ?bias | textureProj
+gvec4 gsampler2D vec3 ?bias | textureProj
+gvec4 gsampler2D vec4 ?bias | textureProj
+gvec4 gsampler3D vec4 ?bias | textureProj
+float sampler1DShadow vec4 ?bias | textureProj
+float sampler2DShadow vec4 ?bias | textureProj
+gvec4 gsampler2DRect vec3 | textureProj
+gvec4 gsampler2DRect vec4 | textureProj
+float sampler2DRectShadow vec4 | textureProj
+gvec4 gsampler1D float float | textureLod
+gvec4 gsampler2D vec2 float | textureLod
+gvec4 gsampler3D vec3 float | textureLod
+gvec4 gsamplerCube vec3 float | textureLod
+float sampler2DShadow vec3 float | textureLod
+float sampler1DShadow vec3 float | textureLod
+gvec4 gsampler1DArray vec2 float | textureLod
+float sampler1DArrayShadow vec3 float | textureLod
+gvec4 gsampler2DArray vec3 float | textureLod
+gvec4 gsamplerCubeArray vec4 float | textureLod
+gvec4 gsampler1D float offset:int ?bias | textureOffset
+gvec4 gsampler2D vec2 offset:ivec2 ?bias | textureOffset
+gvec4 gsampler3D vec3 offset:ivec3 ?bias | textureOffset
+float sampler2DShadow vec3 offset:ivec2 ?bias | textureOffset
+gvec4 gsampler2DRect vec2 offset:ivec2 | textureOffset
+float sampler2DRectShadow vec3 offset:ivec2 | textureOffset
+float sampler1DShadow vec3 offset:int ?bias | textureOffset
+gvec4 gsampler1DArray vec2 offset:int ?bias | textureOffset
+gvec4 gsampler2DArray vec3 offset:ivec2 ?bias | textureOffset
+float sampler1DArrayShadow vec3 offset:int ?bias | textureOffset
+float sampler2DArrayShadow vec4 offset:ivec2 | textureOffset
+gvec4 gsampler1D int int | texelFetch
+gvec4 gsampler2D ivec2 int | texelFetch
+gvec4 gsampler3D ivec3 int | texelFetch
+gvec4 gsampler2DRect ivec2 | texelFetch
+gvec4 gsampler1DArray ivec2 int | texelFetch
+gvec4 gsampler2DArray ivec3 int | texelFetch
+gvec4 gsamplerBuffer int | texelFetch
+gvec4 gsampler2DMS ivec2 int | texelFetch
+gvec4 gsampler2DMSArray ivec3 int | texelFetch
+gvec4 gsampler1D int int offset:int | texelFetchOffset
+gvec4 gsampler2D ivec2 int offset:ivec2 | texelFetchOffset
+gvec4 gsampler3D ivec3 int offset:ivec3 | texelFetchOffset
+gvec4 gsampler2DRect ivec2 offset:ivec2 | texelFetchOffset
+gvec4 gsampler1DArray ivec2 int offset:int | texelFetchOffset
+gvec4 gsampler2DArray ivec3 int offset:ivec2 | texelFetchOffset
+gvec4 gsampler1D vec2 offset:int ?bias | textureProjOffset
+gvec4 gsampler1D vec4 offset:int ?bias | textureProjOffset
+gvec4 gsampler2D vec3 offset:ivec2 ?bias | textureProjOffset
+gvec4 gsampler2D vec4 offset:ivec2 ?bias | textureProjOffset
+gvec4 gsampler3D vec4 offset:ivec3 ?bias | textureProjOffset
+gvec4 gsampler2DRect vec3 offset:ivec2 | textureProjOffset
+gvec4 gsampler2DRect vec4 offset:ivec2 | textureProjOffset
+float sampler2DRectShadow vec4 offset:ivec2 | textureProjOffset
+float sampler1DShadow vec4 offset:int ?bias | textureProjOffset
+float sampler2DShadow vec4 offset:ivec2 ?bias | textureProjOffset
+gvec4 gsampler1D float float offset:int | textureLodOffset
+gvec4 gsampler2D vec2 float offset:ivec2 | textureLodOffset
+gvec4 gsampler3D vec3 float offset:ivec3 | textureLodOffset
+float sampler1DShadow vec3 float offset:int | textureLodOffset
+float sampler2DShadow vec3 float offset:ivec2 | textureLodOffset
+gvec4 gsampler1DArray vec2 float offset:int | textureLodOffset
+gvec4 gsampler2DArray vec3 float offset:ivec2 | textureLodOffset
+float sampler1DArrayShadow vec3 float offset:int | textureLodOffset
+gvec4 gsampler1D vec2 float | textureProjLod
+gvec4 gsampler1D vec4 float | textureProjLod
+gvec4 gsampler2D vec3 float | textureProjLod
+gvec4 gsampler2D vec4 float | textureProjLod
+gvec4 gsampler3D vec4 float | textureProjLod
+float sampler1DShadow vec4 float | textureProjLod
+float sampler2DShadow vec4 float | textureProjLod
+gvec4 gsampler1D vec2 float offset:int | textureProjLodOffset
+gvec4 gsampler1D vec4 float offset:int | textureProjLodOffset
+gvec4 gsampler2D vec3 float offset:ivec2 | textureProjLodOffset
+gvec4 gsampler2D vec4 float offset:ivec2 | textureProjLodOffset
+gvec4 gsampler3D vec4 float offset:ivec3 | textureProjLodOffset
+float sampler1DShadow vec4 float offset:int | textureProjLodOffset
+float sampler2DShadow vec4 float offset:ivec2 | textureProjLodOffset
+gvec4 gsampler1D float float float | textureGrad
+gvec4 gsampler2D vec2 vec2 vec2 | textureGrad
+gvec4 gsampler3D vec3 vec3 vec3 | textureGrad
+gvec4 gsamplerCube vec3 vec3 vec3 | textureGrad
+gvec4 gsampler2DRect vec2 vec2 vec2 | textureGrad
+float sampler2DRectShadow vec3 vec2 vec2 | textureGrad
+float sampler1DShadow vec3 float float | textureGrad
+gvec4 gsampler1DArray vec2 float float | textureGrad
+gvec4 gsampler2DArray vec3 vec2 vec2 | textureGrad
+float sampler1DArrayShadow vec3 float float | textureGrad
+float sampler2DShadow vec3 vec2 vec2 | textureGrad
+float samplerCubeShadow vec4 vec3 vec3 | textureGrad
+float sampler2DArrayShadow vec4 vec2 vec2 | textureGrad
+gvec4 gsamplerCubeArray vec4 vec3 vec3 | textureGrad
+gvec4 gsampler1D float float float offset:int | textureGradOffset
+gvec4 gsampler2D vec2 vec2 vec2 offset:ivec2 | textureGradOffset
+gvec4 gsampler3D vec3 vec3 vec3 offset:ivec3 | textureGradOffset
+gvec4 gsampler2DRect vec2 vec2 vec2 offset:ivec2 | textureGradOffset
+float sampler2DRectShadow vec3 vec2 vec2 offset:ivec2 | textureGradOffset
+float sampler1DShadow vec3 float float offset:int | textureGradOffset
+float sampler2DShadow vec3 vec2 vec2 offset:ivec2 | textureGradOffset
+gvec4 gsampler2DArray vec3 vec2 vec2 offset:ivec2 | textureGradOffset
+gvec4 gsampler1DArray vec2 float float offset:int | textureGradOffset
+float sampler1DArrayShadow vec3 float float offset:int | textureGradOffset
+float sampler2DArrayShadow vec4 vec2 vec2 offset:ivec2 | textureGradOffset
+gvec4 gsampler1D vec2 float float | textureProjGrad
+gvec4 gsampler1D vec4 float float | textureProjGrad
+gvec4 gsampler2D vec3 vec2 vec2 | textureProjGrad
+gvec4 gsampler2D vec4 vec2 vec2 | textureProjGrad
+gvec4 gsampler3D vec4 vec3 vec3 | textureProjGrad
+gvec4 gsampler2DRect vec3 vec2 vec2 | textureProjGrad
+gvec4 gsampler2DRect vec4 vec2 vec2 | textureProjGrad
+float sampler2DRectShadow vec4 vec2 vec2 | textureProjGrad
+float sampler1DShadow vec4 float float | textureProjGrad
+float sampler2DShadow vec4 vec2 vec2 | textureProjGrad
+gvec4 gsampler1D vec2 float float offset:int | textureProjGradOffset
+gvec4 gsampler1D vec4 float float offset:int | textureProjGradOffset
+gvec4 gsampler2D vec3 vec2 vec2 offset:ivec2 | textureProjGradOffset
+gvec4 gsampler2D vec4 vec2 vec2 offset:ivec2 | textureProjGradOffset
+gvec4 gsampler3D vec4 vec3 vec3 offset:ivec3 | textureProjGradOffset
+gvec4 gsampler2DRect vec3 vec2 vec2 offset:ivec2 | textureProjGradOffset
+gvec4 gsampler2DRect vec4 vec2 vec2 offset:ivec2 | textureProjGradOffset
+float sampler2DRectShadow vec4 vec2 vec2 offset:ivec2 | textureProjGradOffset
+float sampler1DShadow vec4 float float offset:int | textureProjGradOffset
+float sampler2DShadow vec4 vec2 vec2 offset:ivec2 | textureProjGradOffset
+gvec4 gsampler2D vec2 ?component | textureGather
+gvec4 gsampler2DArray vec3 ?component | textureGather
+gvec4 gsamplerCube vec3 ?component | textureGather
+gvec4 gsamplerCubeArray vec4 ?component | textureGather
+gvec4 gsampler2DRect vec2 ?component | textureGather
+vec4 sampler2DShadow vec2 float | textureGather
+vec4 sampler2DArrayShadow vec3 float | textureGather
+vec4 samplerCubeShadow vec3 float | textureGather
+vec4 samplerCubeArrayShadow vec4 float | textureGather
+vec4 sampler2DRectShadow vec2 float | textureGather
+gvec4 gsampler2D vec2 offset:ivec2 ?component | textureGatherOffset
+gvec4 gsampler2DArray vec3 offset:ivec2 ?component | textureGatherOffset
+vec4 sampler2DShadow vec2 float offset:ivec2 | textureGatherOffset
+vec4 sampler2DArrayShadow vec3 float offset:ivec2 | textureGatherOffset
+gvec4 gsampler2DRect vec2 offset:ivec2 ?component | textureGatherOffset
+vec4 sampler2DRectShadow vec2 float offset:ivec2 | textureGatherOffset
+gvec4 gsampler2D vec2 ivec2[4] ?component | textureGatherOffsets
+gvec4 gsampler2DArray vec3 ivec2[4] ?component | textureGatherOffsets
+vec4 sampler2DShadow vec2 float ivec2[4] | textureGatherOffsets
+vec4 sampler2DArrayShadow vec3 float ivec2[4] | textureGatherOffsets
+gvec4 gsampler2DRect vec2 ivec2[4] ?component | textureGatherOffsets
+vec4 sampler2DRectShadow vec2 float ivec2[4] | textureGatherOffsets
+
+[8.9.5]
+vec4 sampler1D float ?bias | texture1D
+vec4 sampler1D vec2 ?bias | texture1DProj
+vec4 sampler1D vec4 ?bias | texture1DProj
+vec4 sampler1D float float | texture1DLod
+vec4 sampler1D vec2 float | texture1DProjLod
+vec4 sampler1D vec4 float | texture1DProjLod
+vec4 sampler2D vec2 ?bias | texture2D
+vec4 sampler2D vec3 ?bias | texture2DProj
+vec4 sampler2D vec4 ?bias | texture2DProj
+vec4 sampler2D vec2 float | texture2DLod
+vec4 sampler2D vec3 float | texture2DProjLod
+vec4 sampler2D vec4 float | texture2DProjLod
+vec4 sampler3D vec3 ?bias | texture3D
+vec4 sampler3D vec4 ?bias | texture3DProj
+vec4 sampler3D vec3 float | texture3DLod
+vec4 sampler3D vec4 float | texture3DProjLod
+vec4 samplerCube vec3 ?bias | textureCube
+vec4 samplerCube vec3 float | textureCubeLod
+vec4 sampler1DShadow vec3 ?bias | shadow1D
+vec4 sampler2DShadow vec3 ?bias | shadow2D
+vec4 sampler1DShadow vec4 ?bias | shadow1DProj
+vec4 sampler2DShadow vec4 ?bias | shadow2DProj
+vec4 sampler1DShadow vec3 float | shadow1DLod
+vec4 sampler2DShadow vec3 float | shadow2DLod
+vec4 sampler1DShadow vec4 float | shadow1DProjLod
+vec4 sampler2DShadow vec4 float | shadow2DProjLod
+
+[8.10]
+uint atomic_uint | atomicCounterIncrement atomicCounterDecrement atomicCounter
+uint atomic_uint uint | atomicCounterAdd atomicCounterSubtract atomicCounterMin atomicCounterMax atomicCounterAnd atomicCounterOr atomicCounterXor atomicCounterExchange
+uint atomic_uint uint uint | atomicCounterCompSwap
+
+[8.11]
+uint shared:uint uint | atomicAdd atomicMin atomicMax atomicAnd atomicOr atomicXor atomicExchange
+int shared:int int | atomicAdd atomicMin atomicMax atomicAnd atomicOr atomicXor atomicExchange
+uint shared:uint uint uint | atomicCompSwap
+int shared:int int int | atomicCompSwap
+
+[8.12]
+int gimage1D | imageSize
+ivec2 gimage2D | imageSize
+ivec3 gimage3D | imageSize
+ivec2 gimageCube | imageSize
+ivec3 gimageCubeArray | imageSize
+ivec3 gimage2DArray | imageSize
+ivec2 gimage2DRect | imageSize
+ivec2 gimage1DArray | imageSize
+ivec2 gimage2DMS | imageSize
+ivec3 gimage2DMSArray | imageSize
+int gimageBuffer | imageSize
+int gimage2DMS | imageSamples
+int gimage2DMSArray | imageSamples
+gvec4 texel | imageLoad
+void texel gvec4 | imageStore
+uint texel uint | imageAtomicAdd imageAtomicMin imageAtomicMax imageAtomicAnd imageAtomicOr imageAtomicXor imageAtomicExchange
+int texel int | imageAtomicAdd imageAtomicMin imageAtomicMax imageAtomicAnd imageAtomicOr imageAtomicXor imageAtomicExchange
+float texel float | imageAtomicExchange
+uint texel uint uint | imageAtomicCompSwap
+int texel int int | imageAtomicCompSwap
+
+[8.14]
+genFType genFType | dFdx dFdy dFdxFine dFdyFine dFdxCoarse dFdyCoarse fwidth fwidthFine fwidthCoarse
+float input:float | interpolateAtCentroid
+vec2 input:vec2 | interpolateAtCentroid
+vec3 input:vec3 | interpolateAtCentroid
+vec4 input:vec4 | interpolateAtCentroid
+float input:float int | interpolateAtSample
+vec2 input:vec2 int | interpolateAtSample
+vec3 input:vec3 int | interpolateAtSample
+vec4 input:vec4 int | interpolateAtSample
+float input:float vec2 | interpolateAtOffset
+vec2 input:vec2 vec2 | interpolateAtOffset
+vec3 input:vec3 vec2 | interpolateAtOffset
+vec4 input:vec4 vec2 | interpolateAtOffset
+
+[8.15]
+float genFType | noise1
+vec2 genFType | noise2
+vec3 genFType | noise3
+vec4 genFType | noise4
+
+[8.16]
+void | barrier
+
+[8.17]
+void | memoryBarrier memoryBarrierAtomicCounter memoryBarrierBuffer memoryBarrierShared memoryBarrierImage groupMemoryBarrier
+
+[8.18]
+gvec4 gsubpassInput | subpassLoad
+gvec4 gsubpassInputMS int | subpassLoad
+
+[8.19]
+bool bool | anyInvocation allInvocations allInvocationsEqual
