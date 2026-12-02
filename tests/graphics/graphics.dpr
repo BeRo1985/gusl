@@ -1225,6 +1225,8 @@ begin
   Compile(Compiler,LoadSource('fp64.comp.gusl'),TGUSLTarget.SPIRV);
   Check((Compiler.Reflection.SpecConstants[0].Size=8) and
         (Compiler.Reflection.SpecConstants[0].DefaultBits64=TGUSLUInt64($bff0000000000001)),'FP64 specialization bits');
+  Check(Compiler.Reflection.SpecConstants[1].DefaultBits64=TGUSLUInt64($bff0000000000000),
+        'A widened float literal must retain its binary32 value');
   SaveModule('fp64.comp.spv',Compiler);
   Compile(Compiler,LoadSource('fp64.comp.gusl'),TGUSLTarget.GLSL);
   Check(pos('1.0000000000000002lf',Compiler.GLSL)>0,'GLSL binary64 literal lost precision');

@@ -126,6 +126,8 @@ An integer literal can initialize a float, a half or a representable unsigned in
 A scalar can fill a vector of its base type. Typed `int` and `uint` values convert implicitly to
 `float`. On targets supporting `double`, all three also convert to `double`. These rules apply
 to equal-width vectors, assignments, arithmetic, input parameters and return values.
+An exact overload wins. Given `f(float)` and `f(double)`, an `int` or `uint` selects `f(float)`.
+Widening a `float` to `double` preserves its binary32 value, including for literals.
 Converting a floating-point value to an integer requires an explicit constructor. Vector `==`
 tests whether all components are equal. Vector `!=` tests whether any component differs.
 Use `equal` or `notEqual` for component masks. Ordered vector comparisons also return masks,

@@ -1340,6 +1340,9 @@ var Source:TGUSLType;
   end else begin
    result:=3;
   end;
+  if (Source.Base=TGUSLBase.Int) and (aTarget.Base=TGUSLBase.Double_) then begin
+   inc(result);
+  end;
  end;
 begin
 
@@ -1361,9 +1364,16 @@ begin
  end else if (Source.IsScalar and aTarget.IsVector) and (Source.Base=aTarget.Base) then begin
   result:=2;
  end else if ((Source.Size=aTarget.Size) and not Source.Matrix) and
-             (((Source.Base in [TGUSLBase.Half,TGUSLBase.Int,TGUSLBase.UInt]) and (aTarget.Base=TGUSLBase.Float)) or
-              ((Source.Base in [TGUSLBase.Int,TGUSLBase.UInt,TGUSLBase.Float]) and (aTarget.Base=TGUSLBase.Double_))) then begin
+             ((Source.Base in [TGUSLBase.Half,TGUSLBase.Int,TGUSLBase.UInt]) and (aTarget.Base=TGUSLBase.Float)) then begin
   result:=2;
+ end else if ((Source.Size=aTarget.Size) and not Source.Matrix) and (aTarget.Base=TGUSLBase.Double_) and
+             (Source.Base in [TGUSLBase.Int,TGUSLBase.UInt,TGUSLBase.Float]) then begin
+  // An integer prefers the float overload when both floating-point widths are available.
+  if Source.Base=TGUSLBase.Float then begin
+   result:=1;
+  end else begin
+   result:=3;
+  end;
  end else begin
   result:=-1;
  end;
@@ -1406,6 +1416,9 @@ begin
    Literal.Kind:=TGUSLLiteralKind.UInt;
    Literal.IntValue:=Round(Literal.FloatValue);
   end else if aTarget.Base=TGUSLBase.Double_ then begin
+   if Literal.Kind=TGUSLLiteralKind.Float then begin
+    Literal.FloatValue:=TGUSLFloat(Literal.FloatValue);
+   end;
    Literal.Kind:=TGUSLLiteralKind.Double_;
   end else begin
    Literal.Kind:=TGUSLLiteralKind.Float;
@@ -1427,8 +1440,7 @@ begin
 
 end;
 
-// The type both of two operands become: the same, a float, a half or a uint where one is an integer number, the
-// vector where one is a scalar of its kind, a float where one is a half; false where there is none
+// Pick the shared operand type for a binary expression using the same conversions as assignment.
 function TGUSLChecker.CommonType(const aLeft,aRight:TGUSLExpression;out aType:TGUSLType):boolean;
 var Left,Right:TGUSLType;
 begin
