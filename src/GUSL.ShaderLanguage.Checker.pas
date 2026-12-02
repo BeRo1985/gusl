@@ -4089,16 +4089,18 @@ begin
   end;
   else begin
 
-   // Matrices by matrices and vectors, the number of a vector its own
+   // The inner dimensions must agree. Convert a vector to the matrix's scalar type before multiplication.
    if (aBinary.Operator_=TGUSLBinaryOperator.Multiply) and (Left.Matrix or Right.Matrix) then begin
-    if (Left.Matrix and Right.Matrix) and ((Left.Size=Right.Rows) and (Left.Base=Right.Base)) then begin
-     aBinary.ExpressionType:=TGUSLType.MakeMatrix(Left.Base,Left.Rows,Right.Size);
+    if (Left.Matrix and Right.Matrix) and ((Left.Columns=Right.Rows) and (Left.Base=Right.Base)) then begin
+     aBinary.ExpressionType:=TGUSLType.MakeMatrix(Left.Base,Left.Rows,Right.Columns);
      aBinary.MatrixProduct:=true;
-    end else if ((Left.Matrix and Right.IsVector) and (Right.Base=Left.Base)) and (Right.Size=Left.Size) then begin
-     aBinary.ExpressionType:=Right.WithSize(Left.Rows);
+    end else if (Left.Matrix and Right.IsVector) and (Right.Size=Left.Columns) then begin
+     aBinary.Right:=ConvertTo(aBinary.Right,Right.WithBase(Left.Base),'The column vector');
+     aBinary.ExpressionType:=Left.ColumnType;
      aBinary.MatrixProduct:=true;
-    end else if ((Right.Matrix and Left.IsVector) and (Left.Base=Right.Base)) and (Left.Size=Right.Rows) then begin
-     aBinary.ExpressionType:=Left.WithSize(Right.Size);
+    end else if (Right.Matrix and Left.IsVector) and (Left.Size=Right.Rows) then begin
+     aBinary.Left:=ConvertTo(aBinary.Left,Right.ColumnType,'The row vector');
+     aBinary.ExpressionType:=TGUSLType.Make(Right.Base,Right.Columns);
      aBinary.MatrixProduct:=true;
     end else if (Left.Matrix and Right.IsScalar) and (ConversionCost(aBinary.Right,Left.ScalarType)>=0) then begin
      aBinary.Right:=ConvertTo(aBinary.Right,Left.ScalarType,'The factor');
@@ -4314,7 +4316,7 @@ begin
   end;
 
   if (Target.Matrix and (aAssignment.Operator_=TGUSLAssignmentOperator.Multiply)) and aAssignment.Value.ExpressionType.Matrix then begin
-   if ((Target.Size<>aAssignment.Value.ExpressionType.Size) or (Target.Size<>aAssignment.Value.ExpressionType.Rows)) or
+   if ((Target.Columns<>aAssignment.Value.ExpressionType.Columns) or (Target.Columns<>aAssignment.Value.ExpressionType.Rows)) or
       (Target.Base<>aAssignment.Value.ExpressionType.Base) then begin
     Fail(aAssignment,'Matrix product does not fit its destination');
    end;

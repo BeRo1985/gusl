@@ -452,7 +452,7 @@ const // GLSL.std.450
 
 type TGUSLSPIRVIDs=TGUSLUInt32DynamicArray;
 
-     // The four IDs of the components of a vector or of the rows of a matrix
+     // Component IDs for a vector or column IDs for a matrix
      TGUSLSPIRVFourIDs=array[0..3] of TGUSLUInt32;
 
      { TGUSLSPIRVSection }
@@ -2718,20 +2718,20 @@ end;
 // Select the arithmetic instruction for the operand types.
 function TGUSLSPIRVWriter.Arithmetic(const aOperator:TGUSLBinaryOperator;const aType:TGUSLType;const aLeft,aRight:TGUSLUInt32):TGUSLUInt32;
 var TypeID,Zero,One,IsZero,Safe,Opcode:TGUSLUInt32;
-    Rows:TGUSLSPIRVIDs;
+    Columns:TGUSLSPIRVIDs;
     Index:TGUSLInt32;
     IsFloat:boolean;
 begin
 
  TypeID:=fModule.TypeOf(aType);
  if aType.Matrix then begin
-  SetLength(Rows,aType.Size);
-  for Index:=0 to high(Rows) do begin
-   Rows[Index]:=Arithmetic(aOperator,aType.ColumnType,
-                           Result_(SpvOpCompositeExtract,fModule.TypeOf(aType.ColumnType),[aLeft,TGUSLUInt32(Index)]),
-                           Result_(SpvOpCompositeExtract,fModule.TypeOf(aType.ColumnType),[aRight,TGUSLUInt32(Index)]));
+  SetLength(Columns,aType.Columns);
+  for Index:=0 to High(Columns) do begin
+   Columns[Index]:=Arithmetic(aOperator,aType.ColumnType,
+                              Result_(SpvOpCompositeExtract,fModule.TypeOf(aType.ColumnType),[aLeft,TGUSLUInt32(Index)]),
+                              Result_(SpvOpCompositeExtract,fModule.TypeOf(aType.ColumnType),[aRight,TGUSLUInt32(Index)]));
   end;
-  result:=Result_(SpvOpCompositeConstruct,TypeID,Rows);
+  result:=Result_(SpvOpCompositeConstruct,TypeID,Columns);
   exit;
  end;
  IsFloat:=aType.Base in [TGUSLBase.Float,TGUSLBase.Half,TGUSLBase.Double_];

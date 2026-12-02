@@ -247,6 +247,7 @@ type
        function Name:TGUSLUTF8String;
        // T replaced by aActual
        function Resolve(const aActual:TGUSLType):TGUSLType;
+       property Columns:TGUSLInt32 read Size write Size;
      end;
 
      TGUSLTypes=array of TGUSLType;

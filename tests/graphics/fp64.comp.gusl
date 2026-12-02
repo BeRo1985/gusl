@@ -25,5 +25,5 @@ kernel(1) void main() {
   dmat3x2 reverse = transpose(matrix);
   values[0] = fma(next, next, (reverse * value)[1]) + determinant(dmat2(next)) + (values[0] % next);
   values[1] = ldexp(packDouble2x32(unpackDouble2x32(values[0])), 2);
-  values[2] = widened + tag + exact.x;
+  values[2] = widened + tag + exact.x + (matrix * vec2(f))[1];
 }
