@@ -241,6 +241,43 @@ static void dispatchBlockLayout(int version) {
     glDeleteShader(object);
 }
 
+static void dispatchNestedOrder(int version) {
+    GLuint object = shader(GL_COMPUTE_SHADER, std::to_string(version) + "-nested-order.comp");
+    GLuint program = glCreateProgram();
+    glAttachShader(program, object);
+    link(program);
+    glUseProgram(program);
+
+    // The second Part begins at byte 48 in columns and byte 160 in rows.
+    float source[56] = {};
+    source[(48 + 16 + 4) / 4] = 13;
+    source[(48 + 32) / 4] = 21;
+    source[(160 + 16 + 4) / 4] = 34;
+    source[(160 + 48) / 4] = 55;
+    GLuint buffers[2];
+    glGenBuffers(2, buffers);
+    glBindBuffer(GL_UNIFORM_BUFFER, buffers[0]);
+    glBufferData(GL_UNIFORM_BUFFER, sizeof(source), source, GL_STATIC_DRAW);
+    glBindBufferBase(GL_UNIFORM_BUFFER, 0, buffers[0]);
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, buffers[1]);
+    glBufferData(GL_SHADER_STORAGE_BUFFER, 176, nullptr, GL_DYNAMIC_READ);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, buffers[1]);
+    glDispatchCompute(1, 1, 1);
+    glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
+
+    GLuint count;
+    float columns[12], rows[8];
+    glGetBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, sizeof(count), &count);
+    glGetBufferSubData(GL_SHADER_STORAGE_BUFFER, 64, sizeof(columns), columns);
+    glGetBufferSubData(GL_SHADER_STORAGE_BUFFER, 144, sizeof(rows), rows);
+    check(count == 55 && columns[2] == 21 && columns[5] == 34 && columns[8] == 55 &&
+          rows[3] == 13 && rows[6] == 21, "nested matrix storage orders");
+    glDeleteBuffers(2, buffers);
+    glUseProgram(0);
+    glDeleteProgram(program);
+    glDeleteShader(object);
+}
+
 static void dispatchWide(int version) {
     GLuint object = shader(GL_COMPUTE_SHADER, std::to_string(version) + "-wide.comp");
     GLuint program = glCreateProgram();
@@ -606,6 +643,7 @@ int main() {
                 if (version >= 460 || extendedCounters) dispatchCounters(version);
                 dispatchRelational(version);
                 dispatchBlockLayout(version);
+                dispatchNestedOrder(version);
                 dispatchDefaultUniforms(version);
                 if (wideIntegers) dispatchWide(version);
                 dispatchImages(version);

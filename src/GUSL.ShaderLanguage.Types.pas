@@ -189,6 +189,8 @@ type
        Struct:TGUSLStructType;
        Reference:PGUSLBufferReferenceType;
        function ElementType:TGUSLType;
+       // The member type with the enclosing block member's matrix storage order.
+       function StorageMemberType(const aIndex:TGUSLInt32):TGUSLType;
        function ArraySuffix:TGUSLUTF8String;
        function WithoutArrays:TGUSLType;
        function WithDimensions(const aDimensions:TGUSLInt32DynamicArray):TGUSLType;
@@ -289,6 +291,14 @@ type
 
      TGUSLStructMembers=array of TGUSLStructMember;
 
+     // Offsets and padding for a struct whose nested matrices use column-major storage.
+     TGUSLStructStorageLayout=record
+      Size:TGUSLInt32;
+      Alignment:TGUSLInt32;
+      Offsets:TGUSLInt32DynamicArray;
+     end;
+     PGUSLStructStorageLayout=^TGUSLStructStorageLayout;
+
      { TGUSLStructType }
 
      // A struct of a program: its members in their order, and how std430 lays it out
@@ -301,6 +311,7 @@ type
        fInterfaceBlock:boolean;
        fBlockSize:TGUSLInt32;
        fBlockAlignment:TGUSLInt32;
+       fColumnMajorLayouts:array[TGUSLBlockLayout.STD140..TGUSLBlockLayout.Scalar] of TGUSLStructStorageLayout;
        fCount:TGUSLInt32;
        fSize:TGUSLInt32;
        fAlignment:TGUSLInt32;
@@ -315,6 +326,7 @@ type
        // The index of a member by its name, -1 for none
        function IndexOf(const aName:TGUSLUTF8String):TGUSLInt32;
        function HasRuntimeArray:boolean;
+       function ColumnMajorLayout(const aLayout:TGUSLBlockLayout):PGUSLStructStorageLayout;
        property Name:TGUSLUTF8String read fName;
        property Module:TGUSLUTF8String read fModule;
        property GLSLBuiltin:boolean read fGLSLBuiltin write fGLSLBuiltin;
@@ -865,6 +877,14 @@ begin
  end;
 end;
 
+function TGUSLType.StorageMemberType(const aIndex:TGUSLInt32):TGUSLType;
+begin
+ result:=Struct[aIndex]^.MemberType;
+ if ColumnMajorStorage and (result.Matrix or result.IsStruct) then begin
+  result.ColumnMajorStorage:=true;
+ end;
+end;
+
 function TGUSLType.ElementType:TGUSLType;
 begin
  result:=self;
@@ -1251,6 +1271,15 @@ end;
 function TGUSLStructType.GetMember(const aIndex:TGUSLInt32):PGUSLStructMember;
 begin
  result:=@fMembers[aIndex];
+end;
+
+function TGUSLStructType.ColumnMajorLayout(const aLayout:TGUSLBlockLayout):PGUSLStructStorageLayout;
+begin
+ if aLayout in [TGUSLBlockLayout.STD140..TGUSLBlockLayout.Scalar] then begin
+  result:=@fColumnMajorLayouts[aLayout];
+ end else begin
+  result:=@fColumnMajorLayouts[TGUSLBlockLayout.STD430];
+ end;
 end;
 
 procedure TGUSLStructType.AddMember(const aName:TGUSLUTF8String;const aType:TGUSLType);

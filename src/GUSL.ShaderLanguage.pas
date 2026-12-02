@@ -758,8 +758,8 @@ var Index,Count:TGUSLInt32;
    SetLength(aInfo.Members,aType.Struct.Count);
    for MemberIndex:=0 to aType.Struct.Count-1 do begin
     aInfo.Members[MemberIndex].Name:=aType.Struct[MemberIndex]^.Name;
-    aInfo.Members[MemberIndex].Offset:=GUSLBlockOffset(aType.Struct,MemberIndex,aLayout);
-    DescribeBlock(aInfo.Members[MemberIndex],aType.Struct[MemberIndex]^.MemberType,aLayout);
+    aInfo.Members[MemberIndex].Offset:=GUSLBlockOffset(aType,MemberIndex,aLayout);
+    DescribeBlock(aInfo.Members[MemberIndex],aType.StorageMemberType(MemberIndex),aLayout);
    end;
   end;
  end;

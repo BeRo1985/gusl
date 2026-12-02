@@ -847,9 +847,9 @@ begin
   end;
 
   if Member.MemberIndex>=0 then begin
-   Offset:=IntToStr(GUSLBlockOffset(Member.Target.ExpressionType.Struct,Member.MemberIndex,aAccess.Variable.BlockLayout));
+   Offset:=IntToStr(GUSLBlockOffset(Member.Target.ExpressionType,Member.MemberIndex,aAccess.Variable.BlockLayout));
    aAccess.Address:='('+aAccess.Address+'+'+Offset+'u)';
-   aAccess.ValueType:=Member.Target.ExpressionType.Struct[Member.MemberIndex]^.MemberType;
+   aAccess.ValueType:=Member.Target.ExpressionType.StorageMemberType(Member.MemberIndex);
    aAccess.ComponentStride:=aAccess.ValueType.ScalarBytes;
   end else begin
    Components:=aAccess.Components;
@@ -1798,8 +1798,8 @@ procedure TGUSLMSLWriter.WriteUniformReader(const aVariable:TGUSLVariable);
    Line('}');
   end else if aType.IsStruct then begin
    for Index:=0 to aType.Struct.Count-1 do begin
-    ReadValue(aType.Struct[Index]^.MemberType,aTarget+'.m_'+aType.Struct[Index]^.Name,
-              aOffset+'+'+IntToStr(GUSLBlockOffset(aType.Struct,Index,aVariable.BlockLayout) div 4),aDepth+1);
+    ReadValue(aType.StorageMemberType(Index),aTarget+'.m_'+aType.Struct[Index]^.Name,
+              aOffset+'+'+IntToStr(GUSLBlockOffset(aType,Index,aVariable.BlockLayout) div 4),aDepth+1);
    end;
   end else if aType.Matrix and aType.ColumnMajorStorage then begin
    Stride:=GUSLBlockStride(aType.StorageVector,aVariable.BlockLayout);
@@ -1884,7 +1884,7 @@ var Emitted:TStringList;
    EmitType(Child,aWriting);
   end else if aType.IsStruct then begin
    for Index:=0 to aType.Struct.Count-1 do begin
-    EmitType(aType.Struct[Index]^.MemberType,aWriting);
+    EmitType(aType.StorageMemberType(Index),aWriting);
    end;
    if aType.Struct.InterfaceBlock then begin
     exit;
@@ -1917,8 +1917,8 @@ var Emitted:TStringList;
    Line('}');
   end else if aType.IsStruct then begin
    for Index:=0 to aType.Struct.Count-1 do begin
-    Transfer(aType.Struct[Index]^.MemberType,'value.m_'+aType.Struct[Index]^.Name,
-             IntToStr(GUSLBlockOffset(aType.Struct,Index,aVariable.BlockLayout))+'u');
+    Transfer(aType.StorageMemberType(Index),'value.m_'+aType.Struct[Index]^.Name,
+             IntToStr(GUSLBlockOffset(aType,Index,aVariable.BlockLayout))+'u');
    end;
   end else if aType.Matrix and aType.ColumnMajorStorage then begin
    Stride:=GUSLBlockStride(aType.StorageVector,aVariable.BlockLayout);

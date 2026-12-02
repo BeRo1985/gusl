@@ -27,7 +27,7 @@ for version in 140 150 330 400 410 420 430 440 450 460; do
         glslangValidator "$version-feedback.vert"
     fi
     if (( version >= 430 )); then
-        for shader in workgroup narrow subgroup ballot half-storage resources wide decompose relational default-uniforms block-layout; do
+        for shader in workgroup narrow subgroup ballot half-storage resources wide decompose relational default-uniforms block-layout nested-order; do
             glslangValidator -l "$version-$shader.comp"
         done
     fi

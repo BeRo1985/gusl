@@ -1794,8 +1794,8 @@ begin
     if MemberType.IsStruct and MemberType.Struct.InterfaceBlock then begin
      Fail(Position,'Interface blocks cannot be nested');
     end;
-    if Declaration.MemberLayouts[MemberIndex].MatrixOrderSpecified and not MemberType.Matrix then begin
-     Fail(Position,'A matrix storage order requires a matrix member');
+    if Declaration.MemberLayouts[MemberIndex].MatrixOrderSpecified and not (MemberType.Matrix or MemberType.IsStruct) then begin
+     Fail(Position,'A matrix storage order requires a matrix or struct member');
     end;
     MemberType.ColumnMajorStorage:=Declaration.MemberLayouts[MemberIndex].ColumnMajor;
 
@@ -4282,7 +4282,7 @@ begin
   end;
 
   aMember.Count:=1;
-  aMember.ExpressionType:=Target.Struct[aMember.MemberIndex]^.MemberType;
+  aMember.ExpressionType:=Target.StorageMemberType(aMember.MemberIndex);
   aMember.Assignable:=aMember.Target.Assignable;
   exit;
 

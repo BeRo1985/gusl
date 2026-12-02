@@ -139,6 +139,7 @@ begin
     Reject('layout(location=1) uniform vec4 x[3]; layout(location=3) uniform float y; fragment void main(){}','Overlapping');
     Compile('relational.comp',LoadSource('../graphics/relational.comp.gusl'));
     Compile('block-layout.comp',LoadSource('../graphics/block-layout.comp.gusl'));
+    Compile('nested-order.comp',LoadSource('../graphics/nested-order.comp.gusl'));
     Compile('counters.comp',LoadSource('counters.comp.gusl'));
     Check((length(Compiler.Reflection.AtomicCounters)=2) and (Compiler.Reflection.AtomicCounters[0].Offset=4) and
           (Compiler.Reflection.AtomicCounters[1].Offset=8) and (Compiler.Reflection.AtomicCounters[1].Count=2),'Atomic counter byte layout');

@@ -194,6 +194,11 @@ respect the base alignment. Members must occupy disjoint ranges. Desktop OpenGL 
 requires increasing offsets and GLSL 4.40 or `GL_ARB_enhanced_layouts` for `offset` and
 `align`. The same syntax applies to an inline `buffer` block.
 
+On a struct or an array of structs, `row_major` and `column_major` apply to every
+matrix inside the member. Two members of the same struct type may use different orders.
+Assigning one to the other preserves the matrix values. Reflection gives the offsets and
+strides for each use.
+
 The last member of a storage block can have an unsized outer dimension, for example
 `buffer std430 Data { uint count; uint pairs[][2]; } data;`. The bound byte range
 determines `data.pairs.length()`. Each `data.pairs[i]` contains two unsigned integers.

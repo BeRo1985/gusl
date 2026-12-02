@@ -565,6 +565,35 @@ begin
   Check(Compiler.Reflection.Bindings[1].Block.Members[1].Offset=80,'Octal block offset');
   Reject(Compiler,StringReplace(Variant,'offset=80','offset=080',[]),'Invalid octal digit');
 
+  Variant:=LoadSource('nested-order.comp.gusl');
+  for Target:=low(Target) to high(Target) do begin
+   Compile(Compiler,Variant,Target);
+   Binding:=Compiler.Reflection.Bindings[0];
+   Member:=Binding.Block.Members[0].Members[0];
+   Check(((Member.ArrayStride=48) and (Member.Members[1].Offset=32)) and
+         not Member.Members[0].RowMajor,'Column-major struct array in STD140');
+   Member:=Binding.Block.Members[1].Members[0];
+   Check(((Member.ArrayStride=64) and (Member.Members[1].Offset=48)) and
+         Member.Members[0].RowMajor,'Row-major struct array in STD140');
+   Binding:=Compiler.Reflection.Bindings[1];
+   Member:=Binding.Block.Members[2].Members[0];
+   Check(((Member.ArrayStride=32) and (Member.Members[1].Offset=24)) and
+         (Binding.Block.Members[2].Offset=112),'Row-major struct array in STD430');
+   case Target of
+    TGUSLTarget.SPIRV:begin
+     SaveModule('nested-order.comp.spv',Compiler);
+    end;
+    TGUSLTarget.Metal:begin
+     SaveMetal('nested-order.comp.metal',Compiler.MSL);
+    end;
+    TGUSLTarget.GLSL:begin
+     SaveMetal('nested-order.comp',Compiler.GLSL);
+    end;
+    else begin
+    end;
+   end;
+  end;
+
   Compile(Compiler,'struct Row {mat2 m[2];}; struct Block {Row rows[3];}; uniform Block block; '+
           'buffer float output[]; kernel(1) void main(){output[0]=block.rows[globalID.x].m[1][0].x;}',TGUSLTarget.SPIRV);
   Binding:=Compiler.Reflection.Bindings[0];

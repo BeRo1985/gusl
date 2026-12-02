@@ -919,6 +919,7 @@ var Scalar,Column:TGUSLUInt32;
     Members:TGUSLSPIRVIDs;
     Index:TGUSLInt32;
     Member:PGUSLStructMember;
+    MemberType:TGUSLType;
 begin
 
  if aType.ArrayLength<0 then begin
@@ -952,6 +953,9 @@ begin
  if aType.IsStruct then begin
   if aLaidOut then begin
    Key:='struct laid '+GUSLBlockLayoutNames[aLayout]+' '+aType.Name;
+   if aType.ColumnMajorStorage then begin
+    Key:=Key+' column_major';
+   end;
   end else begin
    Key:='struct plain '+aType.Name;
   end;
@@ -981,7 +985,7 @@ begin
   SetLength(Members,aType.Struct.Count+1);
 
   for Index:=0 to aType.Struct.Count-1 do begin
-   Members[Index+1]:=TypeOf(aType.Struct[Index]^.MemberType,aLaidOut,aLayout);
+   Members[Index+1]:=TypeOf(aType.StorageMemberType(Index),aLaidOut,aLayout);
   end;
 
   result:=NewID;
@@ -996,16 +1000,17 @@ begin
 
    if aLaidOut then begin
 
-    MemberDecorate(result,TGUSLUInt32(Index),SpvDecorationOffset,[TGUSLUInt32(GUSLBlockOffset(aType.Struct,Index,aLayout))]);
+    MemberType:=aType.StorageMemberType(Index);
+    MemberDecorate(result,TGUSLUInt32(Index),SpvDecorationOffset,[TGUSLUInt32(GUSLBlockOffset(aType,Index,aLayout))]);
 
-    if Member^.MemberType.Matrix then begin
+    if MemberType.Matrix then begin
      // GUSL rows are SPIR-V columns. Storage order affects memory only.
-     if Member^.MemberType.ColumnMajorStorage then begin
+     if MemberType.ColumnMajorStorage then begin
       MemberDecorate(result,TGUSLUInt32(Index),SpvDecorationRowMajor,[]);
      end else begin
       MemberDecorate(result,TGUSLUInt32(Index),SpvDecorationColMajor,[]);
      end;
-     MemberDecorate(result,TGUSLUInt32(Index),SpvDecorationMatrixStride,[TGUSLUInt32(GUSLBlockStride(Member^.MemberType.StorageVector,aLayout))]);
+     MemberDecorate(result,TGUSLUInt32(Index),SpvDecorationMatrixStride,[TGUSLUInt32(GUSLBlockStride(MemberType.StorageVector,aLayout))]);
     end;
 
    end;
@@ -2069,7 +2074,7 @@ begin
   if aType.ArrayLength>0 then begin
    MemberType:=aType.ElementType;
   end else begin
-   MemberType:=aType.Struct[Index]^.MemberType;
+   MemberType:=aType.StorageMemberType(Index);
   end;
   Parts[Index]:=Result_(SpvOpCompositeExtract,fModule.TypeOf(MemberType,aFromLaidOut,aLayout),[aValue,TGUSLUInt32(Index)]);
 
