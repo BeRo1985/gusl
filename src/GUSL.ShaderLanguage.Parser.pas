@@ -1016,12 +1016,12 @@ var Token,TypeToken:TGUSLToken;
     Layout:TGUSLMemberLayout;
 
  // Member offsets are in bytes. An alignment changes the starting offset only.
- procedure MemberLayout;
+ function ParseMemberLayout:TGUSLMemberLayout;
  var Key:TGUSLToken;
  begin
 
-  Layout:=default(TGUSLMemberLayout);
-  Layout.Offset:=-1;
+  result:=default(TGUSLMemberLayout);
+  result.Offset:=-1;
 
   while Current.Text='layout' do begin
    if not assigned(aBlockVariable) then begin
@@ -1034,16 +1034,16 @@ var Token,TypeToken:TGUSLToken;
     Key:=Expect(TGUSLTokenKind.Identifier,'A block member qualifier');
     if Key.Text='offset' then begin
      Expect(TGUSLTokenKind.Assign,'"=" after offset');
-     Layout.Offset:=LayoutNumber('member offset');
+     result.Offset:=LayoutNumber('member offset');
     end else if Key.Text='align' then begin
      Expect(TGUSLTokenKind.Assign,'"=" after align');
-     Layout.Alignment:=LayoutNumber('member alignment');
-     if (Layout.Alignment=0) or ((Layout.Alignment and (Layout.Alignment-1))<>0) then begin
+     result.Alignment:=LayoutNumber('member alignment');
+     if (result.Alignment=0) or ((result.Alignment and (result.Alignment-1))<>0) then begin
       Fail(Key.Position,'Member alignment must be a positive power of two');
      end;
     end else if (Key.Text='column_major') or (Key.Text='row_major') then begin
-     Layout.MatrixOrderSpecified:=true;
-     Layout.ColumnMajor:=Key.Text='column_major';
+     result.MatrixOrderSpecified:=true;
+     result.ColumnMajor:=Key.Text='column_major';
     end else begin
      Fail(Key.Position,'Unknown block member qualifier "'+string(Key.Text)+'"');
     end;
@@ -1076,7 +1076,7 @@ begin
 
  while not Accept(TGUSLTokenKind.RightBrace) do begin
 
-  MemberLayout;
+  Layout:=ParseMemberLayout;
   Interpolation:=ParseInterpolation(Flat);
   TypeQualifiers;
   TypeToken:=Expect(TGUSLTokenKind.Identifier,'The type of a member');
@@ -1415,6 +1415,7 @@ begin
 
  // An inline block may take its name from either side of the member list.
  Block:=nil;
+ TypeToken:=default(TGUSLToken);
  if aKind=TGUSLVariableKind.StorageImage then begin
   for ImageFormat:=low(ImageFormat) to high(ImageFormat) do begin
    if Current.Text=GUSLImageFormatNames[ImageFormat] then begin
