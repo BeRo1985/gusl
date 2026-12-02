@@ -45,7 +45,7 @@ module.exports = grammar({
     layout: $ => seq('layout', '(', separated(choice($.block_layout, 'row_major', 'column_major',
       seq($.identifier, '=', $._expression))), ')'),
     global_declaration: $ => choice(
-      seq($.layout, 'uniform', 'atomic_uint', optional(separated($.declarator)), ';'),
+      seq(repeat1($.layout), 'uniform', 'atomic_uint', optional(separated($.declarator)), ';'),
       seq(repeat1($.layout), choice('uniform', 'buffer', 'out'), ';'),
       seq(repeat1($.layout), storage($), field('type', $.identifier), separated($.declarator), ';'),
       seq('accelerationStructure', optional($.descriptor_binding), field('name', $.identifier), ';'),

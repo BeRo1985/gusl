@@ -35,7 +35,10 @@
 (buffer_reference_declaration name: (identifier) @type)
 (function_definition name: (identifier) @function)
 (subroutine_declaration name: (identifier) @type)
+(binary_expression ["==" "!="] @operator)
 (call_expression function: (identifier) @function)
+(call_expression function: (identifier) @function.builtin
+ (#any-of? @function.builtin "equal" "notEqual" "lessThan" "lessThanEqual" "greaterThan" "greaterThanEqual"))
 (typed_address_call function: (identifier) @function)
 (member_expression member: (identifier) @property)
 (parameter name: (identifier) @variable.parameter)

@@ -197,6 +197,29 @@ try {
   assert.match((await query('hover', compute, 2, tailColumn + 1)).contents.value, /uint Table\.tail/);
   assert.ok((await query('completion', compute, 2, tailColumn)).some(item => item.label === 'tail'));
   assert.deepEqual(diagnostics.get(compute).diagnostics, []);
+  // Completions and inferred hovers use the type rules of the selected backend.
+  notify('workspace/didChangeConfiguration', { settings: { target: 'glsl', glslVersion: 460 } });
+  const shader = [
+    'struct Params { float bias; };',
+    'uniform Params params;',
+    'uniform(0,1) std140 Gain { float gain; } blockGain;',
+    'uniform float gain;',
+    'fragment void main() {',
+    '  int i = 1; float f = i; double d = f;',
+    '  mat2x3 m = mat2x3(1); auto column = m[0];',
+    '  auto same = column == vec3(f); auto mask = equal(column,vec3(f));',
+    '  if (same && all(mask)) fragDepth = gain + blockGain.gain + params.bias;',
+    '}'
+  ];
+  change(compute, 10, shader.join('\n'));
+  const completions = await query('completion', compute, 5, 0);
+  assert.match(completions.find(item => item.label === 'mat2x3').detail, /2 columns of 3 components/);
+  assert.match(completions.find(item => item.label === 'equal').detail, /Boolean vector/);
+  assert.deepEqual(diagnostics.get(compute).diagnostics, []);
+  for (const [line, name, type] of [[7, 'column', 'vec3'], [8, 'same', 'bool'], [8, 'mask', 'bvec3']]) {
+    const hover = await query('hover', compute, line, shader[line].indexOf(name) + 1);
+    assert.equal(hover.contents.value, type + ' ' + name);
+  }
   await request('shutdown', null);
   notify('exit');
   server.stdin.end();

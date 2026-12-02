@@ -694,7 +694,7 @@ begin
      Complete(Name,'Built-in function',3);
     end;
     for Comparison:=low(GUSLComparisonNames) to high(GUSLComparisonNames) do begin
-     Complete(GUSLComparisonNames[Comparison],'Component-wise vector comparison',3);
+     Complete(GUSLComparisonNames[Comparison],'Component-wise comparison returning a Boolean vector',3);
     end;
     for Builtin:=low(Builtin) to high(Builtin) do begin
      Complete(GUSLBuiltinVariableName(Builtin),'Built-in variable',6);
@@ -753,7 +753,7 @@ begin
       Complete(Texture.TypeName('sampler'),'Comparison sampler',14);
      end;
     end;
-    Complete('uniform','OpenGL default-block uniform or portable uniform buffer',14);
+    Complete('uniform','OpenGL value for built-in types; portable buffer for named structs or explicit blocks',14);
     Complete('layout','Interface and resource layout qualifiers',14);
     Complete('offset','Byte offset of a block member or an atomic counter',14);
     Complete('align','Byte alignment of a block member or buffer reference',14);
@@ -867,8 +867,9 @@ begin
     end;
     for Size:=2 to 4 do begin
      for Columns:=2 to 4 do begin
-      Complete(TGUSLType.MakeMatrix(TGUSLBase.Float,Size,Columns).Name,'Matrix type',25);
-      Complete(TGUSLType.MakeMatrix(TGUSLBase.Double_,Size,Columns).Name,'Double matrix type',25);
+      Name:=IntToStr(Columns)+' columns of '+IntToStr(Size)+' components';
+      Complete(TGUSLType.MakeMatrix(TGUSLBase.Float,Size,Columns).Name,'Float matrix, '+Name,25);
+      Complete(TGUSLType.MakeMatrix(TGUSLBase.Double_,Size,Columns).Name,'Double matrix, '+Name,25);
      end;
     end;
    end;
