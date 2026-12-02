@@ -1,0 +1,10 @@
+image2D r32f values;
+
+kernel(8) void main() {
+  int lane = int(localIndex);
+  float previous = imageAtomicExchange(values, ivec2(lane, 0), 2.5);
+  bool vote = previous > 0.0;
+  bool unanimous = allInvocations(vote) || !anyInvocation(vote);
+  bool correct = allInvocationsEqual(vote) == unanimous;
+  imageStore(values, ivec2(lane, 1), vec4(correct ? previous : -100.0));
+}

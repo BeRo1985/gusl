@@ -576,6 +576,35 @@ static void dispatchImages(int version) {
     glDeleteShader(object);
 }
 
+static void dispatchGroupVote() {
+    GLuint object = shader(GL_COMPUTE_SHADER, "460-group-vote.comp");
+    GLuint program = glCreateProgram();
+    glAttachShader(program, object);
+    link(program);
+
+    // The lower row receives the exchanged value, the upper row the previous texel.
+    float pixels[16] = {};
+    for (int lane = 0; lane < 8; ++lane) pixels[lane] = float(lane) - 3.5f;
+    GLuint image;
+    glGenTextures(1, &image);
+    glBindTexture(GL_TEXTURE_2D, image);
+    glTexStorage2D(GL_TEXTURE_2D, 1, GL_R32F, 8, 2);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 8, 2, GL_RED, GL_FLOAT, pixels);
+    glBindImageTexture(0, image, 0, GL_FALSE, 0, GL_READ_WRITE, GL_R32F);
+    glDispatchCompute(1, 1, 1);
+    glMemoryBarrier(GL_TEXTURE_UPDATE_BARRIER_BIT);
+    glGetTexImage(GL_TEXTURE_2D, 0, GL_RED, GL_FLOAT, pixels);
+    for (int lane = 0; lane < 8; ++lane) {
+        check(pixels[lane] == 2.5f, "r32f exchange");
+        check(pixels[8 + lane] == float(lane) - 3.5f, "group vote and previous r32f texel");
+    }
+
+    glDeleteTextures(1, &image);
+    glUseProgram(0);
+    glDeleteProgram(program);
+    glDeleteShader(object);
+}
+
 static void dispatch(int version, unsigned lanes) {
     std::string name = std::to_string(version) + "-workgroup.comp";
     GLuint object = shader(GL_COMPUTE_SHADER, name, lanes == 4 ? "" : "#define GUSL_SPEC_0 2u\n");
@@ -697,6 +726,7 @@ int main() {
                 dispatch(version,2);
             }
             if (version >= 440) captureVertices(version);
+            if (version == 460) dispatchGroupVote();
             check(glGetError()==GL_NO_ERROR, "OpenGL error");
             std::printf("GLSL %d readback passed\n",version);
         }

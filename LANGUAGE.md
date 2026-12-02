@@ -231,6 +231,8 @@ interface struct member. `centroid` and `sample` select its evaluation point. A 
 shader can evaluate a floating-point varying at a different point with
 `interpolateAtCentroid(v)`, `interpolateAtSample(v,index)` or `interpolateAtOffset(v,offset)`.
 The offset is relative to the pixel center.
+On desktop GLSL the interpolant can also select an array element with a computed index,
+including a field of an array of structs. A flat input yields its value for the primitive.
 
 | Raster operation | GUSL |
 | --- | --- |
@@ -418,6 +420,7 @@ The host must bind a view compatible with the specified format. Prefixing an ima
 `imageBuffer` takes a scalar texel index. Read-write `r32i` and `r32ui` images support
 `imageAtomicAdd`, `imageAtomicMin`, `imageAtomicMax`, `imageAtomicAnd`, `imageAtomicOr`,
 `imageAtomicXor`, `imageAtomicExchange` and `imageAtomicCompSwap`. Each returns the old texel.
+On OpenGL, `imageAtomicExchange` also accepts a read-write `r32f` image and returns the previous float.
 
 For `image2DMS` and `image2DMSArray`, insert the sample index after the texel coordinates
 for loads, stores and atomics. `imageSamples(img)` returns the number of samples. Vulkan
@@ -430,6 +433,11 @@ index 3. Read it with `subpassLoad(color,sampleID)`. A single-sample `subpassInp
 only the resource. Prefix the type with `i` or `u` for integer attachments.
 
 ## Built-in functions
+
+Desktop GLSL 4.60 provides `anyInvocation(bool)`, `allInvocations(bool)` and
+`allInvocationsEqual(bool)`. They vote among the active invocations in the implementation's
+group and return a scalar Boolean. On the same backend `textureGatherOffset` can take a
+computed offset. The four offsets of `textureGatherOffsets` must be constant.
 
 The optional OpenGL compatibility profile includes the legacy `texture1D`, `texture2D`,
 `texture3D`, `textureCube`, `shadow1D` and `shadow2D` lookup families with their

@@ -790,6 +790,9 @@ begin
     Complete('atomicCounterExchange','Replace an atomic counter',3);
     Complete('atomicCounterCompSwap','Compare and exchange an atomic counter',3);
     Complete('memoryBarrierAtomicCounter','Order atomic counter accesses',3);
+    Complete('anyInvocation','GLSL 4.60: true if any active invocation votes true',3);
+    Complete('allInvocations','GLSL 4.60: true if all active invocations vote true',3);
+    Complete('allInvocationsEqual','GLSL 4.60: true if the active invocations agree',3);
     Complete('buffer_reference','Typed Vulkan buffer device address',14);
     Complete('load','load<T>(address)',3);
     Complete('store','store<T>(address, value)',3);
@@ -829,7 +832,7 @@ begin
     Complete('imageAtomicAnd','Bitwise AND and return the previous integer texel',3);
     Complete('imageAtomicOr','Bitwise OR and return the previous integer texel',3);
     Complete('imageAtomicXor','Bitwise XOR and return the previous integer texel',3);
-    Complete('imageAtomicExchange','Replace and return the previous integer texel',3);
+    Complete('imageAtomicExchange','Replace and return the previous texel (r32i, r32ui or OpenGL r32f)',3);
     Complete('imageAtomicCompSwap','Compare and replace an integer texel, returning its previous value',3);
     Complete('early_fragment_tests','Request early depth and stencil tests',14);
     Complete('origin_upper_left','Report fragment coordinates from the upper left',14);

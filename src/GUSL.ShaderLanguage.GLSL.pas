@@ -599,6 +599,27 @@ var Index,OffsetIndex:TGUSLInt32;
     Arguments,Name,Selection,Component,ValueType:TGUSLUTF8String;
     Info:TGUSLBuiltin;
     Pair:TGUSLSamplingPair;
+
+ // Interpolation must address the stage input itself, including any index evaluated at this call.
+ function Interpolant(const aExpression:TGUSLExpression):TGUSLUTF8String;
+ var Member:TGUSLMember;
+     Subscript:TGUSLIndex;
+ begin
+  if aExpression=aCall.InterpolantBase then begin
+   result:=GUSLGLSLInterfaceName(fStage,aCall.Interpolant);
+  end else if aExpression is TGUSLIndex then begin
+   Subscript:=TGUSLIndex(aExpression);
+   result:=Interpolant(Subscript.Target)+'['+Expression(Subscript.Index)+']';
+  end else begin
+   Member:=TGUSLMember(aExpression);
+   if Member.MemberIndex<0 then begin
+    result:=Interpolant(Member.Target)+'.'+Member.Name;
+   end else begin
+    result:=Interpolant(Member.Target)+'.'+MemberName(Member.Target.ExpressionType.Struct,Member.MemberIndex);
+   end;
+  end;
+ end;
+
 begin
  if aCall.Kind=TGUSLCallKind.ArrayLength then begin
   result:=Expression(aCall.Arguments[0])+'.length()';
@@ -622,7 +643,7 @@ begin
  end;
  if aCall.Kind=TGUSLCallKind.Interpolate then begin
   NeedVersion(aCall,400,string(aCall.Name));
-  result:=aCall.Name+'('+GUSLGLSLInterfaceName(fStage,aCall.Interpolant);
+  result:=aCall.Name+'('+Interpolant(aCall.Arguments[0]);
   if length(aCall.Arguments)>1 then begin
    result:=result+','+Expression(aCall.Arguments[1]);
   end;
@@ -654,7 +675,8 @@ begin
      (aCall.Kind in [TGUSLCallKind.Sample..TGUSLCallKind.SampleBias]) then begin
    if ((aCall.Kind=TGUSLCallKind.SampleLod) and not (Pair.Texture.TextureType.Shape in [TGUSLTextureShape.Texture1D,
                                                                                        TGUSLTextureShape.Texture1DArray,TGUSLTextureShape.Texture2D])) or
-      (((aCall.Kind=TGUSLCallKind.SampleBias) and Pair.Texture.TextureType.Arrayed) or
+      (((aCall.Kind=TGUSLCallKind.SampleBias) and (Pair.Texture.TextureType.Shape in [TGUSLTextureShape.Texture2DArray,
+                                                                                     TGUSLTextureShape.TextureCubeArray])) or
        ((aCall.Kind=TGUSLCallKind.SampleGrad) and (Pair.Texture.TextureType.Shape=TGUSLTextureShape.TextureCubeArray))) then begin
     Fail(aCall,'Desktop GLSL has no matching shadow sampler overload for '+string(aCall.Name));
    end;
@@ -669,7 +691,9 @@ begin
   end;
   while Index<length(aCall.Arguments) do begin
    if Index=aCall.OffsetArgument then begin
-    if aCall.Name='textureGatherOffsets' then begin
+    if aCall.Name='textureGatherOffset' then begin
+     Arguments:=Arguments+','+Expression(aCall.Arguments[Index]);
+    end else if aCall.Name='textureGatherOffsets' then begin
      Arguments:=Arguments+',ivec2[4](';
      for OffsetIndex:=0 to 3 do begin
       if OffsetIndex>0 then begin
@@ -736,6 +760,10 @@ begin
    Arguments:=Arguments+Expression(aCall.Arguments[Index],GUSLCallArgumentMode(aCall,Index)<>TGUSLParameterMode.Input);
  end;
  case aCall.Kind of
+  TGUSLCallKind.GLSLGroupVote:begin
+   NeedVersion(aCall,460,string(aCall.Name));
+   Name:=aCall.Name;
+  end;
   TGUSLCallKind.ImageSamples:begin
    NeedVersion(aCall,450,'imageSamples');
    Name:=aCall.Name;

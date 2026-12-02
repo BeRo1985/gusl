@@ -5580,6 +5580,7 @@ procedure TGUSLChecker.CheckImage(const aCall:TGUSLCall);
 var Image:TGUSLVariable;
     Index,ArgumentCount,ValueIndex:TGUSLInt32;
     AtomicName:TGUSLUTF8String;
+    FloatExchange:boolean;
 begin
  AtomicName:='';
  if length(aCall.Arguments)=0 then begin
@@ -5633,9 +5634,16 @@ begin
   aCall.Arguments[2]:=ConvertTo(CheckExpression(aCall.Arguments[2]),TGUSLType.IntType,'sample index');
  end;
  if AtomicName<>'' then begin
-  if (Image.ReadOnly or Image.WriteOnly) or not (Image.ImageFormat in [TGUSLImageFormat.R32I,TGUSLImageFormat.R32UI]) then begin
-   Fail(aCall,'Image atomics require a read-write r32i or r32ui image');
+  if Image.ReadOnly or Image.WriteOnly then begin
+   Fail(aCall,'Image atomics require a read-write image');
   end;
+
+  // Desktop GLSL also permits exchange on a single floating-point component.
+  FloatExchange:=((Image.ImageFormat=TGUSLImageFormat.R32F) and (AtomicName='atomicExchange')) and (fTarget=TGUSLTarget.GLSL);
+  if (not FloatExchange) and not (Image.ImageFormat in [TGUSLImageFormat.R32I,TGUSLImageFormat.R32UI]) then begin
+   Fail(aCall,'Image atomics require r32i or r32ui, or r32f for an OpenGL exchange');
+  end;
+
   Index:=0;
   while (Index<length(Builtins)) and (Builtins[Index].Name<>AtomicName) do begin
    inc(Index);
@@ -5928,12 +5936,15 @@ begin
   if not aCall.Arguments[Index].ExpressionType.Equals(OffsetType) then begin
    Fail(aCall,'Expected '+string(OffsetType.Name)+' for texel offsets');
   end;
-  for Component:=0 to length(Values)-1 do begin
-   if not ConstantComponent(aCall.Arguments[Index],Component,Values[Component]) then begin
-    Fail(aCall,'Texture offsets must be integer constants');
+  // OpenGL accepts a computed offset for a single gather. Other offset operands stay constant.
+  if (fTarget<>TGUSLTarget.GLSL) or (aCall.Name<>'textureGatherOffset') then begin
+   for Component:=0 to length(Values)-1 do begin
+    if not ConstantComponent(aCall.Arguments[Index],Component,Values[Component]) then begin
+     Fail(aCall,'Texture offsets must be integer constants');
+    end;
    end;
+   aCall.OffsetValues:=Values;
   end;
-  aCall.OffsetValues:=Values;
  end;
  if aCall.Kind=TGUSLCallKind.TextureSize then begin
   if Texture.TextureType.HasMipLevels then begin
@@ -6116,11 +6127,26 @@ begin
  end;
  aCall.Arguments[0]:=Target;
  aCall.ExpressionType:=Target.ExpressionType;
+ if (aCall.ExpressionType.Base<>TGUSLBase.Float) or not (aCall.ExpressionType.IsScalar or aCall.ExpressionType.IsVector) then begin
+  Fail(aCall,'Interpolation requires a float or float vector input');
+ end;
 
+ // A struct splits into separate inputs up to the first array. Keep later selectors on that input.
+ aCall.InterpolantBase:=Target;
  Path:='';
- while Target is TGUSLMember do begin
-  Path:='.'+TGUSLMember(Target).Name+Path;
-  Target:=TGUSLMember(Target).Target;
+ while (Target is TGUSLMember) or ((fTarget=TGUSLTarget.GLSL) and (Target is TGUSLIndex)) do begin
+  if Target is TGUSLIndex then begin
+   Target:=TGUSLIndex(Target).Target;
+   aCall.InterpolantBase:=Target;
+   Path:='';
+  end else if (fTarget=TGUSLTarget.GLSL) and (TGUSLMember(Target).MemberIndex<0) then begin
+   Target:=TGUSLMember(Target).Target;
+   aCall.InterpolantBase:=Target;
+   Path:='';
+  end else begin
+   Path:='.'+TGUSLMember(Target).Name+Path;
+   Target:=TGUSLMember(Target).Target;
+  end;
  end;
  if not (Target is TGUSLNameExpression) then begin
   Fail(aCall,'Interpolation requires a fragment varying');
@@ -6130,7 +6156,7 @@ begin
  Variable:=TGUSLNameExpression(Target).Variable;
  for Leaf in fProgram.fStageVariables do begin
   if (((Leaf.Root=Variable) and (Leaf.Name=(Variable.Name+Path))) and (Leaf.Kind=TGUSLVariableKind.Input)) and
-     ((Leaf.VariableType.Base=TGUSLBase.Float) and not (Leaf.Flat or Leaf.PerPrimitive)) then begin
+     (((fTarget=TGUSLTarget.GLSL) or not Leaf.Flat) and not Leaf.PerPrimitive) then begin
    aCall.Interpolant:=Leaf;
    Leaf.PullInterpolation:=true;
    if TGUSLInterpolation.Sample in Leaf.Interpolation then begin
@@ -6371,6 +6397,16 @@ begin
   exit;
  end;
  if CheckCounterCall(aCall) then begin
+  exit;
+ end;
+ if (fTarget=TGUSLTarget.GLSL) and
+    (((aCall.Name='anyInvocation') or (aCall.Name='allInvocations')) or (aCall.Name='allInvocationsEqual')) then begin
+  if (length(aCall.Arguments)<>1) or (aCall.ArgumentNames[0]<>'') then begin
+   Fail(aCall,string(aCall.Name)+' takes one positional bool');
+  end;
+  aCall.Arguments[0]:=CheckCondition(aCall.Arguments[0],string(aCall.Name));
+  aCall.Kind:=TGUSLCallKind.GLSLGroupVote;
+  aCall.ExpressionType:=TGUSLType.BoolType;
   exit;
  end;
  if ((fTarget=TGUSLTarget.GLSL) and (length(aCall.Name)=6)) and

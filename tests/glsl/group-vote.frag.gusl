@@ -1,0 +1,21 @@
+sampler1DArrayShadow depthLayers;
+sampler2D detail;
+image2D r32f previousDepth;
+struct Layer {
+  float weight;
+};
+in(0) Layer layers[2];
+in(2) flat float threshold;
+out(0) vec4 pixel;
+
+fragment void main() {
+  vec2 coordinate = vec2(fragCoord.x, 0.0);
+  float depth = texture(depthLayers, coordinate, fragCoord.z, 0.5);
+  float offsetDepth = textureOffset(depthLayers, coordinate, fragCoord.z, 1, 0.5);
+  float previous = imageAtomicExchange(previousDepth, ivec2(fragCoord.xy), depth);
+  vec4 samples = textureGatherOffset(detail, coordinate, ivec2(fragCoord.xy));
+  float weight = interpolateAtCentroid(layers[int(fragCoord.x) & 1].weight);
+  bool hit = (depth * weight) > previous + samples.x + interpolateAtOffset(threshold, vec2(0));
+  pixel = vec4(float(anyInvocation(hit)), float(allInvocations(hit)),
+               float(allInvocationsEqual(hit)), offsetDepth);
+}

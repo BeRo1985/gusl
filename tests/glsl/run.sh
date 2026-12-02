@@ -20,6 +20,10 @@ for version in 140 150 330 400 410 420 430 440 450 460; do
     glslangValidator "$version-compatibility.frag"
     glslangValidator "$version-legacy-sampling.frag"
     glslangValidator "$version-rectangle.frag"
+    if (( version == 460 )); then
+        glslangValidator "$version-group-vote.comp"
+        glslangValidator "$version-group-vote.frag"
+    fi
     if (( version >= 420 )); then
         glslangValidator "$version-counter.vert"
     fi

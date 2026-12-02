@@ -113,6 +113,16 @@ begin
    Check(not Compiler.Compile('vertex vec4 main(){return gl_Vertex;}',TGUSLTarget.SPIRV),'Compatibility state leaked into Vulkan');
    Check(not Compiler.Compile('vertex vec4 main(){return gl_Vertex;}',TGUSLTarget.Metal),'Compatibility state leaked into Metal');
    Compiler.GLSLCompatibility:=false;
+   if Version=TGUSLGLSLVersion.GLSL460 then begin
+    Compile('group-vote.comp',LoadSource('group-vote.comp.gusl'));
+    Compile('group-vote.frag',LoadSource('group-vote.frag.gusl'));
+    Reject('fragment void main(){anyInvocation(bvec2(true));}','bvec2');
+    Reject('fragment void main(){allInvocationsEqual();}','positional bool');
+    Reject('image2D r32f img; fragment void main(){imageAtomicAdd(img,ivec2(0),1.0);}','r32i');
+    Reject('image2D readonly r32f img; fragment void main(){imageAtomicExchange(img,ivec2(0),1.0);}','read-write');
+   end else begin
+    Reject('fragment void main(){bool activeVote=allInvocations(true);}','460');
+   end;
    if Version>=TGUSLGLSLVersion.GLSL420 then begin
     Compile('counter.vert','layout(binding=0) uniform atomic_uint tally; vertex vec4 main(){return vec4(float(atomicCounterIncrement(tally)));}');
    end else begin

@@ -466,7 +466,8 @@ type TGUSLFunction=class;
        GLSLCompatibility,
        GLSLCompatibilitySample,
        AtomicCounter,
-       ArrayLength
+       ArrayLength,
+       GLSLGroupVote
       );
 
      TGUSLArgumentNames=array of TGUSLUTF8String;
@@ -492,6 +493,7 @@ type TGUSLFunction=class;
        fZeroLod:boolean;
        fBiasArgument:TGUSLInt32;
        fInterpolant:TGUSLVariable;
+       fInterpolantBase:TGUSLExpression;
        fLengthBuffer:TGUSLVariable;
        fKind:TGUSLCallKind;
        fCallee:TGUSLFunction;
@@ -517,6 +519,7 @@ type TGUSLFunction=class;
        property ZeroLod:boolean read fZeroLod write fZeroLod;
        property BiasArgument:TGUSLInt32 read fBiasArgument write fBiasArgument;
        property Interpolant:TGUSLVariable read fInterpolant write fInterpolant;
+       property InterpolantBase:TGUSLExpression read fInterpolantBase write fInterpolantBase;
        property LengthBuffer:TGUSLVariable read fLengthBuffer write fLengthBuffer;
        property Kind:TGUSLCallKind read fKind write fKind;
        property Callee:TGUSLFunction read fCallee write fCallee;
