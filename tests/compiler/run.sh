@@ -7,8 +7,8 @@ work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 mkdir cli-units lib-units
-fpc -Fu"$root/src" -Fi"$root/src" -FUcli-units -FE. "$root/tools/guslc/guslc.dpr"
-fpc -Cg -k-T "-k$root/libgusl/libgusl-linux.ld" -Fu"$root/src" -Fi"$root/src" -FUlib-units -FE. "$root/libgusl/libgusl.dpr"
+fpc -Fu"$root/src" -Fu"$root/externals/pasdblstrutils/src" -Fi"$root/src" -FUcli-units -FE. "$root/tools/guslc/guslc.dpr"
+fpc -Cg -k-T "-k$root/libgusl/libgusl-linux.ld" -Fu"$root/src" -Fu"$root/externals/pasdblstrutils/src" -Fi"$root/src" -FUlib-units -FE. "$root/libgusl/libgusl.dpr"
 "${CC:-cc}" -std=c99 -Wall -Wextra -Werror -I"$root/libgusl" "$testdir/client.c" -L. -lgusl -o client
 LD_LIBRARY_PATH="$work${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ./client "$testdir/color.frag.gusl" "$testdir/imports/palette.gusl"
 

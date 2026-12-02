@@ -7,7 +7,7 @@ root="$(cd "$testdir/../.." && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 
-fpc -B -O3 -Fu"$root/src" -Fi"$root/src" -FU"$work" -FE"$work" "$testdir/optimizer.dpr"
+fpc -B -O3 -Fu"$root/src" -Fu"$root/externals/pasdblstrutils/src" -Fi"$root/src" -FU"$work" -FE"$work" "$testdir/optimizer.dpr"
 spirv-as --target-env vulkan1.1 --preserve-numeric-ids "$testdir/local-storage.spvasm" -o "$work/storage.spv"
 spirv-val --target-env vulkan1.1 "$work/storage.spv"
 "$work/optimizer" "$work"

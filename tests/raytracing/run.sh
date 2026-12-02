@@ -7,7 +7,7 @@ root="$(cd "$testdir/../.." && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 
-fpc -B -O3 -Fu"$root/src" -Fi"$root/src" -FU"$work" -FE"$work" "$testdir/raytracing.dpr"
+fpc -B -O3 -Fu"$root/src" -Fu"$root/externals/pasdblstrutils/src" -Fi"$root/src" -FU"$work" -FE"$work" "$testdir/raytracing.dpr"
 "$work/raytracing" "$testdir" "$work"
 
 for module in "$work"/*.spv; do

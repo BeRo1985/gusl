@@ -10,7 +10,7 @@ I also chose to leave out a text preprocessor. I use imports and typed functions
 
 The [language reference](LANGUAGE.md) covers declarations, expressions, control flow, built-ins and texture operations.
 
-GUSL uses [PasDblStrUtils](https://github.com/BeRo1985/pasdblstrutils) to read and write decimal shader literals consistently across Pascal compilers. The zlib-licensed unit is included in `src/`.
+GUSL uses [PasDblStrUtils](https://github.com/BeRo1985/pasdblstrutils) to read and write decimal shader literals consistently across Pascal compilers. The zlib-licensed unit comes from the Git submodule in `externals/pasdblstrutils`. Clone with `git clone --recursive`, or run `git submodule update --init` in an existing checkout. Builds need `externals/pasdblstrutils/src` in the unit search path after `src`.
 
 ## Building guslc and libgusl
 
@@ -26,20 +26,21 @@ root. The separate unit directories let the library use position-independent cod
 
 ```sh
 mkdir -p build/native/units/guslc build/native/units/libgusl
-fpc -O2 -Fusrc -Fisrc -FUbuild/native/units/guslc -FEbuild/native tools/guslc/guslc.dpr
-fpc -O2 -Cg -k-T -klibgusl/libgusl-linux.ld -Fusrc -Fisrc -FUbuild/native/units/libgusl -FEbuild/native libgusl/libgusl.dpr
+fpc -O2 -Fusrc -Fuexternals/pasdblstrutils/src -Fisrc -FUbuild/native/units/guslc -FEbuild/native tools/guslc/guslc.dpr
+fpc -O2 -Cg -k-T -klibgusl/libgusl-linux.ld -Fusrc -Fuexternals/pasdblstrutils/src -Fisrc -FUbuild/native/units/libgusl -FEbuild/native libgusl/libgusl.dpr
 ```
 
 For a native Windows Free Pascal build, create the same directories and omit the Linux
 linker options `-k-T -klibgusl/libgusl-linux.ld` and `-Cg`.
 
 **Delphi.** Open `tools/guslc/guslc.dpr` or `libgusl/libgusl.dpr` in RAD Studio. Add the
-repository's `src` directory to the unit and include search paths for the Windows target.
+repository's `src` directory to the unit and include search paths for the Windows target,
+and `externals\pasdblstrutils\src` to the unit search path.
 From the repository root in a Win64 RAD Studio command prompt, run the following commands.
 
 ```bat
-dcc64 -B -NSSystem -Usrc -Isrc tools\guslc\guslc.dpr
-dcc64 -B -NSSystem -Usrc -Isrc libgusl\libgusl.dpr
+dcc64 -B -NSSystem -Usrc;externals\pasdblstrutils\src -Isrc tools\guslc\guslc.dpr
+dcc64 -B -NSSystem -Usrc;externals\pasdblstrutils\src -Isrc libgusl\libgusl.dpr
 ```
 
 For Win32, use `dcc32` in both commands. The CLI and the C client for the DLL have been
@@ -114,7 +115,7 @@ with Node.js.
 
 ```sh
 mkdir -p build/units
-fpc -Fusrc -Fisrc -FUbuild/units -FEbuild tools/gusllsp.dpr
+fpc -Fusrc -Fuexternals/pasdblstrutils/src -Fisrc -FUbuild/units -FEbuild tools/gusllsp.dpr
 node tests/lsp/protocol.mjs build/gusllsp
 ```
 
@@ -198,7 +199,7 @@ tracing test suites.
 ## Compiling a shader
 
 This Free Pascal program compiles a compute shader and writes its SPIR-V module. Build it
-with `fpc -Fusrc -Fisrc example.pas` from the repository root.
+with `fpc -Fusrc -Fuexternals/pasdblstrutils/src -Fisrc example.pas` from the repository root.
 
 ```pascal
 program example;

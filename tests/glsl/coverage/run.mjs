@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const directory = dirname(fileURLToPath(import.meta.url));
 const source = resolve(directory, '../../../src');
+const numbers = resolve(directory, '../../../externals/pasdblstrutils/src');
 const work = mkdtempSync(join(tmpdir(), 'gusl-glsl460-'));
 const compilerIO = { stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8' };
 const genericTypes = {
@@ -168,7 +169,7 @@ function compile() {
   }
   const input = join(work, 'cases.tsv');
   writeFileSync(input, manifest.join('\n') + '\n');
-  execFileSync('fpc', ['-Fu' + source, '-Fi' + source, '-FU' + work, '-FE' + work, join(directory, 'coverage.dpr')], compilerIO);
+  execFileSync('fpc', ['-Fu' + source, '-Fu' + numbers, '-Fi' + source, '-FU' + work, '-FE' + work, join(directory, 'coverage.dpr')], compilerIO);
   execFileSync(join(work, 'coverage'), [input, generated], { stdio: 'inherit' });
 
   const desktop = cases.filter(item => item.profile !== 'vulkan');

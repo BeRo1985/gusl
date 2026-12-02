@@ -7,7 +7,7 @@ root="$(cd "$testdir/../.." && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 
-fpc -B -O3 -Fu"$root/src" -Fi"$root/src" -FU"$work" -FE"$work" "$testdir/glsl.dpr"
+fpc -B -O3 -Fu"$root/src" -Fu"$root/externals/pasdblstrutils/src" -Fi"$root/src" -FU"$work" -FE"$work" "$testdir/glsl.dpr"
 "$work/glsl" "$testdir" "$work"
 cd "$work"
 for version in 140 150 330 400 410 420 430 440 450 460; do

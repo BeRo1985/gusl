@@ -29,7 +29,7 @@
     </Target>
     <SearchPaths>
       <IncludeFiles Value="../src"/>
-      <OtherUnitFiles Value="../src"/>
+      <OtherUnitFiles Value="../src;../externals/pasdblstrutils/src"/>
       <UnitOutputDirectory Value="../build/$(TargetCPU)-$(TargetOS)/units/libgusl"/>
     </SearchPaths>
     <Conditionals Value="if TargetOS=&apos;linux&apos; then
