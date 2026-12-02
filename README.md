@@ -38,6 +38,9 @@ dcc64 -B -NSSystem -Usrc -Isrc tools\guslc\guslc.dpr
 dcc64 -B -NSSystem -Usrc -Isrc libgusl\libgusl.dpr
 ```
 
+For Win32, use `dcc32` in both commands. The CLI and the C client for the DLL have been
+tested on Windows with both Delphi 12 targets.
+
 ## Command-line compiler
 
 These examples assume `guslc` is on your path.
