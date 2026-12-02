@@ -792,6 +792,15 @@ begin
   // The outermost index selects a buffer element. Inner indices select its rows or components.
   if Subscript.Target is TGUSLNameExpression then begin
    Variable:=TGUSLNameExpression(Subscript.Target).Variable;
+   if (Variable.Kind=TGUSLVariableKind.Buffer) and (Variable.DescriptorLength<>0) then begin
+    aAccess.Variable:=Variable;
+    aAccess.ValueType:=Variable.VariableType;
+    aAccess.Address:=ResourcePrefix(Subscript)+'v_'+Variable.Name;
+    aAccess.Components:='';
+    aAccess.ComponentStride:=0;
+    result:=true;
+    exit;
+   end;
    if (Variable.Kind<>TGUSLVariableKind.Buffer) or NativeStorageElements(Variable) then begin
     exit;
    end;
@@ -1105,7 +1114,11 @@ begin
  end;
  if aCall.Kind=TGUSLCallKind.ArrayLength then begin
   Variable:=aCall.LengthBuffer;
-  result:='int(ctx.gusl_bufferLengths['+IntToStr(Variable.Binding)+'])';
+  if Variable.DescriptorLength<>0 then begin
+   result:='int('+ResourcePrefix(TGUSLMember(aCall.Arguments[0]).Target)+'gusl_length)';
+  end else begin
+   result:='int(ctx.gusl_bufferLengths['+IntToStr(Variable.Binding)+'])';
+  end;
   exit;
  end else if aCall.Kind=TGUSLCallKind.Interpolate then begin
   result:='ctx.inputs->'+StageField(aCall.Interpolant);
@@ -2009,6 +2022,9 @@ begin
    Element:='GUSLElement'+Name;
    Line('struct '+Element+' {');
    Fields(Variable,0);
+   if Variable.UsesElementLength then begin
+    Line(' uint gusl_length [[id(1)]];');
+   end;
    Line('};');
   end;
  end;
@@ -2135,6 +2151,9 @@ begin
 
  for Index:=0 to length(fProgram.Buffers)-1 do begin
   Variable:=fProgram.Buffers[Index];
+  if Variable.DescriptorLength<>0 then begin
+   continue;
+  end;
   if NativeStorageElements(Variable) then begin
    Line(' '+AddressSpace(Variable)+TypeName(Variable.VariableType)+' *v_'+Variable.Name+';');
   end else begin
@@ -2745,6 +2764,9 @@ begin
  // Bind the incoming buffers to their shader variables.
  for Index:=0 to length(fProgram.Buffers)-1 do begin
   Variable:=fProgram.Buffers[Index];
+  if Variable.DescriptorLength<>0 then begin
+   continue;
+  end;
   Name:='v_'+Variable.Name;
   if fProgram.UsesArgumentBuffers then begin
    Name:='set'+IntToStr(Variable.ArgumentBuffer)+'.'+Name;

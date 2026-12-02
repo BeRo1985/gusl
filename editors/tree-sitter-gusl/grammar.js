@@ -31,7 +31,7 @@ module.exports = grammar({
     member_declaration: $ => seq(repeat($.interpolation), repeat($.type_qualifier), field('type', $.identifier), separated($.declarator), ';'),
     block_declaration: $ => {
       const members = seq('{', repeat1($.block_member_declaration), '}');
-      const instance = seq(field('name', $.identifier), optional($.array_size));
+      const instance = seq(field('name', $.identifier), repeat($.array_size));
       return seq(repeat($.layout), alias($.block_storage, $.storage), choice(seq(field('type', $.identifier), members, optional(instance)),
         seq(members, instance)), ';');
     },

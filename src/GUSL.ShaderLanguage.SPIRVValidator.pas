@@ -1009,6 +1009,9 @@ begin
      if (ID<>0) and (Definitions[ID].Storage=SpvStorageStorageBuffer) then begin
 
       Pointee:=aWords[Definitions[Definitions[ID].ResultType].Word+3];
+      if Definitions[Pointee].Opcode in [SpvOpTypeArray,SpvOpTypeRuntimeArray] then begin
+       Pointee:=aWords[Definitions[Pointee].Word+2];
+      end;
 
       if (Opcode<>SpvOpLoad) and ((Definitions[Pointee].Decorations and DecorationNonWritable)<>0) then begin
        Fail('Instruction '+IntToStr(InstructionCount)+' writes to a buffer that is not written');
@@ -1304,7 +1307,7 @@ begin
    case Definition^.Opcode of
     SpvOpVariable:begin
      Pointee:=aWords[Definitions[Definition^.ResultType].Word+3];
-     if (Definition^.Storage in [SpvStorageUniform,SpvStorageUniformConstant]) and
+     if (Definition^.Storage in [SpvStorageUniform,SpvStorageUniformConstant,SpvStorageStorageBuffer]) and
         (Definitions[Pointee].Opcode in [SpvOpTypeArray,SpvOpTypeRuntimeArray]) then begin
       Pointee:=aWords[Definitions[Pointee].Word+2];
      end;

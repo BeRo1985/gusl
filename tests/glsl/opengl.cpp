@@ -278,6 +278,50 @@ static void dispatchNestedOrder(int version) {
     glDeleteShader(object);
 }
 
+static void dispatchStorageInstances(int version) {
+    GLuint object = shader(GL_COMPUTE_SHADER, std::to_string(version) + "-storage-instances.comp");
+    GLuint program = glCreateProgram();
+    glAttachShader(program, object);
+    link(program);
+    glUseProgram(program);
+
+    // Both instances have a header, followed by two or four words in the bound range.
+    GLuint buffers[3], first[] = {11, 0, 0}, second[] = {23, 0, 0, 0, 0}, results[7] = {};
+    GLuint *words[] = {first, second, results};
+    const GLsizeiptr sizes[] = {sizeof(first), sizeof(second), sizeof(results)};
+    glGenBuffers(3, buffers);
+    for (GLuint slot = 0; slot < 3; ++slot) {
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, buffers[slot]);
+        glBufferData(GL_SHADER_STORAGE_BUFFER, sizes[slot], words[slot], GL_DYNAMIC_READ);
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, slot, buffers[slot]);
+    }
+    // banks[1][0] selects the third range in the second table.
+    GLuint banks[4];
+    glGenBuffers(4, banks);
+    for (GLuint element = 0; element < 4; ++element) {
+        GLuint tag = 41 + element;
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, banks[element]);
+        glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(tag), &tag, GL_STATIC_DRAW);
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3 + element, banks[element]);
+    }
+
+    glDispatchCompute(1, 1, 1);
+    glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
+    for (GLuint slot = 0; slot < 3; ++slot) {
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, buffers[slot]);
+        glGetBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, sizes[slot], words[slot]);
+    }
+    check(results[0] == 2 && results[1] == 4 && results[2] == 2, "storage block instance lengths");
+    check(results[3] == 23 && results[4] == 2 && first[0] == 13 && second[0] == 31 && second[4] == 11,
+          "indexed storage block writes, atomic and inout");
+    check(results[5] == 43 && results[6] == 4, "multidimensional storage block binding order");
+    glDeleteBuffers(4, banks);
+    glDeleteBuffers(3, buffers);
+    glUseProgram(0);
+    glDeleteProgram(program);
+    glDeleteShader(object);
+}
+
 static void dispatchWide(int version) {
     GLuint object = shader(GL_COMPUTE_SHADER, std::to_string(version) + "-wide.comp");
     GLuint program = glCreateProgram();
@@ -644,6 +688,7 @@ int main() {
                 dispatchRelational(version);
                 dispatchBlockLayout(version);
                 dispatchNestedOrder(version);
+                dispatchStorageInstances(version);
                 dispatchDefaultUniforms(version);
                 if (wideIntegers) dispatchWide(version);
                 dispatchImages(version);

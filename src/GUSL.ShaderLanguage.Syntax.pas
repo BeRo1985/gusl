@@ -184,6 +184,8 @@ type TGUSLFunction=class;
        fBlockNames:TGUSLBlockNames;
        fBlockOwner:TGUSLVariable;
        fDescriptorLength:TGUSLInt32;
+       fDescriptorDimensions:TGUSLInt32DynamicArray;
+       fUsesElementLength:boolean;
        fArgumentBuffer:TGUSLInt32;
        fArgumentID:TGUSLInt32;
        fSpecInt:TGUSLInt64;
@@ -250,6 +252,8 @@ type TGUSLFunction=class;
        property BlockNames:TGUSLBlockNames read fBlockNames write fBlockNames;
        property BlockOwner:TGUSLVariable read fBlockOwner write fBlockOwner;
        property DescriptorLength:TGUSLInt32 read fDescriptorLength write fDescriptorLength;
+       property DescriptorDimensions:TGUSLInt32DynamicArray read fDescriptorDimensions write fDescriptorDimensions;
+       property UsesElementLength:boolean read fUsesElementLength write fUsesElementLength;
        property ArgumentBuffer:TGUSLInt32 read fArgumentBuffer write fArgumentBuffer;
        property ArgumentID:TGUSLInt32 read fArgumentID write fArgumentID;
 
@@ -549,12 +553,14 @@ type TGUSLFunction=class;
        fTarget:TGUSLExpression;
        fIndex:TGUSLExpression;
        fAddressReference:PGUSLBufferReferenceType;
+       fStorageBlockElement:boolean;
       public
        constructor Create;
        destructor Destroy; override;
        property Target:TGUSLExpression read fTarget write fTarget;
        property Index:TGUSLExpression read fIndex write fIndex;
        property AddressReference:PGUSLBufferReferenceType read fAddressReference write fAddressReference;
+       property StorageBlockElement:boolean read fStorageBlockElement write fStorageBlockElement;
      end;
 
      { TGUSLConvert }

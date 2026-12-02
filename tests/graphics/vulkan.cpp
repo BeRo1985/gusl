@@ -26,7 +26,7 @@
  *                                                                            *
  *****************************************************************************/
 
-// Exercises physical storage reads and writes with device addresses supplied in push constants.
+// Read back compute writes made through physical addresses and indexed storage descriptors.
 #include <vulkan/vulkan.hpp>
 #include <array>
 #include <cstdint>
@@ -59,12 +59,105 @@ static std::vector<uint32_t> readModule(const char* path) {
     return words;
 }
 
-static void test(vk::PhysicalDevice physical, uint32_t family, const char* pairs, const char* wide, bool int64) {
+static uint32_t coherentMemoryType(vk::PhysicalDevice physical, uint32_t bits) {
+    const auto properties = physical.getMemoryProperties();
+    const auto flags = vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent;
+    for (uint32_t type = 0; type < properties.memoryTypeCount; ++type) {
+        if ((bits & (1u << type)) && (properties.memoryTypes[type].propertyFlags & flags) == flags) return type;
+    }
+    throw std::runtime_error("No host-visible coherent buffer memory");
+}
+
+static void storageInstances(vk::PhysicalDevice physical, vk::Device device, uint32_t family,
+                             const char* fixed, const char* runtime, const char* lanes) {
+    constexpr auto storage = vk::DescriptorType::eStorageBuffer;
+    constexpr auto stage = vk::ShaderStageFlagBits::eCompute;
+    const auto alignment = physical.getProperties().limits.minStorageBufferOffsetAlignment;
+    const vk::DeviceSize stride = (7 * sizeof(uint32_t) + alignment - 1) & ~(alignment - 1);
+    const vk::DeviceSize bytes = 7 * stride;
+    vk::UniqueDeviceMemory memory;
+    auto buffer = device.createBufferUnique({{}, bytes, vk::BufferUsageFlagBits::eStorageBuffer});
+    const auto requirements = device.getBufferMemoryRequirements(*buffer);
+    memory = device.allocateMemoryUnique({requirements.size, coherentMemoryType(physical, requirements.memoryTypeBits)});
+    device.bindBufferMemory(*buffer, *memory, 0);
+
+    // Set 0 holds the results. Set 2 holds two independently sized items and four read-only tags.
+    const vk::DescriptorSetLayoutBinding outputBinding(0, storage, 1, stage);
+    const std::array<vk::DescriptorSetLayoutBinding, 2> tables{{{7, storage, 2, stage}, {8, storage, 4, stage}}};
+    auto output = device.createDescriptorSetLayoutUnique({{}, outputBinding});
+    auto empty = device.createDescriptorSetLayoutUnique({});
+    auto inputs = device.createDescriptorSetLayoutUnique({{}, tables});
+    const std::array<vk::DescriptorSetLayout, 3> layouts{*output, *empty, *inputs};
+    auto layout = device.createPipelineLayoutUnique({{}, layouts});
+    const vk::DescriptorPoolSize poolSize(storage, 7);
+    auto pool = device.createDescriptorPoolUnique({{}, 3, poolSize});
+    const auto sets = device.allocateDescriptorSets({*pool, layouts});
+    const std::array<unsigned, 7> counts{7, 3, 5, 1, 1, 1, 1};
+    std::array<vk::DescriptorBufferInfo, 7> ranges;
+    for (unsigned index = 0; index < ranges.size(); ++index)
+        ranges[index] = vk::DescriptorBufferInfo(*buffer, index * stride, counts[index] * sizeof(uint32_t));
+    const std::array<vk::WriteDescriptorSet, 3> writes{{
+        {sets[0], 0, 0, 1, storage, nullptr, &ranges[0]},
+        {sets[2], 7, 0, 2, storage, nullptr, &ranges[1]},
+        {sets[2], 8, 0, 4, storage, nullptr, &ranges[3]}
+    }};
+    device.updateDescriptorSets(writes, {});
+    auto commands = device.createCommandPoolUnique({vk::CommandPoolCreateFlagBits::eResetCommandBuffer, family});
+    auto cmd = device.allocateCommandBuffers({*commands, vk::CommandBufferLevel::ePrimary, 1}).front();
+    auto* mapped = static_cast<uint32_t*>(device.mapMemory(*memory, 0, bytes));
+    const auto range = [&](unsigned slot) { return mapped + slot * stride / sizeof(uint32_t); };
+    for (const char* path : {fixed, runtime, lanes}) {
+        if (!path) continue;
+        const auto words = readModule(path);
+        auto module = device.createShaderModuleUnique({{}, words.size() * sizeof(uint32_t), words.data()});
+        const vk::PipelineShaderStageCreateInfo shader({}, stage, *module, "main");
+        auto pipeline = device.createComputePipelineUnique({}, {{}, shader, *layout}).value;
+        std::memset(mapped, 0, bytes);
+        range(1)[0] = 11;
+        range(2)[0] = 23;
+        for (unsigned element = 0; element < 4; ++element) range(3 + element)[0] = 41 + element;
+        cmd.reset();
+        cmd.begin(vk::CommandBufferBeginInfo{});
+        cmd.bindPipeline(vk::PipelineBindPoint::eCompute, *pipeline);
+        cmd.bindDescriptorSets(vk::PipelineBindPoint::eCompute, *layout, 0, sets, {});
+        cmd.dispatch(1, 1, 1);
+        const vk::MemoryBarrier host(vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eHostRead);
+        cmd.pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eHost, {}, host, {}, {});
+        cmd.end();
+        auto queue = device.getQueue(family, 0);
+        queue.submit(vk::SubmitInfo({}, {}, cmd));
+        queue.waitIdle();
+        if (path == lanes) {
+            if (mapped[0] != 11 || mapped[1] != 23) throw std::runtime_error("Nonuniform SSBO index readback mismatch");
+            std::puts("Vulkan SSBO arrays: per-invocation descriptor selection passed");
+            continue;
+        }
+        const uint32_t expected[] = {2, 4, 2, 23, 2, 43, 4};
+        if (std::memcmp(mapped, expected, sizeof(expected)) ||
+            range(1)[0] != 13 || range(2)[0] != 31 || range(2)[4] != 11)
+            throw std::runtime_error(std::string("Indexed storage block readback mismatch for ") + path);
+    }
+    device.unmapMemory(*memory);
+    std::puts("Vulkan SSBO arrays: fixed and runtime descriptor readback passed");
+}
+
+static void test(vk::PhysicalDevice physical, uint32_t family, const char* pairs, const char* wide,
+                 const char* fixed, const char* runtime, const char* lanes, bool int64) {
     const float priority = 1.0f;
     const vk::DeviceQueueCreateInfo queueInfo({}, family, 1, &priority);
     vk::PhysicalDeviceBufferDeviceAddressFeatures addresses(true);
+    auto supported = physical.getFeatures2<vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceDescriptorIndexingFeatures>();
+    const auto& indexing = supported.get<vk::PhysicalDeviceDescriptorIndexingFeatures>();
+    vk::PhysicalDeviceDescriptorIndexingFeatures enabled;
+    if (indexing.runtimeDescriptorArray && supported.get<vk::PhysicalDeviceFeatures2>().features.shaderStorageBufferArrayDynamicIndexing &&
+        physical.getProperties().limits.maxPerStageDescriptorStorageBuffers >= 7) {
+        enabled.runtimeDescriptorArray = true;
+        enabled.shaderStorageBufferArrayNonUniformIndexing = indexing.shaderStorageBufferArrayNonUniformIndexing;
+        addresses.pNext = &enabled;
+    }
     vk::PhysicalDeviceFeatures features;
     features.shaderInt64 = int64;
+    features.shaderStorageBufferArrayDynamicIndexing = enabled.runtimeDescriptorArray;
     vk::DeviceCreateInfo deviceInfo({}, queueInfo);
     deviceInfo.pNext = &addresses;
     deviceInfo.pEnabledFeatures = &features;
@@ -76,15 +169,8 @@ static void test(vk::PhysicalDevice physical, uint32_t family, const char* pairs
     const auto usage = vk::BufferUsageFlagBits::eShaderDeviceAddress | vk::BufferUsageFlagBits::eStorageBuffer;
     auto buffer = device->createBufferUnique({{}, sizeof(Storage), usage});
     const auto requirements = device->getBufferMemoryRequirements(*buffer);
-    const auto properties = physical.getMemoryProperties();
-    const auto flags = vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent;
-    uint32_t type = 0;
-    while (type < properties.memoryTypeCount &&
-           (!(requirements.memoryTypeBits & (1u << type)) || (properties.memoryTypes[type].propertyFlags & flags) != flags))
-        ++type;
-    if (type == properties.memoryTypeCount) throw std::runtime_error("No host-visible coherent buffer memory");
     const vk::MemoryAllocateFlagsInfo allocationFlags(vk::MemoryAllocateFlagBits::eDeviceAddress);
-    vk::MemoryAllocateInfo allocation(requirements.size, type);
+    vk::MemoryAllocateInfo allocation(requirements.size, coherentMemoryType(physical, requirements.memoryTypeBits));
     allocation.pNext = &allocationFlags;
     memory = device->allocateMemoryUnique(allocation);
     device->bindBufferMemory(*buffer, *memory, 0);
@@ -141,10 +227,15 @@ static void test(vk::PhysicalDevice physical, uint32_t family, const char* pairs
         std::puts("Vulkan BDA: optional uint64 dispatch skipped (shaderInt64 unavailable)");
     }
     device->unmapMemory(*memory);
+    if (enabled.runtimeDescriptorArray) {
+        storageInstances(physical, *device, family, fixed, runtime, enabled.shaderStorageBufferArrayNonUniformIndexing ? lanes : nullptr);
+    } else {
+        std::puts("Vulkan SSBO arrays: runtime readback skipped (descriptor indexing or SSBO limit)");
+    }
 }
 
 int main(int argc, char** argv) {
-    if (argc != 3) return 2;
+    if (argc != 6) return 2;
     try {
         const vk::ApplicationInfo app("GUSL device address test", 1, nullptr, 0, VK_API_VERSION_1_2);
         auto instance = vk::createInstanceUnique({{}, &app});
@@ -155,7 +246,8 @@ int main(int argc, char** argv) {
             const auto families = physical.getQueueFamilyProperties();
             for (uint32_t family = 0; family < families.size(); ++family) {
                 if (families[family].queueFlags & vk::QueueFlagBits::eCompute) {
-                    test(physical, family, argv[1], argv[2], features.get<vk::PhysicalDeviceFeatures2>().features.shaderInt64);
+                    test(physical, family, argv[1], argv[2], argv[3], argv[4], argv[5],
+                         features.get<vk::PhysicalDeviceFeatures2>().features.shaderInt64);
                     return 0;
                 }
             }

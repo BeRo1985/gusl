@@ -813,6 +813,7 @@ type { TGUSLScope }
        function CheckMember(const aMember:TGUSLMember):TGUSLExpression;
        function ExpandBlockMember(const aName:TGUSLNameExpression;const aVariable:TGUSLVariable):TGUSLMember;
        function CheckIndex(const aIndex:TGUSLIndex):TGUSLExpression;
+       function CheckBlockIndices(const aIndex:TGUSLIndex;const aLengthQuery:boolean):TGUSLInt32;
        procedure CheckRayCall(const aCall:TGUSLCall;const aOp:TGUSLRayOperation);
        procedure CheckSample(const aCall:TGUSLCall);
        procedure RegisterSampler(const aCall:TGUSLCall;const aTexture,aSampler:TGUSLVariable);
@@ -2377,7 +2378,15 @@ begin
    Variable.SamplerIndex:=-1;
    if Variable.Kind in [TGUSLVariableKind.Buffer,TGUSLVariableKind.AccelerationStructure,TGUSLVariableKind.UniformBuffer] then begin
     Variable.BufferIndex:=fProgram.fBufferBindingCount;
-    inc(fProgram.fBufferBindingCount);
+    if (fTarget=TGUSLTarget.GLSL) and (Variable.Kind=TGUSLVariableKind.Buffer) then begin
+     // OpenGL gives each array element a separate consecutive buffer binding point.
+     if (TGUSLInt64(Variable.BufferIndex)+max(1,Variable.DescriptorLength))>high(TGUSLInt32) then begin
+      Fail(Variable,'Storage buffer bindings exceed the supported range');
+     end;
+     inc(fProgram.fBufferBindingCount,max(1,Variable.DescriptorLength));
+    end else begin
+     inc(fProgram.fBufferBindingCount);
+    end;
    end else begin
     if Variable.Kind in [TGUSLVariableKind.SampledImage,TGUSLVariableKind.Texture,TGUSLVariableKind.StorageImage] then begin
      Variable.TextureIndex:=TextureCount;
@@ -4382,6 +4391,156 @@ begin
 
 end;
 
+function ConstantComponent(const aExpression:TGUSLExpression;const aIndex:TGUSLInt32;out aValue:TGUSLInt32):boolean; forward;
+
+// Each API exposes one descriptor range. The last source subscript varies fastest within that range.
+function TGUSLChecker.CheckBlockIndices(const aIndex:TGUSLIndex;const aLengthQuery:boolean):TGUSLInt32;
+var Target,Linear,Operand:TGUSLExpression;
+    Name:TGUSLNameExpression;
+    Variable:TGUSLVariable;
+    Subscripts:TGUSLExpressions;
+    Index,Count,Rank,Bound,Component:TGUSLInt32;
+    Value:TGUSLInt64;
+    Conversion:TGUSLConvert;
+    SavedWriting,Known:boolean;
+
+ // The flat descriptor index is unsigned even when its source subscripts have different types.
+ function IndexLiteral(const aValue:TGUSLUInt32):TGUSLLiteral;
+ begin
+  result:=TGUSLLiteral(NewNode(TGUSLLiteral.Create,Operand));
+  result.Kind:=TGUSLLiteralKind.UInt;
+  result.IntValue:=aValue;
+  result.FloatValue:=aValue;
+  result.ExpressionType:=TGUSLType.UIntType;
+ end;
+
+ // Multiplication by the next dimension's extent and addition of its subscript use the same type.
+ function IndexOperation(const aOperator:TGUSLBinaryOperator;const aLeft,aRight:TGUSLExpression):TGUSLBinary;
+ begin
+  result:=TGUSLBinary(NewNode(TGUSLBinary.Create,Operand));
+  result.Operator_:=aOperator;
+  result.Left:=aLeft;
+  result.Right:=aRight;
+  result.ExpressionType:=TGUSLType.UIntType;
+ end;
+
+begin
+
+ // Only subscripts directly on the block name form descriptor coordinates.
+ result:=0;
+ Target:=aIndex;
+ Count:=0;
+ while Target is TGUSLIndex do begin
+  inc(Count);
+  Target:=TGUSLIndex(Target).Target;
+ end;
+ if not (Target is TGUSLNameExpression) then begin
+  exit;
+ end;
+ Name:=TGUSLNameExpression(Target);
+ Variable:=fScope.Find(Name.Name);
+ if (not assigned(Variable)) or (length(Variable.DescriptorDimensions)=0) then begin
+  exit;
+ end;
+
+ Rank:=length(Variable.DescriptorDimensions);
+ if aIndex.StorageBlockElement then begin
+  Rank:=1;
+ end;
+ if (Count>Rank) or ((Count<Rank) and not aLengthQuery) then begin
+  Fail(aIndex,'A storage block instance requires one index per descriptor dimension');
+ end;
+ if aLengthQuery and (Count=Rank) then begin
+  Fail(aIndex,'A storage block instance has no length of its own');
+ end;
+
+ // Check the subscripts from the outermost to the innermost. Writes still read their indices.
+ SetLength(Subscripts,Count);
+ Target:=aIndex;
+ for Index:=Count-1 downto 0 do begin
+  Subscripts[Index]:=TGUSLIndex(Target).Index;
+  Target:=TGUSLIndex(Target).Target;
+ end;
+ Linear:=nil;
+ SavedWriting:=fWriting;
+ fWriting:=false;
+ try
+  for Index:=0 to Count-1 do begin
+   Operand:=CheckExpression(Subscripts[Index]);
+   if not (Operand.ExpressionType.IsInteger and Operand.ExpressionType.IsScalar) then begin
+    FailAtStart(Operand,'A descriptor index must be an integer');
+   end;
+   Bound:=Variable.DescriptorDimensions[Index];
+   if aIndex.StorageBlockElement then begin
+    Bound:=Variable.DescriptorLength;
+   end;
+   Known:=Operand is TGUSLLiteral;
+   if Known then begin
+    Value:=TGUSLLiteral(Operand).IntValue;
+   end else if (Operand.ExpressionType.ScalarBytes<=4) and ConstantComponent(Operand,0,Component) then begin
+    Known:=true;
+    if Operand.ExpressionType.Base=TGUSLBase.UInt then begin
+     Value:=TGUSLUInt32(Component);
+    end else begin
+     Value:=Component;
+    end;
+   end;
+   if Known then begin
+    if ((Value<0) or (Value>high(TGUSLUInt32))) or ((Bound>0) and (Value>=Bound)) then begin
+     FailAtStart(Operand,'Storage block index outside its declared dimension');
+    end;
+   end;
+   if aLengthQuery then begin
+    if HasEffect(Operand) then begin
+     FailAtStart(Operand,'The operand of a compile-time length() must have no side effects');
+    end;
+    continue;
+   end;
+
+   if Known then begin
+    Operand:=IndexLiteral(TGUSLUInt32(Value));
+   end else if (Count>1) and not Operand.ExpressionType.Equals(TGUSLType.UIntType) then begin
+    Conversion:=TGUSLConvert(NewNode(TGUSLConvert.Create,Operand));
+    Conversion.Value:=Operand;
+    Conversion.ExpressionType:=TGUSLType.UIntType;
+    Operand:=Conversion;
+   end;
+   if Index=0 then begin
+    Linear:=Operand;
+   end else if Known and (Linear is TGUSLLiteral) then begin
+    Value:=(TGUSLLiteral(Linear).IntValue*Bound)+Value;
+    if Value>high(TGUSLUInt32) then begin
+     FailAtStart(Operand,'Storage block descriptor index exceeds the supported range');
+    end;
+    Linear:=IndexLiteral(TGUSLUInt32(Value));
+   end else begin
+    Linear:=IndexOperation(TGUSLBinaryOperator.Multiply,Linear,IndexLiteral(Bound));
+    Linear:=IndexOperation(TGUSLBinaryOperator.Add,Linear,Operand);
+   end;
+  end;
+ finally
+  fWriting:=SavedWriting;
+ end;
+
+ if aLengthQuery then begin
+  result:=Variable.DescriptorDimensions[Count];
+ end else begin
+  if Variable.WriteOnly and not fWriting then begin
+   Fail(Name,'Cannot read a writeonly buffer');
+  end;
+  Name.Variable:=Variable;
+  Name.ExpressionType:=Variable.VariableType;
+  Variable.Referenced:=true;
+  aIndex.Target:=Name;
+  aIndex.Index:=Linear;
+  aIndex.StorageBlockElement:=true;
+  aIndex.ExpressionType:=Variable.VariableType;
+  aIndex.Assignable:=not Variable.ReadOnly;
+  result:=-1;
+ end;
+
+end;
+
 // Check the subscript and determine the indexed element's type.
 function TGUSLChecker.CheckIndex(const aIndex:TGUSLIndex):TGUSLExpression;
 var Target:TGUSLType;
@@ -4391,6 +4550,9 @@ var Target:TGUSLType;
 begin
 
  result:=aIndex;
+ if CheckBlockIndices(aIndex,false)<>0 then begin
+  exit;
+ end;
 
  // The index is read even where the element is written
  SavedWriting:=fWriting;
@@ -4413,9 +4575,10 @@ begin
   Name:=TGUSLNameExpression(aIndex.Target);
   Variable:=fScope.Find(Name.Name);
 
-  if assigned(Variable) and (Variable.Kind=TGUSLVariableKind.UniformBuffer) and (Variable.DescriptorLength<>0) then begin
+  if (assigned(Variable) and (Variable.Kind=TGUSLVariableKind.UniformBuffer)) and (Variable.DescriptorLength<>0) then begin
    Name.Variable:=Variable;
    Name.ExpressionType:=Variable.VariableType;
+   Variable.Referenced:=true;
    aIndex.ExpressionType:=Variable.VariableType;
    aIndex.Assignable:=false;
    exit;
@@ -6081,7 +6244,9 @@ begin
  if assigned(aCall.LengthBuffer) then begin
   aCall.LengthBuffer.Referenced:=true;
   aCall.ExpressionType:=TGUSLType.IntType;
-  if fTarget=TGUSLTarget.Metal then begin
+  if (fTarget=TGUSLTarget.Metal) and (aCall.LengthBuffer.DescriptorLength<>0) then begin
+   aCall.LengthBuffer.UsesElementLength:=true;
+  end else if fTarget=TGUSLTarget.Metal then begin
    if fProgram.fUsesArgumentBuffers then begin
     fProgram.fMSLBufferLengthsIndex:=fProgram.fArgumentBufferCount;
    end else begin
@@ -6110,7 +6275,13 @@ begin
   exit;
  end;
 
- if assigned(Variable) and (Variable.DescriptorLength<>0) then begin
+ Size:=0;
+ if Operand is TGUSLIndex then begin
+  Size:=CheckBlockIndices(TGUSLIndex(Operand),true);
+ end;
+ if assigned(Variable) and (length(Variable.DescriptorDimensions)>0) then begin
+  Size:=Variable.DescriptorDimensions[0];
+ end else if assigned(Variable) and (Variable.DescriptorLength<>0) then begin
   Size:=Variable.DescriptorLength;
  end else if assigned(Variable) and Variable.IsArray then begin
   Size:=Variable.ArrayLength;
@@ -6121,7 +6292,7 @@ begin
     Size:=fProgram.EntryPoint.MaxVertices;
    end;
   end;
- end else begin
+ end else if Size=0 then begin
   if not (Operand is TGUSLMember) then begin
    Operand:=CheckExpression(Operand,true);
   end;

@@ -1665,6 +1665,12 @@ begin
  end;
  for Variable in fProgram.Buffers do begin
   NeedVersion(Variable,430,'Shader storage buffers');
+  Size:='';
+  if Variable.DescriptorLength<0 then begin
+   Fail(Variable,'OpenGL requires a fixed descriptor count for storage block arrays');
+  end else if Variable.DescriptorLength>0 then begin
+   Size:='['+IntToStr(Variable.DescriptorLength)+']';
+  end;
   Access:=MemoryAccess(Variable);
   if Variable.ReadOnly then begin
    Access:=Access+'readonly ';
@@ -1677,7 +1683,7 @@ begin
   end else begin
    Line(' '+TypeName(Variable.VariableType)+' data[];');
   end;
-  Line('} gusl_buf'+IntToStr(Variable.Binding)+';');
+  Line('} gusl_buf'+IntToStr(Variable.Binding)+Size+';');
  end;
 
  for Variable in fProgram.Shareds do begin

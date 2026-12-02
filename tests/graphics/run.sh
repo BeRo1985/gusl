@@ -16,7 +16,7 @@ fpc -B -O3 -Fu"$root/src" -Fi"$root/src" -FU"$work" -FE"$work" "$graphics_dir/gr
 
 environments=(vulkan1.1 vulkan1.1spv1.4 vulkan1.2 vulkan1.3)
 for index in "${!environments[@]}"; do
-  stages=(vertex fragment samplefrag samplecomp control textures wide atomics64 tables
+  stages=(vertex fragment samplefrag samplecomp control textures wide atomics64 tables storage-instances storage-runtime storage-lanes
           bda bdawide bdanodes bdamatrix bdanarrow bdanarrowwide bdashort bdashortwide bdaatomic64 bdavertex)
   if (( index >= 1 )); then
     stages+=(task mesh direct blockvert blockfrag lines points primitivefrag bdamesh bdahit)
@@ -76,8 +76,8 @@ glslangValidator "$work/wide.comp"
 glslangValidator "$work/atomics64.comp"
 glslangValidator "$work/tables.comp"
 if [[ ${1:-} == --vulkan ]]; then
-  "${CXX:-c++}" -std=c++17 -O2 "$graphics_dir/bda.cpp" -lvulkan -o "$work/bda"
-  "$work/bda" "$work/bda2.spv" "$work/bdawide2.spv"
+  "${CXX:-c++}" -std=c++17 -O2 "$graphics_dir/vulkan.cpp" -lvulkan -o "$work/vulkan"
+  "$work/vulkan" "$work/bda2.spv" "$work/bdawide2.spv" "$work/storage-instances2.spv" "$work/storage-runtime2.spv" "$work/storage-lanes2.spv"
 fi
 metal_check='
   failed=0

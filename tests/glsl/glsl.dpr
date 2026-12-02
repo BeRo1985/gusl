@@ -98,7 +98,7 @@ begin
   Compiler.Capabilities:=[TGUSLCapability.TaskShader,TGUSLCapability.MeshShader,TGUSLCapability.RayQuery,TGUSLCapability.RayTracingPipeline];
   Compiler.Capabilities:=Compiler.Capabilities+[TGUSLCapability.StorageBuffer8Bit,TGUSLCapability.Int8,TGUSLCapability.Float16,
                                                  TGUSLCapability.StorageBuffer16Bit,TGUSLCapability.SubgroupBasic,TGUSLCapability.SubgroupArithmetic,
-                                                 TGUSLCapability.SubgroupBallot,TGUSLCapability.SubgroupShuffle];
+                                                 TGUSLCapability.SubgroupBallot,TGUSLCapability.SubgroupShuffle,TGUSLCapability.DescriptorIndexing];
   for Version:=low(Version) to high(Version) do begin
    Compiler.GLSLVersion:=Version;
    Prefix:=IntToStr(GUSLGLSLVersions[Version])+'-';
@@ -140,6 +140,7 @@ begin
     Compile('relational.comp',LoadSource('../graphics/relational.comp.gusl'));
     Compile('block-layout.comp',LoadSource('../graphics/block-layout.comp.gusl'));
     Compile('nested-order.comp',LoadSource('../graphics/nested-order.comp.gusl'));
+    Compile('storage-instances.comp',LoadSource('../graphics/storage-instances.comp.gusl'));
     Compile('counters.comp',LoadSource('counters.comp.gusl'));
     Check((length(Compiler.Reflection.AtomicCounters)=2) and (Compiler.Reflection.AtomicCounters[0].Offset=4) and
           (Compiler.Reflection.AtomicCounters[1].Offset=8) and (Compiler.Reflection.AtomicCounters[1].Count=2),'Atomic counter byte layout');

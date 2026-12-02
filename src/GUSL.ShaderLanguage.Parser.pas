@@ -1227,10 +1227,9 @@ begin
      Fail(Key.Position,'Unknown layout qualifier "'+string(Key.Text)+'"');
     end;
    end else begin
-    for Packing:=TGUSLBlockLayout.STD140 to high(Packing) do begin
-     if Key.Text=GUSLBlockLayoutNames[Packing] then begin
-      break;
-     end;
+    Packing:=TGUSLBlockLayout.STD140;
+    while (Packing<high(Packing)) and (Key.Text<>GUSLBlockLayoutNames[Packing]) do begin
+     inc(Packing);
     end;
     if Key.Text<>GUSLBlockLayoutNames[Packing] then begin
      Fail(Key.Position,'Unknown block layout "'+string(Key.Text)+'"');
@@ -1245,12 +1244,13 @@ begin
  HasBlockLayout:=(Overrides.MatrixOrder<>TGUSLMatrixOrder.Unspecified) or (Overrides.Packing<>TGUSLBlockLayout.Default_);
  if HasBlockLayout or (Current.Kind=TGUSLTokenKind.KeywordBuffer) or
     (((Current.Text='uniform') and (Binding>=0)) and (fTokens[fIndex+1].Text<>'atomic_uint')) then begin
-  if Current.Text='uniform' then begin
-   Kind:=TGUSLVariableKind.UniformBuffer;
-  end else if Current.Kind=TGUSLTokenKind.KeywordBuffer then begin
+  if Current.Kind=TGUSLTokenKind.KeywordBuffer then begin
    Kind:=TGUSLVariableKind.Buffer;
   end else begin
-   Fail('Block layouts apply to uniform or buffer declarations');
+   if Current.Text<>'uniform' then begin
+    Fail('Block layouts apply to uniform or buffer declarations');
+   end;
+   Kind:=TGUSLVariableKind.UniformBuffer;
   end;
   if (((Location>=0) or (Offset>=0)) or ((Component>=0) or (LayoutIndex>=0))) or HasFeedback then begin
    Fail('Invalid layout qualifier on a resource block');
@@ -1390,6 +1390,7 @@ var Token,TypeToken:TGUSLToken;
     Defaults:TGUSLBlockDefaults;
     Extent:TGUSLKernelSize;
     Global:TGUSLGlobalDeclaration;
+    Dimension,Count:TGUSLInt32;
     Variable:TGUSLVariable;
     ImageFormat:TGUSLImageFormat;
     Flat:boolean;
@@ -1615,8 +1616,29 @@ begin
  end;
 
  // On resource declarations brackets describe the descriptor table, independently of any block contents.
- if (aKind in [TGUSLVariableKind.SampledImage,TGUSLVariableKind.Texture,TGUSLVariableKind.Sampler,
-               TGUSLVariableKind.StorageImage,TGUSLVariableKind.UniformBuffer]) and Accept(TGUSLTokenKind.LeftBracket) then begin
+ if (Variable.DirectBlock and (aKind=TGUSLVariableKind.Buffer)) and (Current.Kind=TGUSLTokenKind.LeftBracket) then begin
+  Variable.DescriptorDimensions:=ParseInnerLengths(true);
+  Count:=1;
+  for Dimension:=0 to length(Variable.DescriptorDimensions)-1 do begin
+   if Variable.DescriptorDimensions[Dimension]<0 then begin
+    if Dimension<>0 then begin
+     Fail(Token.Position,'Only the outer storage block array dimension may be unsized');
+    end;
+   end else begin
+    if Count>(high(Count) div Variable.DescriptorDimensions[Dimension]) then begin
+     Fail(Token.Position,'Storage block descriptor count exceeds the supported range');
+    end;
+    Count:=Count*Variable.DescriptorDimensions[Dimension];
+   end;
+  end;
+  if Variable.DescriptorDimensions[0]<0 then begin
+   Variable.DescriptorLength:=-1;
+  end else begin
+   Variable.DescriptorLength:=Count;
+  end;
+ end else if (aKind in [TGUSLVariableKind.SampledImage,TGUSLVariableKind.Texture,TGUSLVariableKind.Sampler,
+                        TGUSLVariableKind.StorageImage,TGUSLVariableKind.UniformBuffer]) and
+    Accept(TGUSLTokenKind.LeftBracket) then begin
   if Current.Kind=TGUSLTokenKind.RightBracket then begin
    Variable.DescriptorLength:=-1;
   end else begin

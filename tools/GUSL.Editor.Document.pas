@@ -365,7 +365,9 @@ begin
   if Variable.ArrayLength<>0 then begin
    fSymbols[SymbolCount-1].ArrayRank:=length(Variable.InnerLengths)+1;
   end;
-  if (Variable.IsArray and (Variable.ArrayLength=0)) or (Variable.DescriptorLength<>0) then begin
+  if length(Variable.DescriptorDimensions)>0 then begin
+   inc(fSymbols[SymbolCount-1].ArrayRank,length(Variable.DescriptorDimensions));
+  end else if (Variable.IsArray and (Variable.ArrayLength=0)) or (Variable.DescriptorLength<>0) then begin
    inc(fSymbols[SymbolCount-1].ArrayRank);
   end;
  end;

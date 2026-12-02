@@ -218,6 +218,14 @@ The last member of a storage block can have an unsized outer dimension, for exam
 `buffer std430 Data { uint count; uint pairs[][2]; } data;`. The bound byte range
 determines `data.pairs.length()`. Each `data.pairs[i]` contains two unsigned integers.
 
+With `DescriptorIndexing`, brackets after the instance name select separate buffer ranges.
+For example, `buffer Item { uint tag; uint values[]; } items[2][3];` declares six buffers.
+`items.length()` is 2 and `items[row].length()` is 3.
+`items[row][col].values.length()` uses the size of that particular bound buffer.
+Vulkan and Metal also accept an unsized outer descriptor dimension such as `items[][3]`.
+Its outer count comes from the host and cannot be queried in the shader.
+Desktop GLSL requires fixed descriptor dimensions and dynamically uniform descriptor indices.
+
 Use `smooth`, `flat` or `noperspective` to select interpolation for a varying or an
 interface struct member. `centroid` and `sample` select its evaluation point. A fragment
 shader can evaluate a floating-point varying at a different point with

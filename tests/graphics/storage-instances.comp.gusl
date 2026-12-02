@@ -1,0 +1,27 @@
+layout(std430) buffer;
+buffer(2,7) Item {
+  uint head;
+  uint tail[];
+} items[2];
+buffer(0,0) uint results[];
+buffer(2,8) readonly { uint tag; } banks[2][2];
+
+void bump(inout uint value) {
+  value += 5u;
+}
+
+kernel(1) void main() {
+  uint index = 0u;
+  results[0] = uint(items[index++].tail.length());
+  results[1] = uint(items[index].tail.length());
+  results[2] = uint(items.length());
+  items[index].tail[results[1] - 1u] = items[0].head;
+  results[3] = atomicAdd(items[index].head, 3u);
+
+  index = 0u;
+  items[index++].head += 2u;
+  bump(items[index++].head);
+  results[4] = index;
+  results[5] = banks[index - 1u][0].tag;
+  results[6] = uint(banks.length() * banks[0].length());
+}

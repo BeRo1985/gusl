@@ -130,6 +130,9 @@ type // How a kernel may use a buffer
       TextureIndex:TGUSLInt32;
       SamplerIndex:TGUSLInt32;
       DescriptorLength:TGUSLInt32;
+      DescriptorDimensions:TGUSLInt32DynamicArray;
+      // Argument ID of the runtime tail count inside a Metal storage buffer table element, or -1.
+      MSLElementLengthID:TGUSLInt32;
       ArgumentBufferIndex:TGUSLInt32;
       ArgumentID:TGUSLInt32;
       ImageFormat:TGUSLImageFormat;
@@ -936,6 +939,16 @@ begin
   Binding^.TextureIndex:=Variable.TextureIndex;
   Binding^.SamplerIndex:=Variable.SamplerIndex;
   Binding^.DescriptorLength:=Variable.DescriptorLength;
+  Binding^.DescriptorDimensions:=Variable.DescriptorDimensions;
+  if (Variable.DescriptorLength<>0) and (length(Binding^.DescriptorDimensions)=0) then begin
+   SetLength(Binding^.DescriptorDimensions,1);
+   Binding^.DescriptorDimensions[0]:=Variable.DescriptorLength;
+  end;
+  if Variable.UsesElementLength then begin
+   Binding^.MSLElementLengthID:=1;
+  end else begin
+   Binding^.MSLElementLengthID:=-1;
+  end;
   Binding^.TextureType:=Variable.TextureType;
   Binding^.InputAttachmentIndex:=-1;
   Binding^.ArgumentBufferIndex:=-1;

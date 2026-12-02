@@ -196,10 +196,13 @@ driver-defined byte sizes, offsets and strides.
 
 Enable `DescriptorIndexing` for descriptor arrays. For example, `sampler2D(2,5) textures[];`
 can be sampled with `sampleLod(textures[index],uv,lod)`. A fixed count uses `[N]`. The same
-syntax applies to separate textures, samplers, storage images and uniform blocks. Reflection
+syntax applies to separate textures, samplers, storage images, uniform blocks and inline storage blocks. Reflection
 reports `DescriptorLength` as zero for a single descriptor, a positive count for a fixed array
 and -1 for a runtime array. On Vulkan, enable the indexing features required by the descriptor
 kinds and size the descriptor set accordingly. The host and shader must agree on valid indices.
+For `buffer Item { uint head; uint tail[]; } items[2][3];`, `DescriptorDimensions` gives
+`[2,3]` and `DescriptorLength` gives 6. Write six storage buffer descriptors to the same Vulkan
+binding. Element `items[row][column]` takes descriptor number `row * 3 + column`.
 
 Metal normally exposes separate buffer, texture and sampler slots. With
 `Compiler.MSLArgumentBuffers:=true`, each logical set becomes an argument buffer at the
@@ -216,6 +219,9 @@ in declaration order. For a buffer declared as an array, divide the bound byte r
 `ElementStride`. For an inline block with an unsized last member, subtract that member's
 `Offset` from the byte range and divide the remaining bytes by its `ArrayStride`. Supply zero
 when the range ends at or before the member. This applies to both direct and argument-buffer bindings.
+For a storage block **array**, each element whose tail length is queried carries its own count.
+Write that same 32-bit count at the reflected `MSLElementLengthID` in the element's argument
+buffer alongside its buffer pointer at ID 0. A value of -1 means the element needs only its pointer.
 
 OpenGL exposes each scalar texture/sampler combination through `Reflection.SamplingPairs`.
 Assign the named uniform to a texture unit and bind the corresponding texture and sampler there.
@@ -223,7 +229,8 @@ A pair with `Sampler = -1` uses a separate texture for a samplerless size query 
 For a UBO use `GLSLBlockName` with `glGetUniformBlockIndex` and `glUniformBlockBinding`.
 For a storage image use its `GLSLName` with `glGetUniformLocation`,
 `glUniform1i` and `glBindImageTexture`. Images require GLSL 4.20 and `imageSize` requires 4.30. Indexed image uniforms and
-UBO arrays require a fixed count. Texture tables use GLSL 4.30 with `GL_ARB_bindless_texture`
+UBO and SSBO instance arrays require a fixed count. Bind each SSBO range at
+`BufferIndex + element` and use dynamically uniform indices in the shader. Texture tables use GLSL 4.30 with `GL_ARB_bindless_texture`
 and `GL_NV_gpu_shader5` for nonuniform indexing. Bind an SSBO of resident combined handles at
 the reflected `GLSLTableBlock`. For two independently indexed tables set the uniform named by `GLSLTableStrideName` to
 the sampler count and store each handle at `textureIndex * samplerCount + samplerIndex`.

@@ -190,6 +190,13 @@ try {
   assert.match((await query('hover', compute, 2, instanceLine.indexOf('basis') + 1)).contents.value, /mat3 Scene\.basis/);
   assert.ok((await query('completion', compute, 2, instanceLine.indexOf('values'))).some(item => item.label === 'values'));
   assert.deepEqual(diagnostics.get(compute).diagnostics, []);
+  const tableLine = 'kernel(1) void main(){tables[0][1].tail[0]=1u;}';
+  change(compute, 9, 'layout(row_major) buffer;\nbuffer Table {uint tail[];} tables[2][3];\n' + tableLine);
+  const tailColumn = tableLine.indexOf('tail');
+  assert.equal((await query('definition', compute, 2, tailColumn + 1)).range.start.line, 1);
+  assert.match((await query('hover', compute, 2, tailColumn + 1)).contents.value, /uint Table\.tail/);
+  assert.ok((await query('completion', compute, 2, tailColumn)).some(item => item.label === 'tail'));
+  assert.deepEqual(diagnostics.get(compute).diagnostics, []);
   await request('shutdown', null);
   notify('exit');
   server.stdin.end();

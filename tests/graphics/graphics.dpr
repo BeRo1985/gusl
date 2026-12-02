@@ -741,7 +741,56 @@ begin
   Check((Compiler.Reflection.Bindings[0].ArgumentID=14) and (Compiler.Reflection.Bindings[1].ArgumentBufferIndex=1),'Metal argument mapping');
   SaveMetal('arguments.metal',Compiler.MSL);
   Compiler.MSLArgumentBuffers:=false;
+
+  // The number of descriptors and the number of tail elements in each bound range are independent.
+  Source:=LoadSource('storage-instances.comp.gusl');
+  Compiler.Capabilities:=[];
+  Reject(Compiler,Source,'DescriptorIndexing');
   Compiler.Capabilities:=[TGUSLCapability.DescriptorIndexing];
+  Variant:=StringReplace(Source,'items[2]','items[]',[]);
+  Variant:=StringReplace(Variant,'items.length()','2',[]);
+  Variant:=StringReplace(Variant,'banks[2][2]','banks[][2]',[]);
+  Variant:=StringReplace(Variant,'banks.length()','2',[]);
+  for Version:=low(Version) to high(Version) do begin
+   Compiler.Version:=Version;
+   Compile(Compiler,Source,TGUSLTarget.SPIRV);
+   SaveModule('storage-instances'+IntToStr(ord(Version))+'.spv',Compiler);
+   Compile(Compiler,Variant,TGUSLTarget.SPIRV);
+   SaveModule('storage-runtime'+IntToStr(ord(Version))+'.spv',Compiler);
+   Compile(Compiler,LoadSource('storage-lanes.comp.gusl'),TGUSLTarget.SPIRV);
+   SaveModule('storage-lanes'+IntToStr(ord(Version))+'.spv',Compiler);
+  end;
+  Compile(Compiler,Source,TGUSLTarget.Metal);
+  Binding:=Compiler.Reflection.Bindings[0];
+  Check((Binding.DescriptorSet=2) and (Binding.Binding=7) and (Binding.DescriptorLength=2),'Storage descriptor coordinates');
+  Check((Binding.MSLElementLengthID=1) and (Compiler.Reflection.MSLBufferLengthsIndex=-1),'Per-instance Metal tail length');
+  Binding:=Compiler.Reflection.Bindings[2];
+  Check((Binding.DescriptorLength=4) and (length(Binding.DescriptorDimensions)=2) and
+        ((Binding.DescriptorDimensions[0]=2) and (Binding.DescriptorDimensions[1]=2)),'Block array shape');
+  Check(Binding.MSLElementLengthID=-1,'Fixed-size block acquired a Metal length field');
+  SaveMetal('storage-instances.comp.metal',Compiler.MSL);
+  Compile(Compiler,Variant,TGUSLTarget.Metal);
+  Check(Compiler.Reflection.Bindings[0].DescriptorLength=-1,'Runtime storage descriptor array');
+  SaveMetal('storage-runtime.comp.metal',Compiler.MSL);
+  Compile(Compiler,LoadSource('storage-lanes.comp.gusl'),TGUSLTarget.Metal);
+  SaveMetal('storage-lanes.comp.metal',Compiler.MSL);
+
+  Compile(Compiler,Source,TGUSLTarget.GLSL);
+  Check((Compiler.Reflection.Bindings[0].BufferIndex=0) and (Compiler.Reflection.Bindings[1].BufferIndex=2),'Consecutive SSBO ranges');
+  SaveMetal('storage-instances.comp',Compiler.GLSL);
+  Check(not Compiler.Compile(Variant,TGUSLTarget.GLSL),'Desktop GLSL accepted an unsized storage block array');
+  Check(pos('fixed descriptor count',Compiler.ErrorMessage)>0,Compiler.ErrorMessage);
+  Reject(Compiler,StringReplace(Source,'banks[0].length()','banks[index++].length()',[]),'side effects');
+  Reject(Compiler,StringReplace(Source,'banks[index - 1u][0].tag','banks[index].tag',[]),'one index per');
+  Reject(Compiler,StringReplace(Source,'banks[index - 1u][0].tag','banks[2][0].tag',[]),'outside');
+  Reject(Compiler,StringReplace(Source,'banks[index - 1u][0].tag','banks[0][-1].tag',[]),'outside');
+  Reject(Compiler,StringReplace(Source,'banks[2][2]','banks[2][]',[]),'outer');
+  Reject(Compiler,StringReplace(Source,'items[2]','items[]',[]),'length()');
+  Reject(Compiler,StringReplace(Source,'items[0].head','items.head',[]),'requires an index');
+  Reject(Compiler,'buffer readonly B {uint v;} b[2]; kernel(1) void main(){b[0].v=1u;}','readonly');
+  Reject(Compiler,'buffer writeonly B {uint v;} b[2]; kernel(1) void main(){uint v=b[0].v;}','writeonly');
+  Compile(Compiler,'buffer writeonly B {uint v[];} b[2]; kernel(1) void main(){b[0].v[0]=uint(b[1].v.length());}',TGUSLTarget.SPIRV);
+
   for Version:=low(Version) to high(Version) do begin
    Compiler.Version:=Version;
    Compile(Compiler,Tables,TGUSLTarget.SPIRV);

@@ -271,10 +271,12 @@ const // The numbers of the instructions written
       SpvStorageImage=11;
       SpvOpImageWrite=99;
       SpvDecorationNonUniform=5300;
+      SpvCapabilityStorageBufferArrayDynamicIndexing=30;
       SpvCapabilityShaderNonUniform=5301;
       SpvCapabilityRuntimeDescriptorArray=5302;
       SpvCapabilityUniformBufferArrayNonUniformIndexing=5306;
       SpvCapabilitySampledImageArrayNonUniformIndexing=5307;
+      SpvCapabilityStorageBufferArrayNonUniformIndexing=5308;
       SpvCapabilityStorageImageArrayNonUniformIndexing=5309;
       SpvStorageInput=1;
       SpvStorageOutput=3;
@@ -1533,6 +1535,7 @@ type { TGUSLSPIRVPointer }
       private
        fProgram:TGUSLProgram;
        fOptions:TGUSLOptions;
+       fSingleInvocationWorkgroup:boolean;
        fModule:TGUSLSPIRVModule;
        // The variables of the function written now, which stand at the start of its first block, and its body
        fVariables:TGUSLSPIRVSection;
@@ -1580,7 +1583,7 @@ type { TGUSLSPIRVPointer }
        function StagePointer(const aType:TGUSLType;const aSlot:TGUSLInt32;const aIndex:TGUSLUInt32):TGUSLSPIRVPointer;
        function StageMember(const aPointer:TGUSLSPIRVPointer;const aMember:TGUSLInt32):TGUSLSPIRVPointer;
        function PointerOf(const aExpression:TGUSLExpression):TGUSLSPIRVPointer;
-       procedure PreparePhysicalUpdate(const aTarget:TGUSLExpression);
+       procedure PrepareUpdate(const aTarget:TGUSLExpression);
        function PhysicalPointer(const aAddress,aIndex:TGUSLUInt32;const aElement:TGUSLType;
                                 const aAlignment:TGUSLUInt32;const aWordPair:boolean):TGUSLSPIRVPointer;
        function Load(const aPointer:TGUSLSPIRVPointer):TGUSLUInt32;
@@ -1623,11 +1626,18 @@ type { TGUSLSPIRVPointer }
 // Create the target SPIR-V module and prepare its emission sections.
 constructor TGUSLSPIRVWriter.Create(const aProgram:TGUSLProgram);
 var Builtin:TGUSLBuiltinVariable;
+    Extent:TGUSLKernelSize;
 begin
 
  inherited Create;
  fProgram:=aProgram;
  fOptions:=aProgram.Options;
+ fSingleInvocationWorkgroup:=aProgram.EntryPoint.Stage=TGUSLStage.Compute;
+ for Extent in aProgram.EntryPoint.KernelSizes do begin
+  if assigned(Extent.Spec) or (Extent.Value<>1) then begin
+   fSingleInvocationWorkgroup:=false;
+  end;
+ end;
  fModule:=TGUSLSPIRVModule.Create(fOptions.Version,fOptions.DebugNames);
  fVariables.Clear;
  fBody.Clear;
@@ -2180,13 +2190,23 @@ begin
  end;
 end;
 
-// A compound operation evaluates its device address and index once for both the read and the write.
-procedure TGUSLSPIRVWriter.PreparePhysicalUpdate(const aTarget:TGUSLExpression);
+// Capture an indexed address once for both halves of a read-modify-write.
+procedure TGUSLSPIRVWriter.PrepareUpdate(const aTarget:TGUSLExpression);
 var Target:TGUSLExpression;
 begin
- if assigned(GUSLPhysicalElement(aTarget)) then begin
+ Target:=aTarget;
+ while (Target is TGUSLMember) or (Target is TGUSLIndex) do begin
+  if Target is TGUSLMember then begin
+   Target:=TGUSLMember(Target).Target;
+  end else if TGUSLIndex(Target).StorageBlockElement then begin
+   break;
+  end else begin
+   Target:=TGUSLIndex(Target).Target;
+  end;
+ end;
+ if (Target is TGUSLIndex) or assigned(GUSLPhysicalElement(aTarget)) then begin
   Target:=aTarget;
- if (Target is TGUSLMember) and not HasPointer(Target) then begin
+  if (Target is TGUSLMember) and not HasPointer(Target) then begin
    Target:=TGUSLMember(Target).Target;
   end;
   fUpdatePointer:=PointerOf(Target);
@@ -2450,7 +2470,28 @@ begin
   Index:=Expression(TGUSLIndex(aExpression).Index);
 
   Variable:=GUSLResourceVariable(aExpression);
-  if assigned(Variable) and (Variable.Kind=TGUSLVariableKind.UniformBuffer) and (Variable.DescriptorLength<>0) then begin
+  if (assigned(Variable) and (Variable.Kind=TGUSLVariableKind.Buffer)) and (Variable.DescriptorLength<>0) then begin
+   result.Layout:=Variable.BlockLayout;
+   result.LaidOut:=true;
+   result.Storage:=SpvStorageStorageBuffer;
+   result.PointerType:=Variable.VariableType;
+   result.MemoryQualifiers:=Variable.MemoryQualifiers;
+   if not (TGUSLIndex(aExpression).Index is TGUSLLiteral) then begin
+    // A workgroup with one invocation always agrees on the descriptor, even for a computed index.
+    result.NonUniform:=not fSingleInvocationWorkgroup;
+    if result.NonUniform then begin
+     if fOptions.Version<TGUSLSPIRVVersion.SPIRV15 then begin
+      fModule.Extension('SPV_EXT_descriptor_indexing');
+     end;
+     fModule.Capability(SpvCapabilityShaderNonUniform);
+     fModule.Capability(SpvCapabilityStorageBufferArrayNonUniformIndexing);
+    end else begin
+     fModule.Capability(SpvCapabilityStorageBufferArrayDynamicIndexing);
+    end;
+   end;
+   result.ID:=Result_(SpvOpAccessChain,fModule.TypePointer(result.Storage,fModule.TypeOf(result.PointerType,true,result.Layout)),
+                      [fBufferIDs[Variable.Slot],Index]);
+  end else if (assigned(Variable) and (Variable.Kind=TGUSLVariableKind.UniformBuffer)) and (Variable.DescriptorLength<>0) then begin
    result:=UniformPointer(Variable,Index);
   end else if (TGUSLIndex(aExpression).Target is TGUSLNameExpression) and
      TGUSLNameExpression(TGUSLIndex(aExpression).Target).Variable.IsArray then begin
@@ -2520,6 +2561,11 @@ begin
   result.LaidOut:=false;
  end;
 
+ // Loads, stores, length queries and atomics all consume the selected descriptor pointer.
+ if result.NonUniform then begin
+  fModule.Decorate(result.ID,SpvDecorationNonUniform,[]);
+ end;
+
 end;
 
 // The value a pointer points to: 8- and 16-bit integers widened, a struct laid out for the host made plain
@@ -2568,9 +2614,6 @@ begin
   exit;
  end;
 
- if aPointer.NonUniform then begin
-  fModule.Decorate(aPointer.ID,SpvDecorationNonUniform,[]);
- end;
  Mask:=0;
  if fModule.fVulkanMemoryModel and (aPointer.Storage=SpvStorageStorageBuffer) then begin
   Mask:=VulkanAccessMask(aPointer.MemoryQualifiers,false,false);
@@ -4252,16 +4295,21 @@ var Arguments:TGUSLSPIRVIDs;
     SavedPointer:TGUSLSPIRVPointer;
     Pointer_:TGUSLSPIRVPointer;
     Index:TGUSLInt32;
-    Mask:TGUSLUInt32;
+    Mask,BufferPointer:TGUSLUInt32;
     Operands:TGUSLWords;
 begin
 
  if aCall.Kind=TGUSLCallKind.ArrayLength then begin
+  BufferPointer:=fBufferIDs[aCall.LengthBuffer.Slot];
   Index:=0;
   if aCall.Arguments[0] is TGUSLMember then begin
    Index:=TGUSLMember(aCall.Arguments[0]).MemberIndex;
+   if aCall.LengthBuffer.DescriptorLength<>0 then begin
+    Pointer_:=PointerOf(TGUSLMember(aCall.Arguments[0]).Target);
+    BufferPointer:=Pointer_.ID;
+   end;
   end;
-  result:=Result_(SpvOpArrayLength,fModule.TypeUInt,[fBufferIDs[aCall.LengthBuffer.Slot],TGUSLUInt32(Index)]);
+  result:=Result_(SpvOpArrayLength,fModule.TypeUInt,[BufferPointer,TGUSLUInt32(Index)]);
   result:=Result_(SpvOpBitcast,fModule.TypeInt,[result]);
   exit;
  end else if aCall.Kind=TGUSLCallKind.AddressCast then begin
@@ -4530,7 +4578,7 @@ begin
     result:=Result_(SpvOpNot,TypeID,[Expression(Unary.Operand)]);
    end;
    else begin
-    PreparePhysicalUpdate(Unary.Operand);
+    PrepareUpdate(Unary.Operand);
     Old:=Expression(Unary.Operand);
 
     case aExpression.ExpressionType.Base of
@@ -4576,7 +4624,7 @@ begin
 
   if Assignment.Operator_<>TGUSLAssignmentOperator.Assign then begin
 
-   PreparePhysicalUpdate(Assignment.Target);
+   PrepareUpdate(Assignment.Target);
    Old:=Expression(Assignment.Target);
 
    if (aExpression.ExpressionType.Matrix and (Assignment.Operator_=TGUSLAssignmentOperator.Multiply)) and Assignment.Value.ExpressionType.Matrix then begin
@@ -5058,7 +5106,10 @@ begin
   end;
 
   fModule.Name(Block,'Buffer_'+Variable.Name);
-  fBufferIDs[Index]:=fModule.GlobalVariable(Block,SpvStorageStorageBuffer);
+  if (Variable.DescriptorLength<0) and (fOptions.Version<TGUSLSPIRVVersion.SPIRV15) then begin
+   fModule.Extension('SPV_EXT_descriptor_indexing');
+  end;
+  fBufferIDs[Index]:=fModule.GlobalVariable(fModule.DescriptorType(Block,Variable.DescriptorLength),SpvStorageStorageBuffer);
   fModule.Decorate(fBufferIDs[Index],SpvDecorationDescriptorSet,[TGUSLUInt32(Variable.DescriptorSet)]);
   fModule.Decorate(fBufferIDs[Index],SpvDecorationBinding,[TGUSLUInt32(Variable.DescriptorBinding)]);
   fModule.Name(fBufferIDs[Index],Variable.Name);

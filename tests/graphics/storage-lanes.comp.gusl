@@ -1,0 +1,7 @@
+buffer(2,7) readonly Source { uint head; uint tail[]; } items[];
+buffer(0,0) uint results[];
+
+kernel(2) void main() {
+  uint lane = localID.x;
+  results[lane] = items[lane].head;
+}
