@@ -33,9 +33,8 @@ unit GUSL.ShaderLanguage.Checker;
 // TGUSLProgram shared by the SPIR-V, Metal and OpenGL backends.
 //
 // What it settles beyond GLSL:
-//  - An integer number becomes a float, a half or a uint where one is wanted, a float number a half, a scalar a
-//    vector where a vector is (vec3 c = 0.5;), and a half a float; any other value stays what it is, and float(i),
-//    uint(i), int(u) and half(f) make it another.
+//  - Signed and unsigned 32-bit integers convert to float or double, and float converts to double.
+//    These conversions preserve vector width. A scalar of the same base type can fill a vector.
 //  - <, <=, >, >=, == and != of vectors give a bvec, and ?: with a bvec chooses each component; if, while and for
 //    want a bool, any() and all() make one.
 //  - A generic function has a specialization for each tuple of inferred scalar or vector types.
@@ -1331,8 +1330,7 @@ begin
 
 end;
 
-// Nought for the same type; one for an integer number as a float, a half or a uint, or a float number as a half; two
-// for a scalar as a vector or a half as a float; three for a number as a vector; -1 where it cannot become it
+// Exact matches cost zero. Literal conversions, numeric promotions and scalar broadcasts rank after them.
 function TGUSLChecker.ConversionCost(const aExpression:TGUSLExpression;const aTarget:TGUSLType):TGUSLInt32;
 var Source:TGUSLType;
  function NumberCost:TGUSLInt32;
@@ -1362,7 +1360,9 @@ begin
   result:=NumberCost;
  end else if (Source.IsScalar and aTarget.IsVector) and (Source.Base=aTarget.Base) then begin
   result:=2;
- end else if (((Source.Base=TGUSLBase.Half) and (aTarget.Base=TGUSLBase.Float)) and (Source.Size=aTarget.Size)) and not Source.Matrix then begin
+ end else if ((Source.Size=aTarget.Size) and not Source.Matrix) and
+             (((Source.Base in [TGUSLBase.Half,TGUSLBase.Int,TGUSLBase.UInt]) and (aTarget.Base=TGUSLBase.Float)) or
+              ((Source.Base in [TGUSLBase.Int,TGUSLBase.UInt,TGUSLBase.Float]) and (aTarget.Base=TGUSLBase.Double_))) then begin
   result:=2;
  end else begin
   result:=-1;
@@ -1370,8 +1370,7 @@ begin
 
 end;
 
-// The number made a float, a half or a uint where it is one; a scalar spread over a vector and a half made a float by
-// a conversion of its own
+// Literals take their destination type directly. Other conversions remain explicit in the checked tree.
 function TGUSLChecker.ConvertTo(const aExpression:TGUSLExpression;const aTarget:TGUSLType;const aWhat:string):TGUSLExpression;
 var Convert:TGUSLConvert;
     Literal:TGUSLLiteral;
@@ -1396,7 +1395,9 @@ begin
  end;
 
  // A number of another kind: one literal of the scalar of the target
- if (IsIntLiteral(aExpression) or IsFloatLiteral(aExpression)) and (aTarget.Base in [TGUSLBase.Float,TGUSLBase.Half,TGUSLBase.UInt,TGUSLBase.Double_]) then begin
+ if ((IsIntLiteral(aExpression) or IsFloatLiteral(aExpression)) and
+     (aTarget.Base in [TGUSLBase.Float,TGUSLBase.Half,TGUSLBase.UInt,TGUSLBase.Double_])) or
+    (IsUIntLiteral(aExpression) and (aTarget.Base in [TGUSLBase.Float,TGUSLBase.Double_])) then begin
 
   result:=FoldLiteral(aExpression);
   Literal:=TGUSLLiteral(result);
@@ -4789,8 +4790,12 @@ begin
      exit;
     end;
 
-    if NumberType.IsVoid and not (IsIntLiteral(aArguments[Index]) or IsFloatLiteral(aArguments[Index])) then begin
-     NumberType:=Argument;
+    if not (IsIntLiteral(aArguments[Index]) or IsFloatLiteral(aArguments[Index])) then begin
+     if NumberType.IsVoid or ((Argument.Base in [TGUSLBase.Float,TGUSLBase.Double_]) and
+        (NumberType.Base in [TGUSLBase.Int,TGUSLBase.UInt])) or
+        ((Argument.Base=TGUSLBase.Double_) and (NumberType.Base=TGUSLBase.Float)) then begin
+      NumberType:=Argument;
+     end;
     end;
    end;
    TGUSLSpec.Atomic:begin
@@ -4802,7 +4807,7 @@ begin
    end;
    TGUSLSpec.Gen:begin
     if (Argument.IsFloatLike or (((Argument.Base=TGUSLBase.Double_) and (FloatBase=TGUSLBase.Double_)) and not Argument.Matrix)) or
-       IsIntLiteral(aArguments[Index]) then begin
+       ((Argument.Base in [TGUSLBase.Int,TGUSLBase.UInt]) and (Argument.IsScalar or Argument.IsVector)) then begin
      if not IsIntLiteral(aArguments[Index]) then begin
       GenSize:=Max(GenSize,Argument.Size);
      end else begin

@@ -1,7 +1,13 @@
 buffer double values[];
 spec double scale = -1.0000000000000002LF;
 kernel(1) void main() {
-  double next = 1.0000000000000002LF;
+  int i = int(globalID.x);
+  uint u = globalID.y;
+  float f = i;
+  double fromInt = i;
+  double fromUint = u;
+  dvec2 fromFloats = vec2(f);
+  double next = 1.0000000000000002LF + fromInt + fromUint - fromFloats.x;
   dmat2x3 matrix = dmat2x3(next, 2, 3, 4, 5, 6);
   matrix *= dmat2(next);
   matrix *= scale;

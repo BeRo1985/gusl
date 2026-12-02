@@ -23,8 +23,11 @@ kernel(1) void main(void) {
   bvec4 different = notEqual(same, larger);
   data[2] = mix(a, b, smaller);
   data[3] = uvec4(mix(different, smaller, larger));
-  vec4 x = vec4(a);
-  vec4 y = vec4(b);
+  int i = 1;
+  float f = i;
+  vec4 x = a;
+  vec4 y = ivec4(b);
+  x += vec4((i * 0.5) - 0.5 * f);
   data[4] = floatBitsToUint(mix(x, y, lessThanEqual(x, y)));
   data[5] = uvec4(greaterThan(ivec4(a), ivec4(b)));
   data[6].x = mix(a.x, b.x, same.x);

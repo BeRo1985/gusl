@@ -122,8 +122,10 @@ Precedence from highest to lowest follows this order.
 8. The comma operator evaluates the left operand, then yields the value of the right operand.
 
 An integer literal can initialize a float, a half or a representable unsigned integer.
-A scalar can fill a vector of its base type. Use explicit constructors such as `float(i)`
-or `uint64(x)` for conversions between typed integers and floats. Vector comparisons yield
+A scalar can fill a vector of its base type. Typed `int` and `uint` values convert implicitly to
+`float`. On targets supporting `double`, all three also convert to `double`. These rules apply
+to equal-width vectors, assignments, arithmetic, input parameters and return values.
+Converting a floating-point value to an integer requires an explicit constructor. Vector comparisons yield
 a Boolean vector. `any` and `all` reduce it to a scalar condition. A Boolean vector condition
 in `?:` selects components and requires two arms free of side effects. A scalar Boolean
 evaluates exactly one arm. That arm may call a function, assign a value or perform an atomic operation.
