@@ -7,14 +7,18 @@ struct Group {
   Part parts[2];
 };
 
-uniform(0,0) std140 {
-  layout(column_major) Group columns;
+layout(column_major) uniform;
+layout(std140) uniform;
+layout(row_major, std430) buffer;
+
+uniform(0,0) {
+  Group columns;
   layout(row_major) Group rows;
 } source;
 
-buffer(0,1) std430 Result {
+layout(column_major) buffer(0,1) Result {
   uint count;
-  layout(column_major) Group columns;
+  Group columns;
   layout(row_major) Group rows;
 };
 

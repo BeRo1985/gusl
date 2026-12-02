@@ -4990,6 +4990,22 @@ var Index,MemberIndex,MemberCount:TGUSLInt32;
     Variable:TGUSLVariable;
     Block,Length_,Value:TGUSLUInt32;
     Members:TGUSLSPIRVIDs;
+
+ // A shorthand buffer declaration puts its matrix data in the first block member.
+ procedure DecorateMatrix(const aBlock:TGUSLUInt32;const aVariable:TGUSLVariable);
+ var MatrixType:TGUSLType;
+ begin
+  MatrixType:=aVariable.VariableType;
+  if MatrixType.Matrix then begin
+   if MatrixType.ColumnMajorStorage then begin
+    fModule.MemberDecorate(aBlock,0,SpvDecorationRowMajor,[]);
+   end else begin
+    fModule.MemberDecorate(aBlock,0,SpvDecorationColMajor,[]);
+   end;
+   fModule.MemberDecorate(aBlock,0,SpvDecorationMatrixStride,[TGUSLUInt32(GUSLBlockStride(MatrixType.StorageVector,aVariable.BlockLayout))]);
+  end;
+ end;
+
 begin
 
  // The buffers, and the storage of 8- and 16-bit types they need
@@ -5024,10 +5040,7 @@ begin
   end;
   fModule.Decorate(Block,SpvDecorationBlock,[]);
 
-  if Variable.VariableType.Matrix then begin
-   fModule.MemberDecorate(Block,0,SpvDecorationColMajor,[]);
-   fModule.MemberDecorate(Block,0,SpvDecorationMatrixStride,[TGUSLUInt32(GUSLBlockStride(Variable.VariableType.ColumnType,Variable.BlockLayout))]);
-  end;
+  DecorateMatrix(Block,Variable);
 
   // Access and memory qualifiers cover every field in a directly declared storage block.
   for MemberIndex:=0 to MemberCount-1 do begin
@@ -5066,10 +5079,7 @@ begin
     fModule.Append(fModule.fGlobals,SpvOpTypeStruct,[Block,fModule.TypeOf(Variable.VariableType,true,Variable.BlockLayout)]);
     fModule.Decorate(Block,SpvDecorationBlock,[]);
     fModule.MemberDecorate(Block,0,SpvDecorationOffset,[0]);
-    if Variable.VariableType.Matrix then begin
-     fModule.MemberDecorate(Block,0,SpvDecorationColMajor,[]);
-     fModule.MemberDecorate(Block,0,SpvDecorationMatrixStride,[TGUSLUInt32(GUSLBlockStride(Variable.VariableType.ColumnType,Variable.BlockLayout))]);
-    end;
+    DecorateMatrix(Block,Variable);
     Value:=fModule.GlobalVariable(fModule.DescriptorType(Block,Variable.DescriptorLength),SpvStorageUniform);
    end else begin
     Block:=fModule.TextureType(Variable.Kind,Variable.TextureType,Variable.ImageFormat);

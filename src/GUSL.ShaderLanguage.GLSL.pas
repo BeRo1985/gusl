@@ -1431,6 +1431,15 @@ var LayoutIndex:TGUSLInt32;
     Value,Access,Size,Name:TGUSLUTF8String;
     Pair:TGUSLSamplingPair;
 
+ // GLSL columns represent GUSL rows, including in unnamed wrapper members.
+ function BlockLayoutText(const aVariable:TGUSLVariable):TGUSLUTF8String;
+ begin
+  result:=GUSLBlockLayoutNames[aVariable.BlockLayout];
+  if aVariable.BlockColumnMajor then begin
+   result:=result+', row_major';
+  end;
+ end;
+
  // Direct block members can specify their offsets and matrix storage order in GLSL.
  procedure BlockFields(const aVariable:TGUSLVariable);
  var Index,PreviousEnd,Gap,PaddingSize:TGUSLInt32;
@@ -1482,7 +1491,7 @@ var LayoutIndex:TGUSLInt32;
    end;
 
    // A GLSL column holds a GUSL row in the transposed value representation.
-   if Member^.Layout.MatrixOrderSpecified then begin
+   if Member^.Layout.MatrixOrderSpecified and (Member^.MemberType.Matrix or Member^.MemberType.IsStruct) then begin
     if Member^.Layout.ColumnMajor then begin
      Append('row_major');
     end else begin
@@ -1627,7 +1636,7 @@ begin
    end else if Variable.BlockLayout=TGUSLBlockLayout.Scalar then begin
     Fail(Variable,'Scalar uniform layout is unavailable in desktop OpenGL');
    end;
-   Value:='layout('+GUSLBlockLayoutNames[Variable.BlockLayout]+') uniform '+GUSLGLSLBlockName(fStage,Variable)+' { ';
+   Value:='layout('+BlockLayoutText(Variable)+') uniform '+GUSLGLSLBlockName(fStage,Variable)+' { ';
    if Variable.DirectBlock then begin
     Line(Value);
     BlockFields(Variable);
@@ -1662,7 +1671,7 @@ begin
   end else if Variable.WriteOnly then begin
    Access:=Access+'writeonly ';
   end;
-  Line('layout('+GUSLBlockLayoutNames[Variable.BlockLayout]+', binding='+IntToStr(Variable.BufferIndex)+') '+Access+'buffer '+GUSLGLSLBlockName(fStage,Variable)+' {');
+  Line('layout('+BlockLayoutText(Variable)+', binding='+IntToStr(Variable.BufferIndex)+') '+Access+'buffer '+GUSLGLSLBlockName(fStage,Variable)+' {');
   if Variable.DirectBlock then begin
    BlockFields(Variable);
   end else begin

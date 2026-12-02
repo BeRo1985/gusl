@@ -1795,10 +1795,13 @@ begin
     if MemberType.IsStruct and MemberType.Struct.InterfaceBlock then begin
      Fail(Position,'Interface blocks cannot be nested');
     end;
-    if Declaration.MemberLayouts[MemberIndex].MatrixOrderSpecified and not (MemberType.Matrix or MemberType.IsStruct) then begin
-     Fail(Position,'A matrix storage order requires a matrix or struct member');
+    if MemberType.Matrix or MemberType.IsStruct then begin
+     if Declaration.MemberLayouts[MemberIndex].MatrixOrderSpecified then begin
+      MemberType.ColumnMajorStorage:=Declaration.MemberLayouts[MemberIndex].ColumnMajor;
+     end else if assigned(Declaration.BlockVariable) then begin
+      MemberType.ColumnMajorStorage:=Declaration.BlockVariable.BlockColumnMajor;
+     end;
     end;
-    MemberType.ColumnMajorStorage:=Declaration.MemberLayouts[MemberIndex].ColumnMajor;
 
     if MemberType.Base in [TGUSLBase.AccelerationStructure,TGUSLBase.RayQuery] then begin
      Fail(Position,'An opaque ray handle cannot be a struct field');
@@ -2328,6 +2331,9 @@ begin
    VariableType:=TGUSLType.VoidType;
   end else begin
    VariableType:=TypeOfName(Global,Global.TypeName);
+   if (Variable.BlockColumnMajor and not Variable.DirectBlock) and (VariableType.Matrix or VariableType.IsStruct) then begin
+    VariableType.ColumnMajorStorage:=true;
+   end;
    if (Variable.DirectBlock and VariableType.Struct.HasRuntimeArray) and (Variable.Kind<>TGUSLVariableKind.Buffer) then begin
     Fail(Variable,'A runtime array requires a storage block');
    end;

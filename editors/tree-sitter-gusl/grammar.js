@@ -32,7 +32,7 @@ module.exports = grammar({
     block_declaration: $ => {
       const members = seq('{', repeat1($.block_member_declaration), '}');
       const instance = seq(field('name', $.identifier), optional($.array_size));
-      return seq(alias($.block_storage, $.storage), choice(seq(field('type', $.identifier), members, optional(instance)),
+      return seq(repeat($.layout), alias($.block_storage, $.storage), choice(seq(field('type', $.identifier), members, optional(instance)),
         seq(members, instance)), ';');
     },
     block_member_declaration: $ => seq(repeat($.member_layout), $.member_declaration),
@@ -42,11 +42,12 @@ module.exports = grammar({
     _initializer: $ => choice($._expression, $.initializer_list),
     initializer_list: $ => seq('{', separated($._initializer), optional(','), '}'),
     array_size: $ => seq('[', optional($._expression), ']'),
-    layout: $ => seq('layout', '(', separated(seq($.identifier, '=', $._expression)), ')'),
+    layout: $ => seq('layout', '(', separated(choice($.block_layout, 'row_major', 'column_major',
+      seq($.identifier, '=', $._expression))), ')'),
     global_declaration: $ => choice(
       seq($.layout, 'uniform', 'atomic_uint', optional(separated($.declarator)), ';'),
-      seq($.layout, 'out', ';'),
-      seq($.layout, storage($), field('type', $.identifier), separated($.declarator), ';'),
+      seq(repeat1($.layout), choice('uniform', 'buffer', 'out'), ';'),
+      seq(repeat1($.layout), storage($), field('type', $.identifier), separated($.declarator), ';'),
       seq('accelerationStructure', optional($.descriptor_binding), field('name', $.identifier), ';'),
       seq($.attachment_type, optional(seq('(', $._expression, ',', $._expression, optional(seq(',', $._expression)), ')')),
         field('name', $.identifier), optional($.array_size), ';'),

@@ -160,6 +160,12 @@ begin
  fOutput.Add(StringOfChar(' ',fIndent)+String(aText));
 end;
 
+// Metal's native array element layout matches ordinary row-major STD430 storage.
+function NativeStorageElements(const aVariable:TGUSLVariable):boolean;
+begin
+ result:=(aVariable.BlockLayout=TGUSLBlockLayout.STD430) and not (aVariable.DirectBlock or aVariable.VariableType.ColumnMajorStorage);
+end;
+
 function TGUSLMSLWriter.ResourceType(const aVariable:TGUSLVariable):TGUSLUTF8String;
 const Shapes:array[TGUSLTextureShape] of shortstring=('2d','3d','cube','2d_array','cube_array','2d_ms','2d_ms_array','_buffer','','','1d','1d_array','');
 var Access,Shape:TGUSLUTF8String;
@@ -187,7 +193,7 @@ begin
    result:='constant uint *';
   end;
   TGUSLVariableKind.Buffer:begin
-   if (aVariable.BlockLayout=TGUSLBlockLayout.STD430) and not aVariable.DirectBlock then begin
+   if NativeStorageElements(aVariable) then begin
     result:=AddressSpace(aVariable)+ElementType(aVariable)+' *';
    end else begin
     result:=AddressSpace(aVariable)+'uchar *';
@@ -786,7 +792,7 @@ begin
   // The outermost index selects a buffer element. Inner indices select its rows or components.
   if Subscript.Target is TGUSLNameExpression then begin
    Variable:=TGUSLNameExpression(Subscript.Target).Variable;
-   if (Variable.Kind<>TGUSLVariableKind.Buffer) or (Variable.BlockLayout=TGUSLBlockLayout.STD430) then begin
+   if (Variable.Kind<>TGUSLVariableKind.Buffer) or NativeStorageElements(Variable) then begin
     exit;
    end;
 
@@ -1995,7 +2001,7 @@ begin
  for Variable in fProgram.Descriptors do begin
   if Variable.Kind=TGUSLVariableKind.UniformBuffer then begin
    WriteUniformReader(Variable);
-  end else if (Variable.Kind=TGUSLVariableKind.Buffer) and ((Variable.BlockLayout<>TGUSLBlockLayout.STD430) or Variable.DirectBlock) then begin
+  end else if (Variable.Kind=TGUSLVariableKind.Buffer) and not NativeStorageElements(Variable) then begin
    WriteStorageHelpers(Variable);
   end;
   if Variable.DescriptorLength<>0 then begin
@@ -2129,7 +2135,7 @@ begin
 
  for Index:=0 to length(fProgram.Buffers)-1 do begin
   Variable:=fProgram.Buffers[Index];
-  if (Variable.BlockLayout=TGUSLBlockLayout.STD430) and not Variable.DirectBlock then begin
+  if NativeStorageElements(Variable) then begin
    Line(' '+AddressSpace(Variable)+TypeName(Variable.VariableType)+' *v_'+Variable.Name+';');
   end else begin
    Line(' '+ResourceType(Variable)+'v_'+Variable.Name+';');
@@ -2743,7 +2749,7 @@ begin
   if fProgram.UsesArgumentBuffers then begin
    Name:='set'+IntToStr(Variable.ArgumentBuffer)+'.'+Name;
   end;
-  if (Variable.BlockLayout=TGUSLBlockLayout.STD430) and not Variable.DirectBlock then begin
+  if NativeStorageElements(Variable) then begin
    Line(NameOf(Variable)+' = reinterpret_cast<'+AddressSpace(Variable)+TypeName(Variable.VariableType)+'*>('+Name+');');
   end else begin
    Line(NameOf(Variable)+' = '+Name+';');

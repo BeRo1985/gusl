@@ -208,6 +208,12 @@ matrix inside the member. Two members of the same struct type may use different 
 Assigning one to the other preserves the matrix values. Reflection gives the offsets and
 strides for each use.
 
+`layout(std140, column_major) uniform;` sets the packing and matrix order for subsequent
+uniform blocks in the module. `layout(row_major) buffer;` changes the matrix order for
+subsequent storage buffers and preserves their packing. Either property can be overridden on
+one declaration, for example `layout(std430) buffer Data { mat3 basis; } data;`.
+A member's explicit matrix order takes precedence over its block's order.
+
 The last member of a storage block can have an unsized outer dimension, for example
 `buffer std430 Data { uint count; uint pairs[][2]; } data;`. The bound byte range
 determines `data.pairs.length()`. Each `data.pairs[i]` contains two unsigned integers.

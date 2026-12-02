@@ -602,6 +602,30 @@ begin
    end;
   end;
   Reject(Compiler,'uniform std140 {mat3 basis;}; kernel(1) void main(){}','name');
+  Reject(Compiler,'layout(std140,binding=1) buffer; kernel(1) void main(){}','cannot specify a binding');
+  Reject(Compiler,'layout(column_major) out(0) vec4 color; fragment void main(){}','uniform or buffer');
+  Variant:='layout(column_major) buffer; buffer mat2x3 first[]; layout(row_major) buffer; '+
+           'buffer mat2x3 second[]; layout(column_major) uniform; uniform mat2x3 basis; '+
+           'kernel(1) void main(){first[0]=basis; second[0]=first[0];}';
+  for Target:=low(Target) to high(Target) do begin
+   Compile(Compiler,Variant,Target);
+   Check((Compiler.Reflection.Bindings[0].ElementStride=32) and (Compiler.Reflection.Bindings[1].ElementStride=24),
+         'Following storage buffers inherit column-major and row-major defaults in declaration order');
+   Check(not Compiler.Reflection.Bindings[2].Block.RowMajor,'Shorthand uniform matrix storage order');
+   case Target of
+    TGUSLTarget.SPIRV:begin
+     SaveModule('layout-defaults.comp.spv',Compiler);
+    end;
+    TGUSLTarget.Metal:begin
+     SaveMetal('layout-defaults.comp.metal',Compiler.MSL);
+    end;
+    TGUSLTarget.GLSL:begin
+     SaveMetal('layout-defaults.comp',Compiler.GLSL);
+    end;
+    else begin
+    end;
+   end;
+  end;
   Reject(Compiler,'uniform Block {uint a;}; kernel(1) void main(){uint b=Block.a;}','unknown name');
   Reject(Compiler,'uniform Block {uint a;}; kernel(1) void main(){a=3u;}','cannot be assigned');
   Reject(Compiler,'buffer Block {uint a;}; buffer Other {uint a;}; kernel(1) void main(){}','Duplicate block member');

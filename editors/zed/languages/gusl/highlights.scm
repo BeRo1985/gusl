@@ -10,6 +10,7 @@
 [(sampled_type) (image_type) (attachment_type) "sampler"] @type
 ["layout" "atomic_uint"] @keyword
 (layout (identifier) @attribute)
+(layout ["row_major" "column_major"] @attribute)
 (member_layout ["row_major" "column_major" "offset" "align"] @attribute)
 (block_declaration name: (identifier) @variable)
 [(interpolation) "inout" "early_fragment_tests" "pixel_interlock_ordered" "pixel_interlock_unordered"

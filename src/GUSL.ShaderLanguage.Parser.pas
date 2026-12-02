@@ -77,6 +77,15 @@ type { TGUSLIntegerConstant }
 
      TGUSLIntegerConstants=array of TGUSLIntegerConstant;
 
+     // Packing and matrix order can be overridden independently.
+     TGUSLMatrixOrder=(Unspecified,RowMajor,ColumnMajor);
+     TGUSLBlockDefaults=record
+      Packing:TGUSLBlockLayout;
+      MatrixOrder:TGUSLMatrixOrder;
+      procedure Apply(const aOverrides:TGUSLBlockDefaults);
+     end;
+     PGUSLBlockDefaults=^TGUSLBlockDefaults;
+
      { TGUSLParser }
 
      TGUSLParser=class
@@ -88,6 +97,8 @@ type { TGUSLIntegerConstant }
        fDiagnostics:TGUSLDiagnostics;
        fGlobalCount:TGUSLInt32;
        fDefaultFeedbackBuffer:TGUSLInt32;
+       fUniformDefaults:TGUSLBlockDefaults;
+       fStorageDefaults:TGUSLBlockDefaults;
        fParsedModule:TGUSLModule;
        fConstants:TGUSLIntegerConstants;
        fConstantCount:TGUSLInt32;
@@ -113,7 +124,7 @@ type { TGUSLIntegerConstant }
        function ParseInterpolation(out aFlat:boolean):TGUSLInterpolations;
        function ParseStruct(const aModule:TGUSLModule;const aBlockVariable:TGUSLVariable=nil):TGUSLStructDeclaration;
        function ParseBufferReference:TGUSLBufferReferenceDeclaration;
-       procedure ParseGlobal(const aModule:TGUSLModule;const aKind:TGUSLVariableKind);
+       procedure ParseGlobal(const aModule:TGUSLModule;const aKind:TGUSLVariableKind;const aOverrides:PGUSLBlockDefaults=nil);
        procedure ParseLayoutGlobal(const aModule:TGUSLModule);
        procedure ParseKernel(const aModule:TGUSLModule);
        function ParseDeclaration(const aTypeName:TGUSLUTF8String;const aIsConst:boolean;const aPosition:TGUSLPosition;
@@ -1126,14 +1137,26 @@ begin
 
 end;
 
-// Named layout qualifiers for stage interfaces, transform feedback and OpenGL atomic counters.
+procedure TGUSLBlockDefaults.Apply(const aOverrides:TGUSLBlockDefaults);
+begin
+ if aOverrides.Packing<>TGUSLBlockLayout.Default_ then begin
+  Packing:=aOverrides.Packing;
+ end;
+ if aOverrides.MatrixOrder<>TGUSLMatrixOrder.Unspecified then begin
+  MatrixOrder:=aOverrides.MatrixOrder;
+ end;
+end;
+
+// Named layout qualifiers for resource blocks, stage interfaces, transform feedback and atomic counters.
 procedure TGUSLParser.ParseLayoutGlobal(const aModule:TGUSLModule);
 var Key,Token:TGUSLToken;
     Binding,Offset,Location,Component,LayoutIndex,FeedbackBuffer,FeedbackOffset,FeedbackStride:TGUSLInt32;
     ShaderFunction:TGUSLFunction;
     Variable:TGUSLVariable;
     Kind:TGUSLVariableKind;
-    HasFeedback:boolean;
+    Overrides:TGUSLBlockDefaults;
+    Packing:TGUSLBlockLayout;
+    HasFeedback,HasBlockLayout:boolean;
 
  procedure Number(var aNumber:TGUSLInt32);
  begin
@@ -1161,7 +1184,8 @@ var Key,Token:TGUSLToken;
 
 begin
 
- // Layout qualifiers are named, and their order does not affect the declaration.
+ // Layout changes take effect after a complete declaration.
+ Overrides:=default(TGUSLBlockDefaults);
  Binding:=-1;
  Offset:=-1;
  Location:=-1;
@@ -1170,33 +1194,89 @@ begin
  FeedbackBuffer:=-1;
  FeedbackOffset:=-1;
  FeedbackStride:=-1;
- inc(fIndex);
- Expect(TGUSLTokenKind.LeftParenthesis,'"(" after layout');
  repeat
-  Key:=Expect(TGUSLTokenKind.Identifier,'A layout qualifier');
-  Expect(TGUSLTokenKind.Assign,'"=" after the layout qualifier');
-  if Key.Text='binding' then begin
-   Number(Binding);
-  end else if Key.Text='offset' then begin
-   Number(Offset);
-  end else if Key.Text='location' then begin
-   Number(Location);
-  end else if Key.Text='index' then begin
-   Number(LayoutIndex);
-  end else if Key.Text='component' then begin
-   Number(Component);
-  end else if Key.Text='xfb_buffer' then begin
-   Number(FeedbackBuffer);
-  end else if Key.Text='xfb_offset' then begin
-   Number(FeedbackOffset);
-  end else if Key.Text='xfb_stride' then begin
-   Number(FeedbackStride);
-  end else begin
-   Fail(Key.Position,'Unknown layout qualifier "'+string(Key.Text)+'"');
-  end;
- until not Accept(TGUSLTokenKind.Comma);
- Expect(TGUSLTokenKind.RightParenthesis,'")" after layout qualifiers');
+  inc(fIndex);
+  Expect(TGUSLTokenKind.LeftParenthesis,'"(" after layout');
+  repeat
+   Key:=Current;
+   if not Accept(TGUSLTokenKind.KeywordShared) then begin
+    Expect(TGUSLTokenKind.Identifier,'A layout qualifier');
+   end;
+   if Key.Text='row_major' then begin
+    Overrides.MatrixOrder:=TGUSLMatrixOrder.RowMajor;
+   end else if Key.Text='column_major' then begin
+    Overrides.MatrixOrder:=TGUSLMatrixOrder.ColumnMajor;
+   end else if Accept(TGUSLTokenKind.Assign) then begin
+    if Key.Text='binding' then begin
+     Number(Binding);
+    end else if Key.Text='offset' then begin
+     Number(Offset);
+    end else if Key.Text='location' then begin
+     Number(Location);
+    end else if Key.Text='index' then begin
+     Number(LayoutIndex);
+    end else if Key.Text='component' then begin
+     Number(Component);
+    end else if Key.Text='xfb_buffer' then begin
+     Number(FeedbackBuffer);
+    end else if Key.Text='xfb_offset' then begin
+     Number(FeedbackOffset);
+    end else if Key.Text='xfb_stride' then begin
+     Number(FeedbackStride);
+    end else begin
+     Fail(Key.Position,'Unknown layout qualifier "'+string(Key.Text)+'"');
+    end;
+   end else begin
+    for Packing:=TGUSLBlockLayout.STD140 to high(Packing) do begin
+     if Key.Text=GUSLBlockLayoutNames[Packing] then begin
+      break;
+     end;
+    end;
+    if Key.Text<>GUSLBlockLayoutNames[Packing] then begin
+     Fail(Key.Position,'Unknown block layout "'+string(Key.Text)+'"');
+    end;
+    Overrides.Packing:=Packing;
+   end;
+  until not Accept(TGUSLTokenKind.Comma);
+  Expect(TGUSLTokenKind.RightParenthesis,'")" after layout qualifiers');
+ until Current.Text<>'layout';
+
  HasFeedback:=((FeedbackBuffer>=0) or (FeedbackOffset>=0)) or (FeedbackStride>=0);
+ HasBlockLayout:=(Overrides.MatrixOrder<>TGUSLMatrixOrder.Unspecified) or (Overrides.Packing<>TGUSLBlockLayout.Default_);
+ if HasBlockLayout or (Current.Kind=TGUSLTokenKind.KeywordBuffer) or
+    (((Current.Text='uniform') and (Binding>=0)) and (fTokens[fIndex+1].Text<>'atomic_uint')) then begin
+  if Current.Text='uniform' then begin
+   Kind:=TGUSLVariableKind.UniformBuffer;
+  end else if Current.Kind=TGUSLTokenKind.KeywordBuffer then begin
+   Kind:=TGUSLVariableKind.Buffer;
+  end else begin
+   Fail('Block layouts apply to uniform or buffer declarations');
+  end;
+  if (((Location>=0) or (Offset>=0)) or ((Component>=0) or (LayoutIndex>=0))) or HasFeedback then begin
+   Fail('Invalid layout qualifier on a resource block');
+  end;
+  if PeekKind(1)=TGUSLTokenKind.Semicolon then begin
+   if Binding>=0 then begin
+    Fail('A default block layout cannot specify a binding');
+   end;
+   if Kind=TGUSLVariableKind.Buffer then begin
+    fStorageDefaults.Apply(Overrides);
+   end else begin
+    fUniformDefaults.Apply(Overrides);
+   end;
+   inc(fIndex,2);
+  end else begin
+   ParseGlobal(aModule,Kind,@Overrides);
+   Variable:=aModule.Globals[fGlobalCount-1].Variable;
+   if Binding>=0 then begin
+    if Variable.DescriptorBinding>=0 then begin
+     Fail(Variable.Position,'Duplicate descriptor binding');
+    end;
+    Variable.DescriptorBinding:=Binding;
+   end;
+  end;
+  exit;
+ end;
  if Current.Text='subroutine' then begin
   ShaderFunction:=ParseSubroutine(aModule);
   if ((Binding>=0) or (Offset>=0)) or ((Component>=0) or HasFeedback) then begin
@@ -1304,9 +1384,10 @@ begin
 end;
 
 // Reads a storage or interface declaration following its leading qualifier.
-procedure TGUSLParser.ParseGlobal(const aModule:TGUSLModule;const aKind:TGUSLVariableKind);
+procedure TGUSLParser.ParseGlobal(const aModule:TGUSLModule;const aKind:TGUSLVariableKind;const aOverrides:PGUSLBlockDefaults);
 var Token,TypeToken:TGUSLToken;
     Block:TGUSLStructDeclaration;
+    Defaults:TGUSLBlockDefaults;
     Extent:TGUSLKernelSize;
     Global:TGUSLGlobalDeclaration;
     Variable:TGUSLVariable;
@@ -1432,6 +1513,16 @@ begin
   Global.TypeName:=Token.Text;
  end else begin
   if aKind in [TGUSLVariableKind.Buffer,TGUSLVariableKind.UniformBuffer] then begin
+   if aKind=TGUSLVariableKind.Buffer then begin
+    Defaults:=fStorageDefaults;
+   end else begin
+    Defaults:=fUniformDefaults;
+   end;
+   if assigned(aOverrides) then begin
+    Defaults.Apply(aOverrides^);
+   end;
+   Variable.BlockLayout:=Defaults.Packing;
+   Variable.BlockColumnMajor:=Defaults.MatrixOrder=TGUSLMatrixOrder.ColumnMajor;
    for Layout:=TGUSLBlockLayout.STD140 to high(Layout) do begin
     if Current.Text=GUSLBlockLayoutNames[Layout] then begin
      Variable.BlockLayout:=Layout;
