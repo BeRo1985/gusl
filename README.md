@@ -8,6 +8,94 @@ The [language reference](LANGUAGE.md) covers declarations, expressions, control 
 
 GUSL uses [PasDblStrUtils](https://github.com/BeRo1985/pasdblstrutils) to read and write decimal shader literals consistently across Pascal compilers. The zlib-licensed unit is included in `src/`.
 
+## Building guslc and libgusl
+
+The command-line compiler and the shared library use the same Pascal compiler units.
+The library produces `libgusl.so` on Linux and `libgusl.dll` on Windows.
+
+**Lazarus.** Open `tools/guslc/guslc.lpi` or `libgusl/libgusl.lpi` and choose **Run → Build**.
+From the repository root, `lazbuild tools/guslc/guslc.lpi libgusl/libgusl.lpi` builds both
+projects into `build/<cpu>-<os>/`.
+
+**Free Pascal.** To build directly with `fpc` on Linux, run these commands from the repository
+root. The separate unit directories let the library use position-independent code.
+
+```sh
+mkdir -p build/native/units/guslc build/native/units/libgusl
+fpc -O2 -Fusrc -Fisrc -FUbuild/native/units/guslc -FEbuild/native tools/guslc/guslc.dpr
+fpc -O2 -Cg -k-T -klibgusl/libgusl-linux.ld -Fusrc -Fisrc -FUbuild/native/units/libgusl -FEbuild/native libgusl/libgusl.dpr
+```
+
+For a native Windows Free Pascal build, create the same directories and omit the Linux
+linker options `-k-T -klibgusl/libgusl-linux.ld` and `-Cg`.
+
+**Delphi.** Open `tools/guslc/guslc.dpr` or `libgusl/libgusl.dpr` in RAD Studio. Add the
+repository's `src` directory to the unit and include search paths for the Windows target.
+From the repository root in a Win64 RAD Studio command prompt, run the following commands.
+
+```bat
+dcc64 -B -NSSystem -Usrc -Isrc tools\guslc\guslc.dpr
+dcc64 -B -NSSystem -Usrc -Isrc libgusl\libgusl.dpr
+```
+
+## Command-line compiler
+
+These examples assume `guslc` is on your path.
+
+```sh
+guslc -V --target-env vulkan1.2 -O --ssa -I shaders/lib -o scene.spv scene.frag.gusl
+guslc -target glsl --glsl-version 460 -S frag -o scene.glsl scene.frag.gusl
+guslc -target metal -o scene.metal scene.frag.gusl
+```
+
+Each invocation compiles one source file. The source declares its shader stage. The optional
+`-S` or `-stage` checks that declaration. Imports are resolved beside the main source and
+then in the `-I` directories, in command-line order. `-capability <name>` enables one device
+capability and can be repeated.
+
+The default output is SPIR-V 1.3. An explicit `-target` selects the backend. The suffixes
+`.metal` and `.glsl` on `-o` also select those backends when the target is implicit.
+With file input, omitting `-o` replaces its last extension with the target suffix. Use `-`
+for stdin or stdout. Diagnostics go to stderr. Exit status is 0 for success, 1 for a shader
+or stage error, and 2 for a command-line or I/O error. `guslc --help` lists the switches.
+
+## C and C++ library
+
+The public [C header](libgusl/libgusl.h) declares the calling convention, targets, flags, status
+codes and pointer lifetimes. One compiler handle can be reused across stages and targets.
+
+```c
+#include "libgusl.h"
+#include <stdio.h>
+
+int main(void) {
+    const char shader[] = "buffer uint data[]; kernel(1) void main(){data[globalID.x]=42u;}";
+    gusl_compiler *compiler = gusl_compiler_create();
+    if (!compiler) return 1;
+    int32_t status = gusl_compile(compiler, GUSL_SPIRV, shader, sizeof(shader) - 1);
+    if (status == GUSL_OK) {
+        size_t size;
+        const void *spirv = gusl_output(compiler, &size);
+        /* Pass spirv and its byte size to the host, or copy it before the next compile. */
+        printf("Compiled %zu bytes\n", size);
+        (void)spirv;
+    } else {
+        int32_t line, column;
+        const char *message = gusl_error(compiler, NULL, &line, &column);
+        fprintf(stderr, "%d:%d: %s\n", (int)line, (int)column, message ? message : "Compilation failed");
+    }
+    gusl_compiler_destroy(compiler);
+    return status == GUSL_OK ? 0 : 1;
+}
+```
+
+For example, with the x86-64 Linux Lazarus build, compile this client with
+`cc client.c -Ilibgusl -Lbuild/x86_64-linux -lgusl -o client` and run it with
+`LD_LIBRARY_PATH=build/x86_64-linux ./client`. On Windows, MinGW can link directly against
+`libgusl.dll`. Place the DLL beside the client executable. Use `gusl_add_module` to supply
+an imported module by name and UTF-8 source. Run `bash tests/compiler/run.sh` on Linux to
+build both frontends and compare their output for all three targets.
+
 ## Editor support
 
 `gusllsp` is the native language server for VS Code, Zed and other LSP clients. It provides

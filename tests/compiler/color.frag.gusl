@@ -1,0 +1,12 @@
+import palette;
+
+in(0) vec2 uv;
+out(0) vec4 color;
+
+fragment void main() {
+  float value = uv.x;
+  if (uv.y > 0.0) {
+    value = uv.y;
+  }
+  color = tint(value);
+}
