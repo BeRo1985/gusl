@@ -241,16 +241,17 @@ begin
  end else if aExpression is TGUSLConditional then begin
   Conditional:=TGUSLConditional(aExpression);
   Conditional.Condition:=FoldExpression(aArena,Conditional.Condition);
-  Conditional.IfTrue:=FoldExpression(aArena,Conditional.IfTrue);
-  Conditional.IfFalse:=FoldExpression(aArena,Conditional.IfFalse);
 
-  // A backend can evaluate both arms of a selection. Only a discarded literal is certainly inert.
+  // Only the selected arm can contribute a value or a side effect for a known scalar condition.
   if ScalarValue(Conditional.Condition,Value) then begin
-   if (Value<>0) and (Conditional.IfFalse is TGUSLLiteral) then begin
-    result:=Conditional.IfTrue;
-   end else if (Value=0) and (Conditional.IfTrue is TGUSLLiteral) then begin
-    result:=Conditional.IfFalse;
+   if Value<>0 then begin
+    result:=FoldExpression(aArena,Conditional.IfTrue);
+   end else begin
+    result:=FoldExpression(aArena,Conditional.IfFalse);
    end;
+  end else begin
+   Conditional.IfTrue:=FoldExpression(aArena,Conditional.IfTrue);
+   Conditional.IfFalse:=FoldExpression(aArena,Conditional.IfFalse);
   end;
  end else if aExpression is TGUSLAssignment then begin
   Assignment:=TGUSLAssignment(aExpression);

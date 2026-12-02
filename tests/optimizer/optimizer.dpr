@@ -50,6 +50,8 @@ const Source='buffer uint data[]; push uint bias; spec uint lanes=2u; '+
              'if(taken){value+=1u;}'+
              'uint step=0u; bool odd=(index&1u)!=0u;'+
              'value+=odd ? ++step : (step+=3u); value+=step;'+
+             'value+=true ? 0u : atomicAdd(data[index],1000u);'+
+             'value+=false ? atomicAdd(data[index],2000u) : 0u;'+
              'atomicAdd(data[index],value); barrier();'+
              'data[index]=data[index]+(4294967295u*4294967295u);'+
              '}';
@@ -131,7 +133,7 @@ begin
 
     if Target=TGUSLTarget.SPIRV then begin
      Check(CountOpcode(Compiler.Words,SpvOpControlBarrier)=1,'Workgroup barrier');
-     Check(CountOpcode(Compiler.Words,SpvOpAtomicIAdd)=(3-ord(Compiler.OptimizeAST)),'Short-circuit atomic');
+     Check(CountOpcode(Compiler.Words,SpvOpAtomicIAdd)=(5-(3*ord(Compiler.OptimizeAST))),'Unreachable atomic operations');
      Check(CountOpcode(Compiler.Words,SpvOpBitwiseXor)=ord(not Compiler.OptimizeSPIRV),'Dead SPIR-V result');
      Check(CountOpcode(Compiler.Words,SpvOpIMul)=(ord(not Compiler.OptimizeSPIRV)+(3*ord(not Compiler.OptimizeAST))),
            'Transitive multiplication dependencies');
