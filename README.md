@@ -4,6 +4,10 @@ GUSL stands for **Generic Unified Shading Language**. It is a portable shading l
 
 GUSL grew out of two practical needs. I wanted to compile Vulkan shaders independently of the Vulkan SDK and external compilers such as glslang or Slang, and to share shader source across Vulkan, Metal and OpenGL. Compiler independence was the main motivation for PasVulkan. In klangknecht and BeRoTracker, I needed a common shader base for all three APIs, and in PasLLM I needed one for Vulkan and Metal. The GUSL compiler is written in Pascal and can be built and debugged alongside the host application. Applications can precompile shaders or ship source and compile the variants they actually use, avoiding large bundles of precompiled SPIR-V because GUSL can generate it directly without relying on the shader compilers supplied with the Vulkan SDK. During development, an embedded compiler lets you edit a single shader and try it directly in the renderer without rebuilding and repackaging the entire shader library.
 
+I deliberately left geometry and tessellation shaders out of GUSL. Both stages had performance pitfalls from their earliest desktop implementations. Geometry shaders had to buffer their output to preserve primitive order, which could limit how many primitives the GPU processed in parallel. With hardware tessellation, high subdivision factors could flood the rasterizer with triangles covering only a few pixels each. For new renderers, GUSL supports generating geometry in a compute pass or emitting it directly from mesh shaders where available.
+
+I also chose to leave out a text preprocessor. I use imports and typed functions to share shader code, and specialization constants to select variants. That keeps dependencies explicit and lets the compiler and editor work with the same source I read.
+
 The [language reference](LANGUAGE.md) covers declarations, expressions, control flow, built-ins and texture operations.
 
 GUSL uses [PasDblStrUtils](https://github.com/BeRo1985/pasdblstrutils) to read and write decimal shader literals consistently across Pascal compilers. The zlib-licensed unit is included in `src/`.
