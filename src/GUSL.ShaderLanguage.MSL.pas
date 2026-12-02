@@ -160,10 +160,10 @@ begin
  fOutput.Add(StringOfChar(' ',fIndent)+String(aText));
 end;
 
-// Metal's native array element layout matches ordinary row-major STD430 storage.
+// Metal's native array element layout matches ordinary column-major STD430 storage.
 function NativeStorageElements(const aVariable:TGUSLVariable):boolean;
 begin
- result:=(aVariable.BlockLayout=TGUSLBlockLayout.STD430) and not (aVariable.DirectBlock or aVariable.VariableType.ColumnMajorStorage);
+ result:=(aVariable.BlockLayout=TGUSLBlockLayout.STD430) and not (aVariable.DirectBlock or aVariable.VariableType.RowMajorStorage);
 end;
 
 function TGUSLMSLWriter.ResourceType(const aVariable:TGUSLVariable):TGUSLUTF8String;
@@ -314,7 +314,7 @@ begin
   result:=result+TGUSLUTF8String(IntToStr(aType.Size));
 
   if aType.Matrix then begin
-   result:=result+'x'+TGUSLUTF8String(IntToStr(aType.Columns));
+   result:=result+'x'+TGUSLUTF8String(IntToStr(aType.Rows));
   end;
  end;
 
@@ -428,11 +428,6 @@ begin
   exit;
  end;
 
- if aBinary.MatrixProduct then begin
-  result:='('+Right+'*'+Left+')';
-  exit;
- end;
-
  // Choose the Metal expression for the binary operator.
  case aBinary.Operator_ of
   TGUSLBinaryOperator.Modulo:begin
@@ -498,7 +493,7 @@ end;
 procedure TGUSLMSLWriter.WriteRayQueryHelper;
 begin
  Line('inline float4x4 gusl_query_transform(float4x3 m) {');
- Line(' return transpose(float4x4(float4(m[0],0),float4(m[1],0),float4(m[2],0),float4(m[3],1)));');
+ Line(' return float4x4(float4(m[0],0),float4(m[1],0),float4(m[2],0),float4(m[3],1));');
  Line('}');
  Line('inline void gusl_query_init(thread '+TypeName(TGUSLType.Make(TGUSLBase.RayQuery))+
       '& q, thread uint& savedFlags, '+TypeName(TGUSLType.Make(TGUSLBase.AccelerationStructure))+' scene, '+TypeName(fProgram.RayType)+' r, uint flags, uint mask) {');
@@ -757,8 +752,8 @@ begin
   Element:=Element.ElementType;
  end;
  result:=result+TypeName(Element);
- if Element.ColumnMajorStorage then begin
-  result:=result+'_column_major';
+ if Element.RowMajorStorage then begin
+  result:=result+'_row_major';
  end;
 end;
 
@@ -769,7 +764,7 @@ var Subscript:TGUSLIndex;
     Variable:TGUSLVariable;
     TargetType:TGUSLType;
     Index,Stride:TGUSLInt32;
-    ColumnMajorRow:boolean;
+    StridedColumn:boolean;
     Offset,Components:TGUSLUTF8String;
 begin
 
@@ -787,9 +782,9 @@ begin
   aAccess.ComponentStride:=0;
  end else if aExpression is TGUSLIndex then begin
   Subscript:=TGUSLIndex(aExpression);
-  ColumnMajorRow:=false;
+  StridedColumn:=false;
 
-  // The outermost index selects a buffer element. Inner indices select its rows or components.
+  // The outermost index selects a buffer element. Inner indices select its columns or components.
   if Subscript.Target is TGUSLNameExpression then begin
    Variable:=TGUSLNameExpression(Subscript.Target).Variable;
    if (Variable.Kind=TGUSLVariableKind.Buffer) and (Variable.DescriptorLength<>0) then begin
@@ -823,8 +818,8 @@ begin
     Stride:=GUSLBlockStride(aAccess.ValueType,aAccess.Variable.BlockLayout);
    end else if TargetType.Matrix then begin
     aAccess.ValueType:=TargetType.ColumnType;
-    ColumnMajorRow:=TargetType.ColumnMajorStorage;
-    if ColumnMajorRow then begin
+    StridedColumn:=TargetType.RowMajorStorage;
+    if StridedColumn then begin
      Stride:=TargetType.ScalarBytes;
      aAccess.ComponentStride:=GUSLBlockStride(TargetType.StorageVector,aAccess.Variable.BlockLayout);
     end else begin
@@ -852,7 +847,7 @@ begin
   end;
 
   aAccess.Address:='('+aAccess.Address+'+ulong('+Offset+')*'+IntToStr(Stride)+'u)';
-  if ColumnMajorRow then begin
+  if StridedColumn then begin
    aAccess.Components:=copy('xyzw',1,aAccess.ValueType.Size);
   end;
  end else if aExpression is TGUSLMember then begin
@@ -1102,9 +1097,9 @@ begin
    result:=Argument;
   end else begin
    HelperBody:='inline '+Name+' gusl_resize_'+Name+'('+SourceType+' value) { '+Name+' result='+Name+'(1.0f); '+
-               'for (uint row=0; row<'+IntToStr(Min(aCall.ExpressionType.Size,aCall.Arguments[0].ExpressionType.Size))+'u; ++row) '+
-               'for (uint col=0; col<'+IntToStr(Min(aCall.ExpressionType.Columns,aCall.Arguments[0].ExpressionType.Columns))+
-               'u; ++col) result[row][col]=value[row][col]; return result; }';
+               'for (uint col=0; col<'+IntToStr(Min(aCall.ExpressionType.Size,aCall.Arguments[0].ExpressionType.Size))+'u; ++col) '+
+               'for (uint row=0; row<'+IntToStr(Min(aCall.ExpressionType.Rows,aCall.Arguments[0].ExpressionType.Rows))+
+               'u; ++row) result[col][row]=value[col][row]; return result; }';
    if fTextureHelpers.IndexOf(HelperBody)<0 then begin
     fTextureHelpers.Add(HelperBody);
    end;
@@ -1575,7 +1570,7 @@ begin
    end else if (Assignment.Operator_=TGUSLAssignmentOperator.Divide) and aExpression.ExpressionType.IsInteger then begin
     Setup:=Setup+Value+'=gusl_idiv('+Value+','+Operand+'),';
    end else if (Assignment.Operator_=TGUSLAssignmentOperator.Multiply) and aExpression.ExpressionType.Matrix then begin
-    Setup:=Setup+Value+'=('+Operand+'*'+Value+'),';
+    Setup:=Setup+Value+'=('+Value+'*'+Operand+'),';
    end else begin
     Setup:=Setup+Value+Assignments[Assignment.Operator_]+Operand+',';
    end;
@@ -1597,8 +1592,7 @@ begin
    result:='('+Expression(TGUSLAssignment(aExpression).Target,true)+'=gusl_idiv('+Expression(TGUSLAssignment(aExpression).Target)+','+
            Expression(TGUSLAssignment(aExpression).Value)+'))';
   end else if (TGUSLAssignment(aExpression).Operator_=TGUSLAssignmentOperator.Multiply) and aExpression.ExpressionType.Matrix then begin
-   result:='('+Expression(TGUSLAssignment(aExpression).Target,true)+'=('+Expression(TGUSLAssignment(aExpression).Value)+'*'+
-           Expression(TGUSLAssignment(aExpression).Target)+'))';
+   result:='gusl_matrix_mul_assign('+Expression(Assignment.Target,true)+','+Expression(Assignment.Value)+')';
   end else begin
    result:='('+Expression(TGUSLAssignment(aExpression).Target,true)+Assignments[TGUSLAssignment(aExpression).Operator_]+
            Expression(TGUSLAssignment(aExpression).Value)+')';
@@ -1805,7 +1799,7 @@ end;
 procedure TGUSLMSLWriter.WriteUniformReader(const aVariable:TGUSLVariable);
 
  procedure ReadValue(const aType:TGUSLType;const aTarget,aOffset:TGUSLUTF8String;const aDepth:TGUSLInt32);
- var Index,Column,Stride:TGUSLInt32;
+ var Index,Row,Stride:TGUSLInt32;
      Counter,Value:TGUSLUTF8String;
  begin
   if aType.ArrayLength>0 then begin
@@ -1820,12 +1814,12 @@ procedure TGUSLMSLWriter.WriteUniformReader(const aVariable:TGUSLVariable);
     ReadValue(aType.StorageMemberType(Index),aTarget+'.m_'+aType.Struct[Index]^.Name,
               aOffset+'+'+IntToStr(GUSLBlockOffset(aType,Index,aVariable.BlockLayout) div 4),aDepth+1);
    end;
-  end else if aType.Matrix and aType.ColumnMajorStorage then begin
+  end else if aType.Matrix and aType.RowMajorStorage then begin
    Stride:=GUSLBlockStride(aType.StorageVector,aVariable.BlockLayout);
-   for Column:=0 to aType.Columns-1 do begin
+   for Row:=0 to aType.Rows-1 do begin
     for Index:=0 to aType.Size-1 do begin
-     ReadValue(aType.ScalarType,aTarget+'['+IntToStr(Index)+']['+IntToStr(Column)+']',
-               aOffset+'+'+IntToStr(((Column*Stride)+(Index*aType.ScalarBytes)) div 4),aDepth+1);
+     ReadValue(aType.ScalarType,aTarget+'['+IntToStr(Index)+']['+IntToStr(Row)+']',
+               aOffset+'+'+IntToStr(((Row*Stride)+(Index*aType.ScalarBytes)) div 4),aDepth+1);
     end;
    end;
   end else if aType.Matrix then begin
@@ -1864,7 +1858,7 @@ procedure TGUSLMSLWriter.WriteStorageHelpers(const aVariable:TGUSLVariable);
 var Emitted:TStringList;
 
  procedure EmitType(const aType:TGUSLType;const aWriting:boolean);
- var Index,Column,Stride:TGUSLInt32;
+ var Index,Row,Stride:TGUSLInt32;
      Operation,Name,Head,ScalarPointer:TGUSLUTF8String;
      Child:TGUSLType;
 
@@ -1939,12 +1933,12 @@ var Emitted:TStringList;
     Transfer(aType.StorageMemberType(Index),'value.m_'+aType.Struct[Index]^.Name,
              IntToStr(GUSLBlockOffset(aType,Index,aVariable.BlockLayout))+'u');
    end;
-  end else if aType.Matrix and aType.ColumnMajorStorage then begin
+  end else if aType.Matrix and aType.RowMajorStorage then begin
    Stride:=GUSLBlockStride(aType.StorageVector,aVariable.BlockLayout);
-   for Column:=0 to aType.Columns-1 do begin
+   for Row:=0 to aType.Rows-1 do begin
     for Index:=0 to aType.Size-1 do begin
-     Transfer(aType.ScalarType,'value['+IntToStr(Index)+']['+IntToStr(Column)+']',
-              IntToStr((Column*Stride)+(Index*aType.ScalarBytes))+'u');
+     Transfer(aType.ScalarType,'value['+IntToStr(Index)+']['+IntToStr(Row)+']',
+              IntToStr((Row*Stride)+(Index*aType.ScalarBytes))+'u');
     end;
    end;
   end else if aType.Matrix or aType.IsVector then begin
@@ -2942,13 +2936,16 @@ begin
  Line('template<typename T> T gusl_unsigned_msb(T x) { return T(31) - T(clz(x)); }');
  Line('template<typename T> T gusl_signed_msb(T x) { return T(31) - T(clz(select(x,~x,x < T(0)))); }');
  Line('template<typename T> T gusl_sign(T x) { return select(select(T(0),T(1),x>T(0)),T(-1),x<T(0)); }');
+ Line('template<typename M, typename R> M gusl_matrix_mul_assign(thread M &a, R b) { return a = a*b; }');
+ Line('template<typename M, typename R> M gusl_matrix_mul_assign(threadgroup M &a, R b) { return a = a*b; }');
+ Line('template<typename M, typename R> M gusl_matrix_mul_assign(device M &a, R b) { return a = a*b; }');
  Line('template<uint n, typename M> M gusl_matrix_comp_mult(M a, M b) {');
  Line('  for (uint i = 0; i < n; ++i) a[i] *= b[i];');
  Line('  return a;');
  Line('}');
  Line('template<uint n, typename M, typename V, typename W> M gusl_outer_product(V a, W b) {');
  Line('  M result;');
- Line('  for (uint i = 0; i < n; ++i) result[i] = a[i] * b;');
+ Line('  for (uint i = 0; i < n; ++i) result[i] = a * b[i];');
  Line('  return result;');
  Line('}');
  Line('template<uint n, typename M> M gusl_inverse(M a) {');

@@ -1523,7 +1523,7 @@ begin
     Defaults.Apply(aOverrides^);
    end;
    Variable.BlockLayout:=Defaults.Packing;
-   Variable.BlockColumnMajor:=Defaults.MatrixOrder=TGUSLMatrixOrder.ColumnMajor;
+   Variable.BlockRowMajor:=Defaults.MatrixOrder=TGUSLMatrixOrder.RowMajor;
    for Layout:=TGUSLBlockLayout.STD140 to high(Layout) do begin
     if Current.Text=GUSLBlockLayoutNames[Layout] then begin
      Variable.BlockLayout:=Layout;

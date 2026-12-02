@@ -644,7 +644,7 @@ begin
   Binding:=Compiler.Reflection.Bindings[0];
   Check((Binding.Block.Members[0].ArrayStride=64) and (Binding.Block.Members[0].Members[0].ArrayStride=32) and
         (Binding.Block.Members[0].Members[0].MatrixStride=16) and
-        Binding.Block.Members[0].Members[0].RowMajor and not Binding.Block.RowMajor,'Nested matrix arrays');
+        not Binding.Block.Members[0].Members[0].RowMajor,'Column-major nested matrix arrays');
   SaveModule('nested.spv',Compiler);
   Compiler.Capabilities:=[TGUSLCapability.CooperativeMatrix,TGUSLCapability.Int8,TGUSLCapability.VulkanMemoryModelDeviceScope];
   Variant:='buffer volatile uint words[]; uimage2D coherent r32ui image; shared uint leftTile[64]; shared uint rightTile[64]; '+
@@ -871,7 +871,7 @@ begin
    Check((Block.Size=48) and (Block.Members[1].Offset=8),'Scalar nested struct alignment');
    Check((Block.Members[1].ArrayStride=16) and (Block.Members[2].Offset=40),'Scalar nested struct tail padding');
    Block:=Compiler.Reflection.Bindings[1].Block;
-   Check(Block.Members[0].RowMajor and (Block.Members[0].MatrixStride=16),'Storage matrix row stride');
+   Check((not Block.Members[0].RowMajor) and (Block.Members[0].MatrixStride=16),'Storage matrix column stride');
    Check((Block.Members[0].ArrayStride=48) and (Compiler.Reflection.Bindings[1].ElementStride=96),'Storage matrix array stride');
    if Target=TGUSLTarget.SPIRV then begin
     SaveModule('wide-scalar.spv',Compiler);
@@ -1147,7 +1147,7 @@ begin
     end;
    end;
   end;
-  Reject(Compiler,'out(0) mat2x3 basis; out(2) float x; vertex vec4 main(){return vec4(0);}','location');
+  Reject(Compiler,'out(0) mat2x3 basis; out(1) float x; vertex vec4 main(){return vec4(0);}','location');
   Reject(Compiler,'kernel(1) void main(){int value={1};}','initializer list');
   Compile(Compiler,'buffer uint output[]; kernel(1) void main(){output[globalID.x]=localID.x+groupID.x+subgroupID;}',TGUSLTarget.SPIRV);
   for Source in OldIDNames do begin
@@ -1158,7 +1158,7 @@ begin
   Reject(Compiler,'int f(out int); int f(int x){return x;} kernel(1) void main(){}','qualifier');
   Reject(Compiler,'const int size=2; void f(int size){uint words[size];} kernel(1) void main(){}','constant expression');
   Reject(Compiler,'kernel(1) void main(){{const int size=2;} uint words[size];}','constant expression');
-  Reject(Compiler,'kernel(1) void main(){mat2 value={1,2};}','matrix row');
+  Reject(Compiler,'kernel(1) void main(){mat2 value={1,2};}','matrix column');
   Reject(Compiler,'kernel(1) void main(){uint value[][]={{1u},{2u,3u}};}','initializer list');
   Reject(Compiler,'uint count; vec2 increment(){++count;return vec2(0);} vec2 indirect(){return increment();} '+
          'kernel(1) void main(){int size=indirect().length();}','side effects');

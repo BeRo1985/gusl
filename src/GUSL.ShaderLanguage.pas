@@ -754,7 +754,7 @@ var Index,Count:TGUSLInt32;
    aInfo.ArrayStride:=aInfo.ArrayStrides[0];
   end;
   if aType.Matrix then begin
-   aInfo.RowMajor:=not aType.ColumnMajorStorage;
+   aInfo.RowMajor:=aType.RowMajorStorage;
    aInfo.MatrixStride:=GUSLBlockStride(aType.StorageVector,aLayout);
    if aInfo.Size<0 then begin
     aInfo.MatrixStride:=-1;

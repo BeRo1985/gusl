@@ -39,8 +39,8 @@ unit GUSL.ShaderLanguage.SPIRV;
 // stored, so that no phi is needed; if, while and for are structured with their merge and continue blocks, && and ||
 // go through a variable of their own so that the right side is only worked out where it counts, and ?: is a select of
 // both sides; what follows a return, a break or a continue in its block is left out, as nothing reaches it. The
-// built-in functions are those of GLSL.std.450 and the operations of the core, a matrix of the language kept
-// transposed as in GLSL. Integer division and modulo by nought give nought. An element of 8 or 16 bits is widened to
+// built-in functions are those of GLSL.std.450 and core instructions. Matrix columns map directly to SPIR-V columns.
+// Integer division and modulo by nought give nought. An element of 8 or 16 bits is widened to
 // 32 bits when it is read and narrowed when it is written; a half is computed with only where the capability Float16
 // is there, else it is only read, written and converted. The capabilities and extensions written are exactly those
 // the program uses; the packed dot products of bytes are written as integer code where the device has no integer
@@ -934,8 +934,8 @@ begin
    result:=TypeArray(Scalar,ConstantUInt(aType.ArrayLength));
   end else begin
    Key:='layout array '+GUSLBlockLayoutNames[aLayout]+' '+aType.Name;
-   if aType.ColumnMajorStorage then begin
-    Key:=Key+' column_major';
+   if aType.RowMajorStorage then begin
+    Key:=Key+' row_major';
    end;
    if not Known(Key,result) then begin
     result:=NewID;
@@ -956,8 +956,8 @@ begin
  if aType.IsStruct then begin
   if aLaidOut then begin
    Key:='struct laid '+GUSLBlockLayoutNames[aLayout]+' '+aType.Name;
-   if aType.ColumnMajorStorage then begin
-    Key:=Key+' column_major';
+   if aType.RowMajorStorage then begin
+    Key:=Key+' row_major';
    end;
   end else begin
    Key:='struct plain '+aType.Name;
@@ -1007,8 +1007,8 @@ begin
     MemberDecorate(result,TGUSLUInt32(Index),SpvDecorationOffset,[TGUSLUInt32(GUSLBlockOffset(aType,Index,aLayout))]);
 
     if MemberType.Matrix then begin
-     // GUSL rows are SPIR-V columns. Storage order affects memory only.
-     if MemberType.ColumnMajorStorage then begin
+     // Storage order changes the memory layout of the matrix.
+     if MemberType.RowMajorStorage then begin
       MemberDecorate(result,TGUSLUInt32(Index),SpvDecorationRowMajor,[]);
      end else begin
       MemberDecorate(result,TGUSLUInt32(Index),SpvDecorationColMajor,[]);
@@ -3120,14 +3120,14 @@ begin
   exit;
  end;
 
- // The products of matrices, kept transposed: the sides swapped
+ // Matrix products preserve their source operand order.
  if aBinary.MatrixProduct then begin
   if LeftType.Matrix and RightType.Matrix then begin
-   result:=Result_(SpvOpMatrixTimesMatrix,fModule.TypeOf(aBinary.ExpressionType),[Right,Left]);
+   result:=Result_(SpvOpMatrixTimesMatrix,fModule.TypeOf(aBinary.ExpressionType),[Left,Right]);
   end else if LeftType.Matrix then begin
-   result:=Result_(SpvOpVectorTimesMatrix,fModule.TypeOf(aBinary.ExpressionType),[Right,Left]);
+   result:=Result_(SpvOpMatrixTimesVector,fModule.TypeOf(aBinary.ExpressionType),[Left,Right]);
   end else begin
-   result:=Result_(SpvOpMatrixTimesVector,fModule.TypeOf(aBinary.ExpressionType),[Right,Left]);
+   result:=Result_(SpvOpVectorTimesMatrix,fModule.TypeOf(aBinary.ExpressionType),[Left,Right]);
   end;
 
   exit;
@@ -3180,10 +3180,10 @@ begin
    exit;
   end;
   SetLength(Columns,Target.Size);
-  SetLength(Parts,Target.Columns);
+  SetLength(Parts,Target.Rows);
   for Column:=0 to Target.Size-1 do begin
-   for Component:=0 to Target.Columns-1 do begin
-    if (Column<Argument.Size) and (Component<Argument.Columns) then begin
+   for Component:=0 to Target.Rows-1 do begin
+    if (Column<Argument.Size) and (Component<Argument.Rows) then begin
      Value:=Result_(SpvOpCompositeExtract,fModule.TypeOf(Argument.ScalarType),[aArguments[0],TGUSLUInt32(Column),TGUSLUInt32(Component)]);
      Parts[Component]:=Convert(Value,Argument.ScalarType,Target.ScalarType);
     end else begin
@@ -3221,9 +3221,9 @@ begin
    for Column:=0 to Target.Size-1 do begin
 
     Parts:=nil;
-    SetLength(Parts,Target.Columns);
+    SetLength(Parts,Target.Rows);
 
-    for Index:=0 to Target.Columns-1 do begin
+    for Index:=0 to Target.Rows-1 do begin
      if Index=Column then begin
       Parts[Index]:=Value;
      end else begin
@@ -3269,12 +3269,12 @@ begin
 
  if Target.Matrix then begin
 
-  // By rows of the language, the columns of the transposed one
+  // Each consecutive group of components forms one column.
   Columns:=nil;
   SetLength(Columns,Target.Size);
 
   for Column:=0 to Target.Size-1 do begin
-   Columns[Column]:=Result_(SpvOpCompositeConstruct,fModule.TypeOf(Target.ColumnType),Copy(Parts,Column*Target.Columns,Target.Columns));
+   Columns[Column]:=Result_(SpvOpCompositeConstruct,fModule.TypeOf(Target.ColumnType),Copy(Parts,Column*Target.Rows,Target.Rows));
   end;
 
   result:=Result_(SpvOpCompositeConstruct,fModule.TypeOf(Target),Columns);
@@ -3346,7 +3346,7 @@ begin
    result:=Arithmetic(TGUSLBinaryOperator.Multiply,ResultType,aArguments[0],aArguments[1]);
   end;
   TGUSLBuiltinCode.OuterProduct:begin
-   result:=Result_(SpvOpOuterProduct,TypeID,[aArguments[1],aArguments[0]]);
+   result:=Result_(SpvOpOuterProduct,TypeID,[aArguments[0],aArguments[1]]);
   end;
   TGUSLBuiltinCode.PackDouble2x32:begin
    result:=GLSL(59);
@@ -3972,35 +3972,29 @@ begin
 
 end;
 
-// Vulkan supplies affine transforms as four float3 columns. GUSL stores matrix rows.
+// Vulkan supplies affine transforms as four float3 columns.
 function TGUSLSPIRVWriter.RayTransformType:TGUSLUInt32;
-var Column:TGUSLUInt32;
 begin
- if fModule.Known('ray transform 4x3',result) then begin
-  exit;
- end;
- Column:=fModule.TypeOf(TGUSLType.Vec(3));
- result:=fModule.NewID;
- fModule.Append(fModule.fGlobals,SpvOpTypeMatrix,[result,Column,4]);
- fModule.Remember('ray transform 4x3',result);
+ result:=fModule.TypeOf(TGUSLType.MakeMatrix(TGUSLBase.Float,3,4));
 end;
 
 function TGUSLSPIRVWriter.ExpandRayTransform(const aMatrix:TGUSLUInt32):TGUSLUInt32;
-var Row,Column:TGUSLInt32;
-    VectorType,FloatType:TGUSLUInt32;
-    Rows,Values:TGUSLSPIRVFourIDs;
+var Column:TGUSLInt32;
+    SourceType,VectorType,Vector,Weight:TGUSLUInt32;
+    Columns:TGUSLSPIRVFourIDs;
 begin
+ SourceType:=fModule.TypeOf(TGUSLType.Vec(3));
  VectorType:=fModule.TypeOf(TGUSLType.Vec(4));
- FloatType:=fModule.TypeOf(TGUSLType.FloatType);
- for Row:=0 to 2 do begin
-  for Column:=0 to 3 do begin
-   Values[Column]:=Result_(SpvOpCompositeExtract,FloatType,[aMatrix,TGUSLUInt32(Column),TGUSLUInt32(Row)]);
+ for Column:=0 to length(Columns)-1 do begin
+  Vector:=Result_(SpvOpCompositeExtract,SourceType,[aMatrix,TGUSLUInt32(Column)]);
+  if Column=3 then begin
+   Weight:=fModule.ConstantFloat(1.0);
+  end else begin
+   Weight:=fModule.ConstantFloat(0.0);
   end;
-  Rows[Row]:=Result_(SpvOpCompositeConstruct,VectorType,Values);
+  Columns[Column]:=Result_(SpvOpCompositeConstruct,VectorType,[Vector,Weight]);
  end;
- Values[0]:=fModule.ConstantFloat(0.0);
- Rows[3]:=Result_(SpvOpCompositeConstruct,VectorType,[Values[0],Values[0],Values[0],fModule.ConstantFloat(1.0)]);
- result:=Result_(SpvOpCompositeConstruct,fModule.TypeOf(TGUSLType.Make(TGUSLBase.Float,4,true)),Rows);
+ result:=Result_(SpvOpCompositeConstruct,fModule.TypeOf(TGUSLType.MakeMatrix(TGUSLBase.Float,4,4)),Columns);
 end;
 
 function TGUSLSPIRVWriter.RayCall(const aCall:TGUSLCall):TGUSLUInt32;
@@ -4629,7 +4623,7 @@ begin
    Old:=Expression(Assignment.Target);
 
    if (aExpression.ExpressionType.Matrix and (Assignment.Operator_=TGUSLAssignmentOperator.Multiply)) and Assignment.Value.ExpressionType.Matrix then begin
-    Value:=Result_(SpvOpMatrixTimesMatrix,TypeID,[Value,Old]);
+    Value:=Result_(SpvOpMatrixTimesMatrix,TypeID,[Old,Value]);
    end else if aExpression.ExpressionType.Matrix and (Assignment.Operator_=TGUSLAssignmentOperator.Multiply) then begin
     Value:=Result_(SpvOpMatrixTimesScalar,TypeID,[Old,Value]);
    end else if aExpression.ExpressionType.Matrix then begin
@@ -5046,7 +5040,7 @@ var Index,MemberIndex,MemberCount:TGUSLInt32;
  begin
   MatrixType:=aVariable.VariableType;
   if MatrixType.Matrix then begin
-   if MatrixType.ColumnMajorStorage then begin
+   if MatrixType.RowMajorStorage then begin
     fModule.MemberDecorate(aBlock,0,SpvDecorationRowMajor,[]);
    end else begin
     fModule.MemberDecorate(aBlock,0,SpvDecorationColMajor,[]);

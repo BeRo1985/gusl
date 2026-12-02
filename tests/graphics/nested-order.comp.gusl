@@ -26,6 +26,6 @@ kernel(1) void main() {
   rows = source.columns;
   columns = source.rows;
   uint index = globalID.x + 1u;
-  columns.parts[index].basis[2].x = rows.parts[index].gain;
+  columns.parts[index].basis[0].z = rows.parts[index].gain;
   count = uint(columns.parts[index].gain);
 }

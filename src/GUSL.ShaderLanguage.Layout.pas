@@ -34,9 +34,8 @@ unit GUSL.ShaderLanguage.Layout;
 //  - a scalar of one, two or four bytes at a multiple of its size;
 //  - a vector of two at twice the size of its scalar, a vector of three or four at four times, a vector of three
 //    taking three scalars;
-//  - a matrix as an array of its columns, each a vector at a multiple of the alignment of the column; the language
-//    keeps a matrix transposed, so a row of the source is one of these columns, and a matrix lies in memory row by
-//    row as the source writes it;
+//  - a matrix as an array of its columns, each a vector at a multiple of the alignment of the column,
+//    or an array of rows for an explicit row_major block member;
 //  - a struct at the largest alignment of its members, each member at the next multiple of its own alignment, its
 //    size rounded up to its alignment;
 //  - an element of a buffer at its size rounded up to its alignment;
@@ -162,12 +161,12 @@ end;
 function BlockAlignment(const aType:TGUSLType;const aLayout:TGUSLBlockLayout):TGUSLInt32; forward;
 
 // Each storage order has its own offsets even when the source struct is shared between blocks.
-function ColumnMajorStructLayout(const aType:TGUSLType;const aLayout:TGUSLBlockLayout):PGUSLStructStorageLayout;
+function RowMajorStructLayout(const aType:TGUSLType;const aLayout:TGUSLBlockLayout):PGUSLStructStorageLayout;
 var Index,Offset,MemberAlignment,Alignment:TGUSLInt32;
     Member:TGUSLType;
 begin
 
- result:=aType.Struct.ColumnMajorLayout(aLayout);
+ result:=aType.Struct.RowMajorLayout(aLayout);
  if result^.Alignment<>0 then begin
   exit;
  end;
@@ -200,10 +199,10 @@ begin
   result:=LayoutSize(TGUSLInt64(aType.ArrayLength)*GUSLBlockStride(aType.ElementType,aLayout));
  end else if aType.IsStruct and aType.Struct.InterfaceBlock then begin
   result:=aType.Struct.BlockSize;
- end else if aType.IsStruct and aType.ColumnMajorStorage then begin
-  result:=ColumnMajorStructLayout(aType,aLayout)^.Size;
- end else if aType.Matrix and aType.ColumnMajorStorage then begin
-  result:=LayoutSize(TGUSLInt64(aType.Columns)*GUSLBlockStride(aType.StorageVector,aLayout));
+ end else if aType.IsStruct and aType.RowMajorStorage then begin
+  result:=RowMajorStructLayout(aType,aLayout)^.Size;
+ end else if aType.Matrix and aType.RowMajorStorage then begin
+  result:=LayoutSize(TGUSLInt64(aType.Rows)*GUSLBlockStride(aType.StorageVector,aLayout));
  end else if aLayout=TGUSLBlockLayout.STD140 then begin
   result:=GUSLUniformSize(aType);
  end else if aLayout<>TGUSLBlockLayout.Scalar then begin
@@ -235,8 +234,8 @@ end;
 // The physical offset inside this use of a struct includes inherited matrix order.
 function GUSLBlockOffset(const aType:TGUSLType;const aMember:TGUSLInt32;const aLayout:TGUSLBlockLayout):TGUSLInt32;
 begin
- if aType.ColumnMajorStorage then begin
-  result:=ColumnMajorStructLayout(aType,aLayout)^.Offsets[aMember];
+ if aType.RowMajorStorage then begin
+  result:=RowMajorStructLayout(aType,aLayout)^.Offsets[aMember];
  end else begin
   result:=GUSLBlockOffset(aType.Struct,aMember,aLayout);
  end;
@@ -247,8 +246,8 @@ function BlockAlignment(const aType:TGUSLType;const aLayout:TGUSLBlockLayout):TG
 begin
  if aType.IsStruct and aType.Struct.InterfaceBlock then begin
   result:=aType.Struct.BlockAlignment;
- end else if aType.IsStruct and aType.ColumnMajorStorage then begin
-  result:=ColumnMajorStructLayout(aType,aLayout)^.Alignment;
+ end else if aType.IsStruct and aType.RowMajorStorage then begin
+  result:=RowMajorStructLayout(aType,aLayout)^.Alignment;
  end else if aLayout=TGUSLBlockLayout.Scalar then begin
   result:=aType.ScalarAlignment;
  end else if aType.Matrix then begin

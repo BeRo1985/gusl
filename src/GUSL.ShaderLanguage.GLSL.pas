@@ -372,13 +372,6 @@ begin
  end;
 
  // Payload structs can have a name shared by independently compiled stages.
- if aType.Matrix and (aType.Size<>aType.Columns) then begin
-  result:='mat'+IntToStr(aType.Size)+'x'+IntToStr(aType.Columns);
-  if aType.Base=TGUSLBase.Double_ then begin
-   result:='d'+result;
-  end;
-  exit;
- end;
  if aType.IsStruct then begin
   if aType.Struct.GLSLBuiltin then begin
    result:=aType.Struct.Name;
@@ -439,10 +432,6 @@ begin
 
  ValueTypeName:=TypeName(aType);
  case aOperation of
-  TGUSLBinaryOperator.Multiply:begin
-   result:='gusl_mul_';
-   Symbol:='*';
-  end;
   TGUSLBinaryOperator.Divide:begin
    result:='gusl_div_';
    Symbol:='/';
@@ -457,10 +446,8 @@ begin
  end;
  result:=result+ValueTypeName;
 
- // Matrices are stored transposed. Each integer component has its own divisor and zero check.
- if aType.Matrix then begin
-  Body:='b*a';
- end else if aType.Base in [TGUSLBase.Float,TGUSLBase.Half,TGUSLBase.Double_] then begin
+ // Each integer component has its own divisor and zero check.
+ if aType.Base in [TGUSLBase.Float,TGUSLBase.Half,TGUSLBase.Double_] then begin
   Body:='mod(a,b)';
  end else begin
   Body:='';
@@ -524,11 +511,6 @@ begin
   exit;
  end;
 
- // The products of matrices of the language, kept transposed
- if aBinary.MatrixProduct then begin
-  result:='('+Right+'*'+Left+')';
-  exit;
- end;
  case aBinary.Operator_ of
   TGUSLBinaryOperator.Modulo:begin
    if aBinary.ExpressionType.Base in [TGUSLBase.Float,TGUSLBase.Half,TGUSLBase.Double_] then begin
@@ -834,10 +816,6 @@ begin
      result:='floor('+Arguments+'+0.5)';
      exit;
     end;
-    TGUSLBuiltinCode.OuterProduct:begin
-     result:=Name+'('+Expression(aCall.Arguments[1])+','+Expression(aCall.Arguments[0])+')';
-     exit;
-    end;
     TGUSLBuiltinCode.FMA,TGUSLBuiltinCode.BitCount..TGUSLBuiltinCode.BitInsert,TGUSLBuiltinCode.PackDouble2x32..TGUSLBuiltinCode.Ldexp,
     TGUSLBuiltinCode.Frexp..TGUSLBuiltinCode.IMulExtended:begin
      NeedVersion(aCall,400,string(Name));
@@ -1002,7 +980,6 @@ var Literal:TGUSLLiteral;
     Member:TGUSLMember;
     Index:TGUSLInt32;
     Swizzle:TGUSLUTF8String;
-    LeftType,RightType,Product:TGUSLUTF8String;
 begin
  if aExpression is TGUSLLiteral then begin
   Literal:=TGUSLLiteral(aExpression);
@@ -1049,9 +1026,6 @@ begin
    exit;
   end;
   result:=NameOf(Variable);
-  if (Variable.Kind=TGUSLVariableKind.GLSLBuiltin) and (Variable.VariableType.Matrix and not Variable.IsArray) then begin
-   result:='transpose('+result+')';
-  end;
  end else if aExpression is TGUSLUnary then begin
   Unary:=TGUSLUnary(aExpression);
   CheckValueType(Unary,Unary.Operand.ExpressionType);
@@ -1132,15 +1106,8 @@ begin
     BinaryOperator:=TGUSLBinaryOperator.Add;
    end;
   end;
-  if ((BinaryOperator=TGUSLBinaryOperator.Multiply) and aExpression.ExpressionType.Matrix) and
-     (Assignment.Value.ExpressionType.Matrix and not aExpression.ExpressionType.Equals(Assignment.Value.ExpressionType)) then begin
-   LeftType:=TypeName(aExpression.ExpressionType);
-   RightType:=TypeName(Assignment.Value.ExpressionType);
-   Product:='gusl_mul_assign_'+LeftType+'_'+RightType;
-   Helper(LeftType+' '+Product+'(inout '+LeftType+' a, '+RightType+' b) { return a = b*a; }');
-   result:=Product+'('+Expression(Assignment.Target)+','+Expression(Assignment.Value)+')';
-  end else if ((BinaryOperator=TGUSLBinaryOperator.Modulo) or ((BinaryOperator=TGUSLBinaryOperator.Divide) and aExpression.ExpressionType.IsInteger)) or
-     (((BinaryOperator=TGUSLBinaryOperator.Multiply) and aExpression.ExpressionType.Matrix) and Assignment.Value.ExpressionType.Matrix) then begin
+  if (BinaryOperator=TGUSLBinaryOperator.Modulo) or
+     ((BinaryOperator=TGUSLBinaryOperator.Divide) and aExpression.ExpressionType.IsInteger) then begin
    result:=Arithmetic(BinaryOperator,aExpression.ExpressionType,true)+'('+Expression(Assignment.Target)+','+Expression(Assignment.Value)+')';
   end else begin
    result:='('+Expression(Assignment.Target)+AssignmentSymbols[Assignment.Operator_]+Expression(Assignment.Value)+')';
@@ -1167,10 +1134,6 @@ begin
  end else if aExpression is TGUSLIndex then begin
   result:=Expression(TGUSLIndex(aExpression).Target)+'['+Expression(TGUSLIndex(aExpression).Index)+']';
   Variable:=GUSLResourceVariable(aExpression);
-  if (assigned(Variable) and (Variable.Kind=TGUSLVariableKind.GLSLBuiltin)) and
-     (Variable.IsArray and aExpression.ExpressionType.Matrix) then begin
-   result:='transpose('+result+')';
-  end;
   if (assigned(Variable) and (Variable.Kind=TGUSLVariableKind.UniformBuffer)) and
      ((Variable.DescriptorLength<>0) and not Variable.DirectBlock) then begin
    result:=result+'.data';
@@ -1459,11 +1422,11 @@ var LayoutIndex:TGUSLInt32;
     Value,Access,Size,Name:TGUSLUTF8String;
     Pair:TGUSLSamplingPair;
 
- // GLSL columns represent GUSL rows, including in unnamed wrapper members.
+ // The outer block sets the default order for members without a qualifier.
  function BlockLayoutText(const aVariable:TGUSLVariable):TGUSLUTF8String;
  begin
   result:=GUSLBlockLayoutNames[aVariable.BlockLayout];
-  if aVariable.BlockColumnMajor then begin
+  if aVariable.BlockRowMajor then begin
    result:=result+', row_major';
   end;
  end;
@@ -1518,12 +1481,12 @@ var LayoutIndex:TGUSLInt32;
     end;
    end;
 
-   // A GLSL column holds a GUSL row in the transposed value representation.
+   // An explicit member qualifier takes precedence over the block default.
    if Member^.Layout.MatrixOrderSpecified and (Member^.MemberType.Matrix or Member^.MemberType.IsStruct) then begin
     if Member^.Layout.ColumnMajor then begin
-     Append('row_major');
-    end else begin
      Append('column_major');
+    end else begin
+     Append('row_major');
     end;
    end;
    if Qualifiers<>'' then begin

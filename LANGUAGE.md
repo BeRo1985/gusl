@@ -40,10 +40,11 @@ For a `spec double`, reflection exposes the eight specialization bytes through `
 Use `true` and `false` for Booleans. A constructor converts a value, combines vector components
 or constructs a struct in member order. A scalar argument fills a vector and sets the diagonal of a matrix.
 
-**Matrices use rows.** `mat2(1,2,3,4)[0]` is `vec2(1,2)`. A `mat2x3` has three rows
-of two floats and maps a `vec2` to a `vec3` when multiplied on the right. Matrix multiplication uses
-the mathematical order written in GUSL. Supply the first row first when uploading a matrix
-with its default storage order. An explicit `column_major` block member takes its first column first.
+**Matrices use columns.** A `mat2x3` has two columns of three floats. Given
+`mat2x3 m = mat2x3(1,2,3,4,5,6);`, `m[1]` is `vec3(4,5,6)`, `m.length()` is 2,
+and `m * vec2(2,1)` is `vec3(6,9,12)`. Host-visible matrices use column-major
+storage by default. A `row_major` qualifier stores rows contiguously in the block.
+In either storage order, `m[column][row]` addresses the same logical element.
 For a reflected uniform or storage-buffer member, `RowMajor`, `MatrixStride`, `ArrayStride` and `Offset`
 describe the byte layout, including matrices in nested structs and arrays.
 
@@ -72,7 +73,7 @@ Dimensions and layout coordinates accept integer constant expressions, including
 integer constants in scope. Workgroup sizes and shared-array lengths also accept a specialization constant.
 
 `values.length()` returns an `int`. For a vector it counts components, for a matrix it counts
-indexable rows, and for a fixed array it counts elements. A specialization-sized shared array
+columns, and for a fixed array it counts elements. A specialization-sized shared array
 uses the active specialization value. For `buffer T values[]` it counts complete elements in
 the bound range. On Metal the host supplies those counts through `MSLBufferLengthsIndex`.
 
@@ -139,7 +140,7 @@ Use `shared` for storage shared by the invocations of a workgroup.
 
 An initializer may use nested braces. For example, `uint grid[][] = {{1u,2u},{3u,4u}};`
 infers a 2-by-2 array. Each list corresponds to one complete array, struct, vector or matrix
-level. Matrix lists follow GUSL's row convention.
+level. Each nested list in a matrix initializer supplies one column.
 
 The desktop GLSL backend exposes OpenGL's implementation limits under their native
 `gl_Max…` and `gl_MinProgramTexelOffset` names. Fragment shaders can read
@@ -330,7 +331,7 @@ Bind the corresponding ranges with `glBindBufferRange(GL_TRANSFORM_FEEDBACK_BUFF
 `vkCmdBindTransformFeedbackBuffersEXT` before beginning capture.
 
 Located interfaces may contain matrices and fixed arrays. A matrix occupies one vector location
-per GUSL row. A three- or four-component double vector uses two locations between stages.
+per matrix column. A three- or four-component double vector uses two locations between stages.
 OpenGL vertex attributes use one location per vector. Integer and double varyings use `flat`.
 `layout(location=2,component=2) out vec2 uv;` packs a varying into the last two components
 of a location. Fragment `layout(location=0,index=1) out vec4 blend;` supplies the second

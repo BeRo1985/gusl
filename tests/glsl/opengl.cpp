@@ -210,7 +210,7 @@ static void dispatchBlockLayout(int version) {
         }
     }
     scene[24] = 50;
-    scene[25] = 60;
+    scene[28] = 60;
     GLuint buffers[2];
     glGenBuffers(2, buffers);
     glBindBuffer(GL_UNIFORM_BUFFER, buffers[0]);
@@ -224,15 +224,15 @@ static void dispatchBlockLayout(int version) {
     glDispatchCompute(1, 1, 1);
     glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
 
-    // The shader overwrites row zero through a reversed swizzle.
+    // The shader gathers a column from row-major storage and writes its first two lanes in reverse.
     float columns[8];
     GLuint count;
     glGetBufferSubData(GL_SHADER_STORAGE_BUFFER, 32, sizeof(columns), columns);
     glGetBufferSubData(GL_SHADER_STORAGE_BUFFER, 80, sizeof(count), &count);
     GLuint pairs[6];
     glGetBufferSubData(GL_SHADER_STORAGE_BUFFER, 96, sizeof(pairs), pairs);
-    check(columns[0] == 60 && columns[1] == 1 && columns[2] == 2 &&
-          columns[4] == 50 && columns[5] == 11 && columns[6] == 12 && count == 6,
+    check(columns[0] == 60 && columns[1] == 50 && columns[2] == 2 &&
+          columns[4] == 10 && columns[5] == 11 && columns[6] == 12 && count == 6,
           "mixed-order matrix block readback");
     check(pairs[1] == 6 && pairs[3] == 7 && pairs[5] == 8, "runtime array member readback");
     glDeleteBuffers(2, buffers);
@@ -376,7 +376,7 @@ static void dispatchRelational(int version) {
     glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
     glGetBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, sizeof(values), values);
     const uint32_t maximum[] = {2, 4, 7, 10};
-    const uint32_t lengths[] = {8, 2, 3, 5};
+    const uint32_t lengths[] = {8, 2, 2, 5};
     check(std::equal(std::begin(maximum), std::end(maximum), values + 8), "vector comparison and integer mix");
     check(values[12] == 0 && values[13] == 0 && values[14] == 0 && values[15] == 0, "boolean vector mix");
     check(values[20] == 0 && values[21] == 0 && values[22] == 1 && values[23] == 1, "signed greaterThan");
@@ -629,7 +629,7 @@ static void dispatch(int version, unsigned lanes) {
     for (unsigned i = 0; i < 8; ++i) {
         unsigned lane = i % lanes;
         unsigned source = i - lane + lanes - 1 - lane;
-        check(cells[i].value == (lane ? (source + 15) / 2 : 0), name + " readback");
+        check(cells[i].value == (lane ? (source + 17) / 2 : 0), name + " readback");
         check(cells[i].padding[0] == 111 && cells[i].padding[2] == 333, "std430 array stride");
     }
     glDeleteBuffers(1, &buffer);

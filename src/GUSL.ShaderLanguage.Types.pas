@@ -177,11 +177,11 @@ type
       public
        Base:TGUSLBase;
 
-       // Vector components or matrix rows. Each stored matrix row contains Columns scalars.
+       // Vector width or matrix column count. Each matrix column contains Rows scalars.
        Size:TGUSLInt32;
-       Columns:TGUSLInt32;
+       Rows:TGUSLInt32;
        Matrix:boolean;
-       ColumnMajorStorage:boolean;
+       RowMajorStorage:boolean;
        ArrayLength:TGUSLInt32;
        InnerLengths:TGUSLInt32DynamicArray;
 
@@ -291,7 +291,7 @@ type
 
      TGUSLStructMembers=array of TGUSLStructMember;
 
-     // Offsets and padding for a struct whose nested matrices use column-major storage.
+     // Offsets and padding for a struct whose nested matrices use row-major storage.
      TGUSLStructStorageLayout=record
       Size:TGUSLInt32;
       Alignment:TGUSLInt32;
@@ -311,7 +311,7 @@ type
        fInterfaceBlock:boolean;
        fBlockSize:TGUSLInt32;
        fBlockAlignment:TGUSLInt32;
-       fColumnMajorLayouts:array[TGUSLBlockLayout.STD140..TGUSLBlockLayout.Scalar] of TGUSLStructStorageLayout;
+       fRowMajorLayouts:array[TGUSLBlockLayout.STD140..TGUSLBlockLayout.Scalar] of TGUSLStructStorageLayout;
        fCount:TGUSLInt32;
        fSize:TGUSLInt32;
        fAlignment:TGUSLInt32;
@@ -326,7 +326,7 @@ type
        // The index of a member by its name, -1 for none
        function IndexOf(const aName:TGUSLUTF8String):TGUSLInt32;
        function HasRuntimeArray:boolean;
-       function ColumnMajorLayout(const aLayout:TGUSLBlockLayout):PGUSLStructStorageLayout;
+       function RowMajorLayout(const aLayout:TGUSLBlockLayout):PGUSLStructStorageLayout;
        property Name:TGUSLUTF8String read fName;
        property Module:TGUSLUTF8String read fModule;
        property GLSLBuiltin:boolean read fGLSLBuiltin write fGLSLBuiltin;
@@ -457,9 +457,9 @@ class function TGUSLType.Make(const aBase:TGUSLBase;const aSize:TGUSLInt32;const
 begin
  result.Base:=aBase;
  result.Size:=aSize;
- result.Columns:=aSize;
+ result.Rows:=aSize;
  result.Matrix:=aMatrix;
- result.ColumnMajorStorage:=false;
+ result.RowMajorStorage:=false;
  result.ArrayLength:=0;
  result.InnerLengths:=nil;
  result.Struct:=nil;
@@ -470,20 +470,20 @@ class function TGUSLType.MakeStruct(const aStruct:TGUSLStructType):TGUSLType;
 begin
  result.Base:=TGUSLBase.Struct;
  result.Size:=1;
- result.Columns:=1;
+ result.Rows:=1;
  result.Matrix:=false;
- result.ColumnMajorStorage:=false;
+ result.RowMajorStorage:=false;
  result.ArrayLength:=0;
  result.InnerLengths:=nil;
  result.Struct:=aStruct;
  result.Reference:=nil;
 end;
 
-// GUSL matrix constructors take their row count first.
+// The source type name lists columns first. This factory accepts the mathematical row and column counts.
 class function TGUSLType.MakeMatrix(const aBase:TGUSLBase;const aRows,aColumns:TGUSLInt32):TGUSLType;
 begin
- result:=Make(aBase,aRows,true);
- result.Columns:=aColumns;
+ result:=Make(aBase,aColumns,true);
+ result.Rows:=aRows;
 end;
 
 class function TGUSLType.VoidType:TGUSLType;
@@ -870,7 +870,7 @@ end;
 function TGUSLType.Components:TGUSLInt32;
 begin
  if Matrix then begin
-  result:=Size*Columns;
+  result:=Size*Rows;
  end else if Base in [TGUSLBase.Void,TGUSLBase.Struct] then begin
   result:=0;
  end else begin
@@ -881,8 +881,8 @@ end;
 function TGUSLType.StorageMemberType(const aIndex:TGUSLInt32):TGUSLType;
 begin
  result:=Struct[aIndex]^.MemberType;
- if ColumnMajorStorage and (result.Matrix or result.IsStruct) then begin
-  result.ColumnMajorStorage:=true;
+ if RowMajorStorage and (result.Matrix or result.IsStruct) then begin
+  result.RowMajorStorage:=true;
  end;
 end;
 
@@ -1083,16 +1083,16 @@ end;
 function TGUSLType.ColumnType:TGUSLType;
 begin
  if Matrix then begin
-  result:=Make(Base,Columns);
+  result:=Make(Base,Rows);
  end else begin
   result:=ScalarType;
  end;
 end;
 
-// The major vector in host memory can differ from a row in a GUSL expression.
+// The major vector in host memory can differ from a column in a GUSL expression.
 function TGUSLType.StorageVector:TGUSLType;
 begin
- if Matrix and ColumnMajorStorage then begin
+ if Matrix and RowMajorStorage then begin
   result:=Make(Base,Size);
  end else begin
   result:=ColumnType;
@@ -1115,7 +1115,7 @@ function TGUSLType.Equals(const aOther:TGUSLType):boolean;
 var Index:TGUSLInt32;
 begin
  result:=(((Base=aOther.Base) and (Size=aOther.Size)) and (Matrix=aOther.Matrix)) and
-         ((not Matrix) or (Columns=aOther.Columns)) and
+         ((not Matrix) or (Rows=aOther.Rows)) and
          (((Struct=aOther.Struct) and (Reference=aOther.Reference)) and (ArrayLength=aOther.ArrayLength));
  if result then begin
   result:=length(InnerLengths)=length(aOther.InnerLengths);
@@ -1139,12 +1139,12 @@ begin
  end;
 
  if Matrix then begin
-  result:='mat'+TGUSLUTF8String(IntToStr(Columns));
+  result:='mat'+TGUSLUTF8String(IntToStr(Size));
   if Base=TGUSLBase.Double_ then begin
    result:='d'+result;
   end;
-  if Size<>Columns then begin
-   result:=result+'x'+IntToStr(Size);
+  if Size<>Rows then begin
+   result:=result+'x'+IntToStr(Rows);
   end;
   exit;
  end;
@@ -1274,12 +1274,12 @@ begin
  result:=@fMembers[aIndex];
 end;
 
-function TGUSLStructType.ColumnMajorLayout(const aLayout:TGUSLBlockLayout):PGUSLStructStorageLayout;
+function TGUSLStructType.RowMajorLayout(const aLayout:TGUSLBlockLayout):PGUSLStructStorageLayout;
 begin
  if aLayout in [TGUSLBlockLayout.STD140..TGUSLBlockLayout.Scalar] then begin
-  result:=@fColumnMajorLayouts[aLayout];
+  result:=@fRowMajorLayouts[aLayout];
  end else begin
-  result:=@fColumnMajorLayouts[TGUSLBlockLayout.STD430];
+  result:=@fRowMajorLayouts[TGUSLBlockLayout.STD430];
  end;
 end;
 

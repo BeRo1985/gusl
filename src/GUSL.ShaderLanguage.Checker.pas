@@ -42,8 +42,8 @@ unit GUSL.ShaderLanguage.Checker;
 //  - import noise; brings in the module noise of the library (the module source of the options), which may import
 //    others; a module of the library has structs, constants and functions only.
 //  - % of floats is mod; an integer divided or taken modulo by nought gives nought (the output writes that).
-//  - auto takes the type of its value; a matrix is written by rows, as it is read: mat2(a, b, c, d) is the row
-//    (a, b) above the row (c, d), and m[i] is its row i.
+//  - auto takes the type of its value; a matrix is constructed and indexed by columns. In mat2(a, b, c, d), m[0] contains
+//    (a, b) and m[1] contains (c, d).
 //  - Descriptors use explicit coordinates or free bindings in set zero. Push constants are the members of one block
 //    in their order, a spec constant has its place among them as its ID. A buffer and a shared array are only
 //    indexed; a readonly buffer is not written and a writeonly one not read, not even by an atomic.
@@ -1799,9 +1799,9 @@ begin
     end;
     if MemberType.Matrix or MemberType.IsStruct then begin
      if Declaration.MemberLayouts[MemberIndex].MatrixOrderSpecified then begin
-      MemberType.ColumnMajorStorage:=Declaration.MemberLayouts[MemberIndex].ColumnMajor;
+      MemberType.RowMajorStorage:=not Declaration.MemberLayouts[MemberIndex].ColumnMajor;
      end else if assigned(Declaration.BlockVariable) then begin
-      MemberType.ColumnMajorStorage:=Declaration.BlockVariable.BlockColumnMajor;
+      MemberType.RowMajorStorage:=Declaration.BlockVariable.BlockRowMajor;
      end;
     end;
 
@@ -2333,8 +2333,8 @@ begin
    VariableType:=TGUSLType.VoidType;
   end else begin
    VariableType:=TypeOfName(Global,Global.TypeName);
-   if (Variable.BlockColumnMajor and not Variable.DirectBlock) and (VariableType.Matrix or VariableType.IsStruct) then begin
-    VariableType.ColumnMajorStorage:=true;
+   if (Variable.BlockRowMajor and not Variable.DirectBlock) and (VariableType.Matrix or VariableType.IsStruct) then begin
+    VariableType.RowMajorStorage:=true;
    end;
    if (Variable.DirectBlock and VariableType.Struct.HasRuntimeArray) and (Variable.Kind<>TGUSLVariableKind.Buffer) then begin
     Fail(Variable,'A runtime array requires a storage block');
@@ -3417,7 +3417,7 @@ begin
    end;
   end;
    if Element.IsVector and not List.Arguments[Index].ExpressionType.IsVector then begin
-   Fail(List.Arguments[Index],'An initializer for a vector member or matrix row must have the declared shape');
+   Fail(List.Arguments[Index],'An initializer for a vector member or matrix column must have the declared shape');
   end;
   List.Arguments[Index]:=ConvertTo(List.Arguments[Index],Element,'An initializer list element');
  end;
@@ -4079,19 +4079,19 @@ begin
 
    // Matrices by matrices and vectors, the number of a vector its own
    if (aBinary.Operator_=TGUSLBinaryOperator.Multiply) and (Left.Matrix or Right.Matrix) then begin
-   if (Left.Matrix and Right.Matrix) and ((Left.Columns=Right.Size) and (Left.Base=Right.Base)) then begin
-     aBinary.ExpressionType:=TGUSLType.MakeMatrix(Left.Base,Left.Size,Right.Columns);
+    if (Left.Matrix and Right.Matrix) and ((Left.Size=Right.Rows) and (Left.Base=Right.Base)) then begin
+     aBinary.ExpressionType:=TGUSLType.MakeMatrix(Left.Base,Left.Rows,Right.Size);
      aBinary.MatrixProduct:=true;
-    end else if ((Left.Matrix and Right.IsVector) and (Right.Base=Left.Base)) and (Right.Size=Left.Columns) then begin
-     aBinary.ExpressionType:=Right.WithSize(Left.Size);
+    end else if ((Left.Matrix and Right.IsVector) and (Right.Base=Left.Base)) and (Right.Size=Left.Size) then begin
+     aBinary.ExpressionType:=Right.WithSize(Left.Rows);
      aBinary.MatrixProduct:=true;
-    end else if ((Right.Matrix and Left.IsVector) and (Left.Base=Right.Base)) and (Left.Size=Right.Size) then begin
-     aBinary.ExpressionType:=Left.WithSize(Right.Columns);
+    end else if ((Right.Matrix and Left.IsVector) and (Left.Base=Right.Base)) and (Left.Size=Right.Rows) then begin
+     aBinary.ExpressionType:=Left.WithSize(Right.Size);
      aBinary.MatrixProduct:=true;
-   end else if (Left.Matrix and Right.IsScalar) and (ConversionCost(aBinary.Right,Left.ScalarType)>=0) then begin
+    end else if (Left.Matrix and Right.IsScalar) and (ConversionCost(aBinary.Right,Left.ScalarType)>=0) then begin
      aBinary.Right:=ConvertTo(aBinary.Right,Left.ScalarType,'The factor');
      aBinary.ExpressionType:=Left;
-   end else if (Right.Matrix and Left.IsScalar) and (ConversionCost(aBinary.Left,Right.ScalarType)>=0) then begin
+    end else if (Right.Matrix and Left.IsScalar) and (ConversionCost(aBinary.Left,Right.ScalarType)>=0) then begin
      aBinary.Left:=ConvertTo(aBinary.Left,Right.ScalarType,'The factor');
      aBinary.ExpressionType:=Right;
     end else begin
@@ -4302,7 +4302,7 @@ begin
   end;
 
   if (Target.Matrix and (aAssignment.Operator_=TGUSLAssignmentOperator.Multiply)) and aAssignment.Value.ExpressionType.Matrix then begin
-   if ((Target.Columns<>aAssignment.Value.ExpressionType.Size) or (Target.Columns<>aAssignment.Value.ExpressionType.Columns)) or
+   if ((Target.Size<>aAssignment.Value.ExpressionType.Size) or (Target.Size<>aAssignment.Value.ExpressionType.Rows)) or
       (Target.Base<>aAssignment.Value.ExpressionType.Base) then begin
     Fail(aAssignment,'Matrix product does not fit its destination');
    end;
@@ -4836,7 +4836,7 @@ begin
     end;
    end;
    TGUSLSpec.Matrix:begin
-    if (not Argument.Matrix) or ((Argument.Size<>Argument.Columns) and (aBuiltin.Code<>TGUSLBuiltinCode.Transpose)) then begin
+    if (not Argument.Matrix) or ((Argument.Size<>Argument.Rows) and (aBuiltin.Code<>TGUSLBuiltinCode.Transpose)) then begin
      exit;
     end;
    end;
@@ -4941,7 +4941,7 @@ begin
   TGUSLSpec.Matrix:begin
    aResult:=aArguments[0].ExpressionType;
    if aBuiltin.Code=TGUSLBuiltinCode.Transpose then begin
-    aResult:=TGUSLType.MakeMatrix(aResult.Base,aResult.Columns,aResult.Size);
+    aResult:=TGUSLType.MakeMatrix(aResult.Base,aResult.Size,aResult.Rows);
    end;
   end;
   TGUSLSpec.Float:begin
@@ -5186,7 +5186,7 @@ begin
 end;
 
 // A vector, a matrix or a scalar made of the arguments: as many components as it has, or one spread over all; a
-// matrix by rows, or of one number on its diagonal
+// matrix by columns, or of one number on its diagonal
 function TGUSLChecker.CheckConstruct(const aCall:TGUSLCall;const aType:TGUSLType):TGUSLExpression;
 var Index,Count:TGUSLInt32;
     Argument:TGUSLType;

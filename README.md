@@ -221,9 +221,9 @@ begin
 end.
 ```
 
-GUSL constructs and indexes matrices by **row**. For example, `mat2(1,2,3,4)[0]` is
-`vec2(1,2)`. When porting a GLSL shader, check matrix constructors, subscripts and host
-uploads together. For a matrix member, including an array of matrices, reflection reports the storage
+GUSL constructs and indexes matrices by **column**. For example, `mat2x3(1,2,3,4,5,6)[1]`
+is `vec3(4,5,6)`. Matrix products use the operand order written in the shader. For a matrix
+member, including an array of matrices, reflection reports the storage
 order in `RowMajor`. `MatrixStride` gives the byte distance between successive rows or columns in
 that order. `ArrayStride` gives the distance between adjacent array elements.
 For an array storage buffer, `Binding.Block` describes one element and `ElementStride` gives the
