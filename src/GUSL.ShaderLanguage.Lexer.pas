@@ -195,6 +195,43 @@ type // What a word is
        property Items[const aIndex:TGUSLInt32]:TGUSLDiagnostic read GetItem; default;
      end;
 
+type // One reserved spelling and its token kind.
+     TGUSLKeyword=record
+      Text:TGUSLUTF8String;
+      Kind:TGUSLTokenKind;
+     end;
+
+// Reserved words and their token kinds.
+const GUSLKeywordCount=25;
+      GUSLKeywords:array[0..GUSLKeywordCount-1] of TGUSLKeyword=
+       (
+        (Text:'import';Kind:TGUSLTokenKind.KeywordImport),
+        (Text:'struct';Kind:TGUSLTokenKind.KeywordStruct),
+        (Text:'buffer';Kind:TGUSLTokenKind.KeywordBuffer),
+        (Text:'readonly';Kind:TGUSLTokenKind.KeywordReadOnly),
+        (Text:'writeonly';Kind:TGUSLTokenKind.KeywordWriteOnly),
+        (Text:'push';Kind:TGUSLTokenKind.KeywordPush),
+        (Text:'spec';Kind:TGUSLTokenKind.KeywordSpec),
+        (Text:'shared';Kind:TGUSLTokenKind.KeywordShared),
+        (Text:'kernel';Kind:TGUSLTokenKind.KeywordKernel),
+        (Text:'if';Kind:TGUSLTokenKind.KeywordIf),
+        (Text:'else';Kind:TGUSLTokenKind.KeywordElse),
+        (Text:'for';Kind:TGUSLTokenKind.KeywordFor),
+        (Text:'while';Kind:TGUSLTokenKind.KeywordWhile),
+        (Text:'do';Kind:TGUSLTokenKind.KeywordDo),
+        (Text:'discard';Kind:TGUSLTokenKind.KeywordDiscard),
+        (Text:'switch';Kind:TGUSLTokenKind.KeywordSwitch),
+        (Text:'case';Kind:TGUSLTokenKind.KeywordCase),
+        (Text:'default';Kind:TGUSLTokenKind.KeywordDefault),
+        (Text:'return';Kind:TGUSLTokenKind.KeywordReturn),
+        (Text:'break';Kind:TGUSLTokenKind.KeywordBreak),
+        (Text:'continue';Kind:TGUSLTokenKind.KeywordContinue),
+        (Text:'auto';Kind:TGUSLTokenKind.KeywordAuto),
+        (Text:'true';Kind:TGUSLTokenKind.KeywordTrue),
+        (Text:'false';Kind:TGUSLTokenKind.KeywordFalse),
+        (Text:'const';Kind:TGUSLTokenKind.KeywordConst)
+       );
+
 // The words of aSource, the end of the file last; raises EGUSLError at the first that is none
 function GUSLTokenize(const aSource:TGUSLUTF8String;const aModule:TGUSLUTF8String=''):TGUSLTokens;
 
@@ -253,41 +290,6 @@ begin
  end;
 end;
 
-type TGUSLKeyword=record
-      Text:TGUSLUTF8String;
-      Kind:TGUSLTokenKind;
-     end;
-
-// Reserved words and their token kinds.
-const KeywordCount=25;
-      Keywords:array[0..KeywordCount-1] of TGUSLKeyword=
-       (
-        (Text:'import';Kind:TGUSLTokenKind.KeywordImport),
-        (Text:'struct';Kind:TGUSLTokenKind.KeywordStruct),
-        (Text:'buffer';Kind:TGUSLTokenKind.KeywordBuffer),
-        (Text:'readonly';Kind:TGUSLTokenKind.KeywordReadOnly),
-        (Text:'writeonly';Kind:TGUSLTokenKind.KeywordWriteOnly),
-        (Text:'push';Kind:TGUSLTokenKind.KeywordPush),
-        (Text:'spec';Kind:TGUSLTokenKind.KeywordSpec),
-        (Text:'shared';Kind:TGUSLTokenKind.KeywordShared),
-        (Text:'kernel';Kind:TGUSLTokenKind.KeywordKernel),
-        (Text:'if';Kind:TGUSLTokenKind.KeywordIf),
-        (Text:'else';Kind:TGUSLTokenKind.KeywordElse),
-        (Text:'for';Kind:TGUSLTokenKind.KeywordFor),
-        (Text:'while';Kind:TGUSLTokenKind.KeywordWhile),
-        (Text:'do';Kind:TGUSLTokenKind.KeywordDo),
-        (Text:'discard';Kind:TGUSLTokenKind.KeywordDiscard),
-        (Text:'switch';Kind:TGUSLTokenKind.KeywordSwitch),
-        (Text:'case';Kind:TGUSLTokenKind.KeywordCase),
-        (Text:'default';Kind:TGUSLTokenKind.KeywordDefault),
-        (Text:'return';Kind:TGUSLTokenKind.KeywordReturn),
-        (Text:'break';Kind:TGUSLTokenKind.KeywordBreak),
-        (Text:'continue';Kind:TGUSLTokenKind.KeywordContinue),
-        (Text:'auto';Kind:TGUSLTokenKind.KeywordAuto),
-        (Text:'true';Kind:TGUSLTokenKind.KeywordTrue),
-        (Text:'false';Kind:TGUSLTokenKind.KeywordFalse),
-        (Text:'const';Kind:TGUSLTokenKind.KeywordConst)
-       );
 
 { TGUSLPosition }
 
@@ -712,9 +714,9 @@ begin
 
    Add(TGUSLTokenKind.Identifier,Start,Index-Start);
 
-   for KeywordIndex:=0 to length(Keywords)-1 do begin
-    if result[Count-1].Text=Keywords[KeywordIndex].Text then begin
-     result[Count-1].Kind:=Keywords[KeywordIndex].Kind;
+   for KeywordIndex:=0 to length(GUSLKeywords)-1 do begin
+    if result[Count-1].Text=GUSLKeywords[KeywordIndex].Text then begin
+     result[Count-1].Kind:=GUSLKeywords[KeywordIndex].Kind;
      break;
     end;
    end;

@@ -8,6 +8,13 @@ trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 mkdir cli-units lib-units
 fpc -Fu"$root/src" -Fu"$root/externals/pasdblstrutils/src" -Fi"$root/src" -FUcli-units -FE. "$root/tools/guslc/guslc.dpr"
+# The editor fixture has only the generated unit and the Pascal runtime on its search path.
+mkdir editor
+./guslc --dump-words=pascal > editor/GUSL.SyntaxHighlighting.pas
+cmp "$root/src/GUSL.SyntaxHighlighting.pas" editor/GUSL.SyntaxHighlighting.pas
+cp "$testdir/highlighting.dpr" editor/
+(cd editor && fpc -FU. -FE. highlighting.dpr && ./highlighting)
+
 bash "$testdir/diagnostics.sh"
 fpc -Cg -k-T "-k$root/libgusl/libgusl-linux.ld" -Fu"$root/src" -Fu"$root/externals/pasdblstrutils/src" -Fi"$root/src" -FUlib-units -FE. "$root/libgusl/libgusl.dpr"
 "${CC:-cc}" -std=c99 -Wall -Wextra -Werror -I"$root/libgusl" "$testdir/client.c" -L. -lgusl -o client

@@ -276,6 +276,9 @@ function GUSLCallArgumentMode(const aCall:TGUSLCall;const aIndex:TGUSLInt32):TGU
 // How the source calls a value of the device
 function GUSLBuiltinVariableName(const aBuiltin:TGUSLBuiltinVariable):TGUSLUTF8String;
 
+// GLSL state names across supported stages and profiles, including the types of built-in structures.
+procedure GUSLCollectGLSLStateNames(const aVariables,aTypes:TStrings);
+
 // aSource checked by aOptions, the modules it imports read through their module source; raises EGUSLError at
 // the first fault
 function GUSLCheck(const aSource:TGUSLUTF8String;const aOptions:TGUSLOptions;const aTarget:TGUSLTarget=TGUSLTarget.SPIRV;
@@ -286,7 +289,8 @@ function GUSLSwizzleIndex(const aCharacter:AnsiChar;out aSet:TGUSLInt32):TGUSLIn
 
 implementation
 
-uses GUSL.ShaderLanguage.Layout;
+uses GUSL.ShaderLanguage.Layout,
+     GUSL.ShaderLanguage.Words;
 
 type TGUSLBuiltinTable=array of TGUSLBuiltin;
 
@@ -459,7 +463,7 @@ begin
  AddBuiltin('atomicExchange',TGUSLBuiltinCode.AtomicExchange,[TGUSLSpec.Atomic,TGUSLSpec.AtomicValue],TGUSLSpec.AtomicValue);
  AddBuiltin('atomicCompareExchange',TGUSLBuiltinCode.AtomicCompareExchange,[TGUSLSpec.Atomic,TGUSLSpec.AtomicValue,TGUSLSpec.AtomicValue],
             TGUSLSpec.AtomicValue);
- AddBuiltin('atomicCompSwap',TGUSLBuiltinCode.AtomicCompareExchange,[TGUSLSpec.Atomic,TGUSLSpec.AtomicValue,TGUSLSpec.AtomicValue],
+ AddBuiltin(WordAtomicCompSwap,TGUSLBuiltinCode.AtomicCompareExchange,[TGUSLSpec.Atomic,TGUSLSpec.AtomicValue,TGUSLSpec.AtomicValue],
             TGUSLSpec.AtomicValue);
 
  // The operations of a subgroup: its sum, maximum and minimum, the value of another invocation by its index, by the
@@ -472,7 +476,7 @@ begin
  AddBuiltin('subgroupBroadcast',TGUSLBuiltinCode.SubgroupBroadcast,[TGUSLSpec.Value,TGUSLSpec.UInt],TGUSLSpec.Value);
  AddBuiltin('subgroupBroadcastFirst',TGUSLBuiltinCode.SubgroupBroadcastFirst,[TGUSLSpec.Value],TGUSLSpec.Value);
  AddBuiltin('subgroupElect',TGUSLBuiltinCode.SubgroupElect,[],TGUSLSpec.Bool);
- AddBuiltin('demote',TGUSLBuiltinCode.Demote,[],TGUSLSpec.Void);
+ AddBuiltin(WordDemote,TGUSLBuiltinCode.Demote,[],TGUSLSpec.Void);
  AddBuiltin('isHelperInvocation',TGUSLBuiltinCode.IsHelperInvocation,[],TGUSLSpec.Bool);
  AddBuiltin('subgroupBallot',TGUSLBuiltinCode.SubgroupBallot,[TGUSLSpec.Bool],TGUSLSpec.UVec4);
  AddBuiltin('subgroupAll',TGUSLBuiltinCode.SubgroupAll,[TGUSLSpec.Bool],TGUSLSpec.Bool);
@@ -723,7 +727,7 @@ begin
    result:='pointCoord';
   end;
   TGUSLBuiltinVariable.PrimitiveID:begin
-   result:='primitiveID';
+   result:=WordPrimitiveID;
   end;
   TGUSLBuiltinVariable.Layer:begin
    result:='layer';
@@ -858,7 +862,7 @@ type { TGUSLScope }
        // Checking
        procedure CheckStructs;
        procedure CheckPrototypes;
-       procedure AddGLSLState;
+       procedure AddGLSLState(const aStage:TGUSLStage);
        procedure CheckAddressProfile(const aNode:TGUSLNode);
        procedure CheckAddressElement(const aNode:TGUSLNode;const aType:TGUSLType);
        procedure CheckAddressConversion(const aNode:TGUSLNode;const aType:TGUSLType);
@@ -1656,13 +1660,12 @@ begin
 end;
 
 // OpenGL supplies the implementation limits and fixed-function state without resource bindings.
-procedure TGUSLChecker.AddGLSLState;
+procedure TGUSLChecker.AddGLSLState(const aStage:TGUSLStage);
 const MatrixSuffixes:array[0..3] of shortstring=('','Inverse','Transpose','InverseTranspose');
       Coordinates:array[0..3] of char=('S','T','R','Q');
 var Index:TGUSLInt32;
     Struct:TGUSLStructType;
     Scalar,Vector3,Vector4,Matrix4:TGUSLType;
-    Stage:TGUSLStage;
     Version:TGUSLInt32;
  procedure Add(const aName:TGUSLUTF8String;const aType:TGUSLType;const aArray:boolean=false;const aWritable:boolean=false);
  var Variable:TGUSLVariable;
@@ -1699,7 +1702,6 @@ begin
  Vector4:=TGUSLType.Vec(4);
  Struct:=nil;
  Matrix4:=TGUSLType.MakeMatrix(TGUSLBase.Float,4,4);
- Stage:=fProgram.EntryPoint.Stage;
  Version:=GUSLGLSLVersions[fOptions.GLSLVersion];
  Limits(140,['MaxVertexAttribs','MaxVertexUniformComponents','MaxVaryingComponents','MaxVertexTextureImageUnits',
              'MaxCombinedTextureImageUnits','MaxTextureImageUnits','MaxFragmentUniformComponents','MaxDrawBuffers','MaxClipDistances']);
@@ -1725,7 +1727,7 @@ begin
   Add('gl_MaxComputeWorkGroupCount',TGUSLType.Make(TGUSLBase.Int,3));
   Add('gl_MaxComputeWorkGroupSize',TGUSLType.Make(TGUSLBase.Int,3));
  end;
- if Stage=TGUSLStage.Fragment then begin
+ if aStage=TGUSLStage.Fragment then begin
   AddStruct('gl_DepthRangeParameters');
   Struct.AddMember('near',Scalar);
   Struct.AddMember('far',Scalar);
@@ -1817,13 +1819,13 @@ begin
  Add('gl_Fog',TGUSLType.MakeStruct(Struct));
 
  // Conventional attributes and varyings are provided only in the stages that own them.
- if Stage in [TGUSLStage.Vertex,TGUSLStage.Fragment] then begin
+ if aStage in [TGUSLStage.Vertex,TGUSLStage.Fragment] then begin
   Add('gl_Color',Vector4);
   Add('gl_SecondaryColor',Vector4);
-  Add('gl_TexCoord',Vector4,true,Stage=TGUSLStage.Vertex);
-  Add('gl_FogFragCoord',Scalar,false,Stage=TGUSLStage.Vertex);
+  Add('gl_TexCoord',Vector4,true,aStage=TGUSLStage.Vertex);
+  Add('gl_FogFragCoord',Scalar,false,aStage=TGUSLStage.Vertex);
  end;
- if Stage=TGUSLStage.Vertex then begin
+ if aStage=TGUSLStage.Vertex then begin
   Add('gl_Vertex',Vector4);
   Add('gl_Normal',Vector3);
   Add('gl_FogCoord',Scalar);
@@ -1835,9 +1837,44 @@ begin
   Add('gl_FrontSecondaryColor',Vector4,false,true);
   Add('gl_BackSecondaryColor',Vector4,false,true);
   Add('gl_ClipVertex',Vector4,false,true);
- end else if Stage=TGUSLStage.Fragment then begin
+ end else if aStage=TGUSLStage.Fragment then begin
   Add('gl_FragColor',Vector4,false,true);
   Add('gl_FragData',Vector4,true,true);
+ end;
+
+end;
+
+procedure GUSLCollectGLSLStateNames(const aVariables,aTypes:TStrings);
+var Options:TGUSLOptions;
+    Checker:TGUSLChecker;
+    Stage:TGUSLStage;
+    Index:TGUSLInt32;
+begin
+
+ // The most recent profile includes the implementation limits of earlier versions.
+ Options:=TGUSLOptions.Default;
+ Options.GLSLVersion:=high(TGUSLGLSLVersion);
+ Options.GLSLCompatibility:=true;
+
+ // Each stage registers its own globals. Only their spellings outlive the symbol tables.
+ for Stage in [TGUSLStage.Compute,TGUSLStage.Vertex,TGUSLStage.Fragment,TGUSLStage.Task,TGUSLStage.Mesh] do begin
+  Checker:=TGUSLChecker.Create(Options,TGUSLTarget.GLSL);
+  try
+   Checker.fProgram:=TGUSLProgram.Create;
+   try
+    Checker.AddGLSLState(Stage);
+    for Index:=0 to Checker.fGlobals.fNames.Count-1 do begin
+     aVariables.Add(Checker.fGlobals.fNames[Index]);
+    end;
+    for Index:=0 to Checker.fStructs.Count-1 do begin
+     aTypes.Add(Checker.fStructs[Index]);
+    end;
+   finally
+    FreeAndNil(Checker.fProgram);
+   end;
+  finally
+   FreeAndNil(Checker);
+  end;
  end;
 
 end;
@@ -2008,13 +2045,13 @@ begin
  Count:=length(fProgram.fStructs);
 
  if (fOptions.Capabilities*[TGUSLCapability.RayQuery,TGUSLCapability.RayTracingPipeline])<>[] then begin
-  Struct:=TGUSLStructType(fProgram.fArena.Own(TGUSLStructType.Create('ray','')));
+  Struct:=TGUSLStructType(fProgram.fArena.Own(TGUSLStructType.Create(WordRay,'')));
   Struct.AddMember('origin',TGUSLType.Vec(3));
   Struct.AddMember('tMin',TGUSLType.FloatType);
   Struct.AddMember('direction',TGUSLType.Vec(3));
   Struct.AddMember('tMax',TGUSLType.FloatType);
   fProgram.fRayType:=TGUSLType.MakeStruct(Struct);
-  fStructs.AddObject('ray',Struct);
+  fStructs.AddObject(WordRay,Struct);
   SetLength(fProgram.fStructs,Count+1);
   fProgram.fStructs[Count]:=Struct;
   inc(Count);
@@ -2775,50 +2812,50 @@ begin
   end;
  end;
  if Stage in GUSLRayStages then begin
-  RayBuiltin('launchID',TGUSLType.Make(TGUSLBase.UInt,3),5319);
-  RayBuiltin('launchSize',TGUSLType.Make(TGUSLBase.UInt,3),5320);
+  RayBuiltin(WordLaunchID,TGUSLType.Make(TGUSLBase.UInt,3),5319);
+  RayBuiltin(WordLaunchSize,TGUSLType.Make(TGUSLBase.UInt,3),5320);
   if Stage in [TGUSLStage.Intersection,TGUSLStage.AnyHit,TGUSLStage.ClosestHit,TGUSLStage.Miss] then begin
-   RayBuiltin('worldRayOrigin',TGUSLType.Vec(3),5321);
-   RayBuiltin('worldRayDirection',TGUSLType.Vec(3),5322);
-   RayBuiltin('rayTMin',TGUSLType.FloatType,5325);
-   RayBuiltin('rayTMax',TGUSLType.FloatType,5326);
-   RayBuiltin('incomingRayFlags',TGUSLType.UIntType,5351);
+   RayBuiltin(WordWorldRayOrigin,TGUSLType.Vec(3),5321);
+   RayBuiltin(WordWorldRayDirection,TGUSLType.Vec(3),5322);
+   RayBuiltin(WordRayTMin,TGUSLType.FloatType,5325);
+   RayBuiltin(WordRayTMax,TGUSLType.FloatType,5326);
+   RayBuiltin(WordIncomingRayFlags,TGUSLType.UIntType,5351);
   end;
   if Stage in [TGUSLStage.Intersection,TGUSLStage.AnyHit,TGUSLStage.ClosestHit] then begin
-   RayBuiltin('instanceID',TGUSLType.UIntType,6);
-   RayBuiltin('primitiveID',TGUSLType.UIntType,7);
-   RayBuiltin('instanceCustomIndex',TGUSLType.UIntType,5327);
-   RayBuiltin('geometryIndex',TGUSLType.UIntType,5352);
-   RayBuiltin('objectToWorld',TGUSLType.Make(TGUSLBase.Float,4,true),5330);
-   RayBuiltin('worldToObject',TGUSLType.Make(TGUSLBase.Float,4,true),5331);
-   RayBuiltin('objectRayOrigin',TGUSLType.Vec(3),5323);
-   RayBuiltin('objectRayDirection',TGUSLType.Vec(3),5324);
+   RayBuiltin(WordInstanceID,TGUSLType.UIntType,6);
+   RayBuiltin(WordPrimitiveID,TGUSLType.UIntType,7);
+   RayBuiltin(WordInstanceCustomIndex,TGUSLType.UIntType,5327);
+   RayBuiltin(WordGeometryIndex,TGUSLType.UIntType,5352);
+   RayBuiltin(WordObjectToWorld,TGUSLType.Make(TGUSLBase.Float,4,true),5330);
+   RayBuiltin(WordWorldToObject,TGUSLType.Make(TGUSLBase.Float,4,true),5331);
+   RayBuiltin(WordObjectRayOrigin,TGUSLType.Vec(3),5323);
+   RayBuiltin(WordObjectRayDirection,TGUSLType.Vec(3),5324);
   end;
   if Stage in [TGUSLStage.AnyHit,TGUSLStage.ClosestHit] then begin
-   RayBuiltin('hitKind',TGUSLType.UIntType,5333);
+   RayBuiltin(WordHitKind,TGUSLType.UIntType,5333);
   end;
  end;
  if Stage=TGUSLStage.Mesh then begin
-  MeshOutput('meshPosition',TGUSLType.Vec(4),false,0);
-  MeshOutput('primitiveIndices',TGUSLType.Make(TGUSLBase.UInt,ord(fProgram.fEntryPoint.Topology)+1),true,
+  MeshOutput(WordMeshPosition,TGUSLType.Vec(4),false,0);
+  MeshOutput(WordPrimitiveIndices,TGUSLType.Make(TGUSLBase.UInt,ord(fProgram.fEntryPoint.Topology)+1),true,
              5294+ord(fProgram.fEntryPoint.Topology));
   if fTarget=TGUSLTarget.SPIRV then begin
-   MeshOutput('meshPointSize',TGUSLType.FloatType,false,1);
-   MeshOutput('primitiveID',TGUSLType.IntType,true,7);
-   MeshOutput('primitiveLayer',TGUSLType.IntType,true,9);
-   MeshOutput('primitiveViewportIndex',TGUSLType.IntType,true,10);
-   MeshOutput('primitiveCull',TGUSLType.BoolType,true,5299);
+   MeshOutput(WordMeshPointSize,TGUSLType.FloatType,false,1);
+   MeshOutput(WordPrimitiveID,TGUSLType.IntType,true,7);
+   MeshOutput(WordPrimitiveLayer,TGUSLType.IntType,true,9);
+   MeshOutput(WordPrimitiveViewportIndex,TGUSLType.IntType,true,10);
+   MeshOutput(WordPrimitiveCull,TGUSLType.BoolType,true,5299);
 
    VariableType:=TGUSLType.FloatType;
    if fProgram.EntryPoint.ClipDistanceCount>0 then begin
     Require(fProgram.EntryPoint,TGUSLCapability.ClipDistance,'Mesh clip distances');
     VariableType.ArrayLength:=fProgram.EntryPoint.ClipDistanceCount;
-    MeshOutput('meshClipDistance',VariableType,false,3);
+    MeshOutput(WordMeshClipDistance,VariableType,false,3);
    end;
    if fProgram.EntryPoint.CullDistanceCount>0 then begin
     Require(fProgram.EntryPoint,TGUSLCapability.CullDistance,'Mesh cull distances');
     VariableType.ArrayLength:=fProgram.EntryPoint.CullDistanceCount;
-    MeshOutput('meshCullDistance',VariableType,false,4);
+    MeshOutput(WordMeshCullDistance,VariableType,false,4);
    end;
   end else if (fProgram.EntryPoint.ClipDistanceCount>0) or (fProgram.EntryPoint.CullDistanceCount>0) then begin
    Fail(fProgram.EntryPoint,'Mesh distance outputs require the Vulkan backend');
@@ -6577,7 +6614,7 @@ begin
  end;
  if copy(aCall.Name,1,11)='imageAtomic' then begin
   AtomicName:='atomic'+copy(aCall.Name,12,MaxInt);
-  if AtomicName='atomicCompSwap' then begin
+  if AtomicName=WordAtomicCompSwap then begin
    AtomicName:='atomicCompareExchange';
   end;
   ArgumentCount:=(ValueIndex+ord(AtomicName<>'atomicLoad'))+ord(AtomicName='atomicCompareExchange');
@@ -7018,43 +7055,32 @@ end;
 
 // Compatibility lookups take a combined sampler and pack projection and depth into the coordinate.
 function TGUSLChecker.CheckCompatibilityTexture(const aCall:TGUSLCall):boolean;
-var Family,Suffix:TGUSLUTF8String;
-    Coordinate:TGUSLType;
+var Coordinate:TGUSLType;
     Texture:TGUSLVariable;
-    Shape:TGUSLTextureShape;
+    Sampler:TGUSLCompatibilitySampler;
+    Suffix:TGUSLSamplingSuffix;
     Index,Width:TGUSLInt32;
-    Shadow,Projected,ExplicitLod:boolean;
+    Projected,ExplicitLod:boolean;
 begin
 
+ // The suffix selects the overload within the sampler family.
  result:=false;
- Shadow:=copy(aCall.Name,1,6)='shadow';
- if Shadow then begin
-  Family:=copy(aCall.Name,7,MaxInt);
- end else if copy(aCall.Name,1,7)='texture' then begin
-  Family:=copy(aCall.Name,8,MaxInt);
- end else begin
+ for Sampler in GUSLCompatibilitySamplers do begin
+  if copy(aCall.Name,1,length(Sampler.Name))=Sampler.Name then begin
+   for Suffix:=low(TGUSLSamplingSuffix) to high(TGUSLSamplingSuffix) do begin
+    if aCall.Name=GUSLCompatibilityTextureName(Sampler,Suffix) then begin
+     result:=true;
+     break;
+    end;
+   end;
+   break;
+  end;
+ end;
+ if not result then begin
   exit;
  end;
- if copy(Family,1,2)='1D' then begin
-  Shape:=TGUSLTextureShape.Texture1D;
-  Suffix:=copy(Family,3,MaxInt);
- end else if copy(Family,1,2)='2D' then begin
-  Shape:=TGUSLTextureShape.Texture2D;
-  Suffix:=copy(Family,3,MaxInt);
- end else if (not Shadow) and (copy(Family,1,2)='3D') then begin
-  Shape:=TGUSLTextureShape.Texture3D;
-  Suffix:=copy(Family,3,MaxInt);
- end else if (not Shadow) and (copy(Family,1,4)='Cube') then begin
-  Shape:=TGUSLTextureShape.TextureCube;
-  Suffix:=copy(Family,5,MaxInt);
- end else begin
-  exit;
- end;
- Projected:=(Suffix='Proj') or (Suffix='ProjLod');
- ExplicitLod:=(Suffix='Lod') or (Suffix='ProjLod');
- if ((Suffix<>'') and not (Projected or ExplicitLod)) or (Projected and (Shape=TGUSLTextureShape.TextureCube)) then begin
-  exit;
- end;
+ Projected:=Suffix in [TGUSLSamplingSuffix.Projected,TGUSLSamplingSuffix.ProjectedLod];
+ ExplicitLod:=Suffix in [TGUSLSamplingSuffix.Lod,TGUSLSamplingSuffix.ProjectedLod];
 
  if ((length(aCall.Arguments)<2) or (length(aCall.Arguments)>3)) or (ExplicitLod and (length(aCall.Arguments)<>3)) then begin
   Fail(aCall,'Expected a sampler, coordinates and an optional bias or required explicit level');
@@ -7068,14 +7094,14 @@ begin
   end;
  end;
  Texture:=CheckResource(aCall.Arguments[0]);
- if ((Texture.Kind<>TGUSLVariableKind.SampledImage) or (Texture.TextureType.Shape<>Shape)) or
-    (Texture.TextureType.Shadow<>Shadow) or (Texture.TextureType.Base<>TGUSLBase.Float) then begin
+ if ((Texture.Kind<>TGUSLVariableKind.SampledImage) or (Texture.TextureType.Shape<>Sampler.Shape)) or
+    ((Texture.TextureType.Shadow<>Sampler.Shadow) or (Texture.TextureType.Base<>TGUSLBase.Float)) then begin
   Fail(aCall,'The sampler type does not match '+string(aCall.Name));
  end;
 
  aCall.Arguments[1]:=CheckExpression(aCall.Arguments[1]);
  Coordinate:=aCall.Arguments[1].ExpressionType;
- if Shadow then begin
+ if Sampler.Shadow then begin
   Width:=3+ord(Projected);
  end else begin
   Width:=Texture.TextureType.CoordinateSize+ord(Projected);
@@ -7180,20 +7206,15 @@ var Count,Index:TGUSLInt32;
 begin
 
  // The operation determines the number of operands following the counter.
- result:=true;
- if aCall.Name='memoryBarrierAtomicCounter' then begin
-  Count:=0;
- end else if ((aCall.Name='atomicCounter') or (aCall.Name='atomicCounterIncrement')) or (aCall.Name='atomicCounterDecrement') then begin
-  Count:=1;
- end else if (((aCall.Name='atomicCounterAdd') or (aCall.Name='atomicCounterSubtract')) or
-              ((aCall.Name='atomicCounterMin') or (aCall.Name='atomicCounterMax'))) or
-             (((aCall.Name='atomicCounterAnd') or (aCall.Name='atomicCounterOr')) or
-              ((aCall.Name='atomicCounterXor') or (aCall.Name='atomicCounterExchange'))) then begin
-  Count:=2;
- end else if aCall.Name='atomicCounterCompSwap' then begin
-  Count:=3;
- end else begin
-  result:=false;
+ Count:=-1;
+ for Index:=0 to length(GUSLCounterOperations)-1 do begin
+  if aCall.Name=GUSLCounterOperations[Index].Name then begin
+   Count:=GUSLCounterOperations[Index].ArgumentCount;
+   break;
+  end;
+ end;
+ result:=Count>=0;
+ if not result then begin
   exit;
  end;
 
@@ -7538,8 +7559,7 @@ begin
  if CheckCounterCall(aCall) then begin
   exit;
  end;
- if (fTarget=TGUSLTarget.GLSL) and
-    (((aCall.Name='anyInvocation') or (aCall.Name='allInvocations')) or (aCall.Name='allInvocationsEqual')) then begin
+ if (fTarget=TGUSLTarget.GLSL) and GUSLWordIn(aCall.Name,GUSLGroupVoteNames) then begin
   if (length(aCall.Arguments)<>1) or (aCall.ArgumentNames[0]<>'') then begin
    Fail(aCall,string(aCall.Name)+' takes one positional bool');
   end;
@@ -7548,8 +7568,7 @@ begin
   aCall.ExpressionType:=TGUSLType.BoolType;
   exit;
  end;
- if ((fTarget=TGUSLTarget.GLSL) and (length(aCall.Name)=6)) and
-    ((copy(aCall.Name,1,5)='noise') and (aCall.Name[6] in ['1'..'4'])) then begin
+ if (fTarget=TGUSLTarget.GLSL) and GUSLWordIn(aCall.Name,GUSLNoiseNames) then begin
   if (length(aCall.Arguments)<>1) or (aCall.ArgumentNames[0]<>'') then begin
    Fail(aCall,'A GLSL noise function takes one float or float vector');
   end;
@@ -7562,7 +7581,7 @@ begin
   aCall.ExpressionType:=TGUSLType.Make(TGUSLBase.Float,ord(aCall.Name[6])-ord('0'));
   exit;
  end;
- if ((fTarget=TGUSLTarget.GLSL) and fOptions.GLSLCompatibility) and (aCall.Name='ftransform') then begin
+ if ((fTarget=TGUSLTarget.GLSL) and fOptions.GLSLCompatibility) and (aCall.Name=WordFTransform) then begin
   if (fProgram.EntryPoint.Stage<>TGUSLStage.Vertex) or (length(aCall.Arguments)<>0) then begin
    Fail(aCall,'ftransform() takes no arguments and requires a compatibility vertex shader');
   end;
@@ -7573,22 +7592,14 @@ begin
  if ((fTarget=TGUSLTarget.GLSL) and fOptions.GLSLCompatibility) and CheckCompatibilityTexture(aCall) then begin
   exit;
  end;
- if ((aCall.Name='interpolateAtCentroid') or (aCall.Name='interpolateAtSample')) or (aCall.Name='interpolateAtOffset') then begin
+ if GUSLWordIn(aCall.Name,GUSLInterpolationFunctions) then begin
   result:=CheckInterpolation(aCall);
   exit;
  end;
- if (aCall.Name='sample') or (aCall.Name='sampleLod') or (aCall.Name='sampleGrad') or (aCall.Name='sampleBias') or
-    (aCall.Name='texture') or (aCall.Name='textureLod') or (aCall.Name='textureGrad') or
-    (aCall.Name='textureProj') or (aCall.Name='textureProjOffset') or (aCall.Name='textureProjLod') or
-    (aCall.Name='textureProjLodOffset') or (aCall.Name='textureProjGrad') or (aCall.Name='textureProjGradOffset') or
-    (aCall.Name='texelFetch') or (aCall.Name='textureSize') or (aCall.Name='textureSamples') or
-    (aCall.Name='textureQueryLevels') or (aCall.Name='textureQueryLod') or (aCall.Name='subpassLoad') or
-    (aCall.Name='textureGather') or (aCall.Name='textureGatherOffset') or (aCall.Name='textureGatherOffsets') or
-    (aCall.Name='textureOffset') or (aCall.Name='textureLodOffset') or (aCall.Name='textureGradOffset') or (aCall.Name='texelFetchOffset') then begin
+ if GUSLWordIn(aCall.Name,GUSLSamplingNames) then begin
   CheckSample(aCall);
   exit;
- end else if (((aCall.Name='imageLoad') or (aCall.Name='imageStore')) or ((aCall.Name='imageSize') or (aCall.Name='imageSamples'))) or
-             (copy(aCall.Name,1,11)='imageAtomic') then begin
+ end else if GUSLWordIn(aCall.Name,GUSLImageNames) or (copy(aCall.Name,1,11)='imageAtomic') then begin
   CheckImage(aCall);
   exit;
  end;
@@ -8366,7 +8377,7 @@ begin
   // what it calls, and every other function of the main source that is not generic
   fModule:='';
   if fTarget=TGUSLTarget.GLSL then begin
-   AddGLSLState;
+   AddGLSLState(fProgram.EntryPoint.Stage);
   end;
   CheckStructs;
   PrepareParams;

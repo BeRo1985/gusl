@@ -67,7 +67,8 @@ function GUSLParseFunction(const aModule:TGUSLModule;const aFirstToken:TGUSLInt3
 
 implementation
 
-uses GUSL.SPIRV.Registry;
+uses GUSL.SPIRV.Registry,
+     GUSL.ShaderLanguage.Words;
 
 type { TGUSLIntegerConstant }
 
@@ -310,30 +311,30 @@ begin
    end;
    TGUSLTokenKind.Identifier:begin
 
-    if Token.Text='param' then begin
+    if Token.Text=WordParam then begin
      ParseGlobal(result,TGUSLVariableKind.HostParam);
      continue;
-    end else if Token.Text='precision' then begin
+    end else if Token.Text=WordPrecision then begin
      inc(fIndex);
-     if ((Current.Text<>'lowp') and (Current.Text<>'mediump')) and (Current.Text<>'highp') then begin
+     if ((Current.Text<>WordLowp) and (Current.Text<>WordMediump)) and (Current.Text<>WordHighp) then begin
       Fail('Expected lowp, mediump or highp in a precision declaration');
      end;
      inc(fIndex);
      Token:=Expect(TGUSLTokenKind.Identifier,'A default precision type');
      if ((Token.Text<>'int') and (Token.Text<>'float')) and
-        ((Token.Text<>'atomic_uint') and not TGUSLTextureType.Parse(Token.Text,Family,TextureType)) then begin
+        ((Token.Text<>WordAtomicUInt) and not TGUSLTextureType.Parse(Token.Text,Family,TextureType)) then begin
       Fail(Token.Position,'Invalid default precision type');
      end;
      Expect(TGUSLTokenKind.Semicolon,'";" after the precision declaration');
      continue;
-    end else if Token.Text='invariant' then begin
+    end else if Token.Text=WordInvariant then begin
      inc(fIndex);
-     if Current.Text='out' then begin
+     if Current.Text=WordOut then begin
       ParseGlobal(result,TGUSLVariableKind.Output);
       result.Globals[fGlobalCount-1].Variable.InvariantOutput:=true;
      end else begin
       Token:=Expect(TGUSLTokenKind.Identifier,'The name of an output');
-      if Token.Text='gl_Position' then begin
+      if Token.Text=WordGLPosition then begin
        result.InvariantPosition:=true;
       end else begin
        GlobalIndex:=0;
@@ -349,11 +350,11 @@ begin
      end;
      continue;
     end;
-    if Token.Text='layout' then begin
+    if Token.Text=WordLayout then begin
      ParseLayoutGlobal(result);
      continue;
     end;
-    if Token.Text='buffer_reference' then begin
+    if Token.Text=WordBufferReference then begin
      if length(result.References)<=ReferenceCount then begin
       result.ResizeReferences((ReferenceCount*2)+8);
      end;
@@ -363,16 +364,16 @@ begin
     end;
 
     // Recognize stage qualifiers only in declarations, so ordinary identifiers remain available.
-    if ((Token.Text='in') or (Token.Text='out')) and
+    if ((Token.Text=WordIn) or (Token.Text=WordOut)) and
        ((PeekKind(1)=TGUSLTokenKind.LeftParenthesis) or (PeekKind(2)=TGUSLTokenKind.Identifier)) then begin
-     if Token.Text='in' then begin
+     if Token.Text=WordIn then begin
       ParseGlobal(result,TGUSLVariableKind.Input);
      end else begin
       ParseGlobal(result,TGUSLVariableKind.Output);
      end;
      continue;
     end else if TGUSLTextureType.Parse(Token.Text,Family,TextureType) then begin
-     if Family='sampler' then begin
+     if Family=WordSampler then begin
       ParseGlobal(result,TGUSLVariableKind.SampledImage);
      end else if (Family='texture') or (Family='subpassInput') then begin
       ParseGlobal(result,TGUSLVariableKind.Texture);
@@ -380,59 +381,59 @@ begin
       ParseGlobal(result,TGUSLVariableKind.StorageImage);
      end;
      continue;
-    end else if Token.Text='sampler' then begin
+    end else if Token.Text=WordSampler then begin
      ParseGlobal(result,TGUSLVariableKind.Sampler);
      continue;
-    end else if Token.Text='uniform_value' then begin
+    end else if Token.Text=WordUniformValue then begin
      ParseGlobal(result,TGUSLVariableKind.UniformValue);
      continue;
-    end else if Token.Text='uniform' then begin
+    end else if Token.Text=WordUniform then begin
      ParseGlobal(result,TGUSLVariableKind.UniformBuffer);
      continue;
     end else if (Token.Text='accelerationStructure') and
                 ((PeekKind(2)=TGUSLTokenKind.Semicolon) or (PeekKind(1)=TGUSLTokenKind.LeftParenthesis)) then begin
      ParseGlobal(result,TGUSLVariableKind.AccelerationStructure);
      continue;
-    end else if ((Token.Text='rayPayload') or (Token.Text='callableData')) and (PeekKind(2)=TGUSLTokenKind.Identifier) then begin
+    end else if ((Token.Text=WordRayPayload) or (Token.Text=WordCallableData)) and (PeekKind(2)=TGUSLTokenKind.Identifier) then begin
      inc(fIndex);
-     if (Current.Text<>'in') and (Current.Text<>'out') then begin
+     if (Current.Text<>WordIn) and (Current.Text<>WordOut) then begin
       Fail('Expected in or out');
      end;
-     if Token.Text='rayPayload' then begin
-      if Current.Text='in' then begin
+     if Token.Text=WordRayPayload then begin
+      if Current.Text=WordIn then begin
        ParseGlobal(result,TGUSLVariableKind.RayPayloadIn);
       end else begin
        ParseGlobal(result,TGUSLVariableKind.RayPayloadOut);
       end;
      end else begin
-      if Current.Text='in' then begin
+      if Current.Text=WordIn then begin
        ParseGlobal(result,TGUSLVariableKind.CallableIn);
       end else begin
        ParseGlobal(result,TGUSLVariableKind.CallableOut);
       end;
      end;
      continue;
-    end else if ((Token.Text='hitAttribute') or (Token.Text='shaderRecord')) and (PeekKind(2)=TGUSLTokenKind.Identifier) then begin
-     if Token.Text='hitAttribute' then begin
+    end else if ((Token.Text=WordHitAttribute) or (Token.Text=WordShaderRecord)) and (PeekKind(2)=TGUSLTokenKind.Identifier) then begin
+     if Token.Text=WordHitAttribute then begin
       ParseGlobal(result,TGUSLVariableKind.HitAttribute);
      end else begin
       ParseGlobal(result,TGUSLVariableKind.ShaderRecord);
      end;
      continue;
-    end else if (Token.Text='payload') and (PeekKind(2)=TGUSLTokenKind.Identifier) then begin
+    end else if (Token.Text=WordPayload) and (PeekKind(2)=TGUSLTokenKind.Identifier) then begin
      ParseGlobal(result,TGUSLVariableKind.Payload);
      continue;
     end else if ((Token.Text='task') or (Token.Text='mesh')) and (PeekKind(1)=TGUSLTokenKind.LeftParenthesis) then begin
      ParseKernel(result);
      continue;
     end;
-    if (Token.Text='spirv_type') or (Token.Text='spirv_execution_mode') or
-       (Token.Text='spirv_decorate') or (Token.Text='spirv_storage_class') then begin
+    if (Token.Text=WordSPIRVType) or (Token.Text=WordSPIRVExecutionMode) or
+       (Token.Text=WordSPIRVDecorate) or (Token.Text=WordSPIRVStorageClass) then begin
      ParseSPIRVDeclaration(result);
      continue;
     end;
-    if (Token.Text='subroutine') or (Token.Text='spirv_instruction') then begin
-     if Token.Text='spirv_instruction' then begin
+    if (Token.Text=WordSubroutine) or (Token.Text=WordSPIRVInstruction) then begin
+     if Token.Text=WordSPIRVInstruction then begin
       Function_:=ParseInstruction;
      end else begin
       Function_:=ParseSubroutine(result);
@@ -477,11 +478,11 @@ begin
      MaskWords:=1;
      while true do begin
       if Stage=TGUSLStage.Fragment then begin
-       if Current.Text='origin_upper_left' then begin
+       if Current.Text=WordOriginUpperLeft then begin
         OriginUpperLeft:=true;
         inc(fIndex);
         continue;
-       end else if Current.Text='pixel_center_integer' then begin
+       end else if Current.Text=WordPixelCenterInteger then begin
         PixelCenterInteger:=true;
         inc(fIndex);
         continue;
@@ -513,13 +514,13 @@ begin
         continue;
        end;
       end;
-      if (Stage=TGUSLStage.Fragment) and (Current.Text='early_fragment_tests') then begin
+      if (Stage=TGUSLStage.Fragment) and (Current.Text=WordEarlyFragmentTests) then begin
        inc(fIndex);
        EarlyTests:=true;
-      end else if (Stage=TGUSLStage.Fragment) and (Current.Text='post_depth_coverage') then begin
+      end else if (Stage=TGUSLStage.Fragment) and (Current.Text=WordPostDepthCoverage) then begin
        inc(fIndex);
        PostDepthCoverage:=true;
-      end else if (Stage in [TGUSLStage.Vertex,TGUSLStage.Fragment]) and (Current.Text='clip_distances') then begin
+      end else if (Stage in [TGUSLStage.Vertex,TGUSLStage.Fragment]) and (Current.Text=WordClipDistances) then begin
        inc(fIndex);
        Expect(TGUSLTokenKind.LeftParenthesis,'"(" before the clip distance count');
        ClipCount:=PositiveLiteral;
@@ -527,7 +528,7 @@ begin
         Fail('The clip distance count must be between one and eight');
        end;
        Expect(TGUSLTokenKind.RightParenthesis,'")" after the clip distance count');
-      end else if (Stage in [TGUSLStage.Vertex,TGUSLStage.Fragment]) and (Current.Text='cull_distances') then begin
+      end else if (Stage in [TGUSLStage.Vertex,TGUSLStage.Fragment]) and (Current.Text=WordCullDistances) then begin
        inc(fIndex);
        Expect(TGUSLTokenKind.LeftParenthesis,'"(" before the cull distance count');
        CullCount:=PositiveLiteral;
@@ -535,7 +536,7 @@ begin
         Fail('The cull distance count must be between one and eight');
        end;
        Expect(TGUSLTokenKind.RightParenthesis,'")" after the cull distance count');
-      end else if (Stage=TGUSLStage.Fragment) and (Current.Text='sample_mask_words') then begin
+      end else if (Stage=TGUSLStage.Fragment) and (Current.Text=WordSampleMaskWords) then begin
        inc(fIndex);
        Expect(TGUSLTokenKind.LeftParenthesis,'"(" before the sample mask word count');
        MaskWords:=PositiveLiteral;
@@ -690,13 +691,13 @@ begin
  Precise:=false;
 
  while Current.Kind=TGUSLTokenKind.Identifier do begin
-  if Current.Text='precise' then begin
+  if Current.Text=WordPrecise then begin
    if Precise then begin
     Fail('Repeated precise qualifier');
    end;
    Precise:=true;
    fParsedModule.Precise:=true;
-  end else if ((Current.Text='lowp') or (Current.Text='mediump')) or (Current.Text='highp') then begin
+  end else if ((Current.Text=WordLowp) or (Current.Text=WordMediump)) or (Current.Text=WordHighp) then begin
    if Precision then begin
     Fail('Repeated precision qualifier');
    end;
@@ -1009,21 +1010,21 @@ begin
  result:=[];
 
  while (Current.Kind=TGUSLTokenKind.Identifier) and (PeekKind(2)=TGUSLTokenKind.Identifier) do begin
-  if ((Current.Text='flat') or (Current.Text='smooth')) or (Current.Text='noperspective') then begin
+  if ((Current.Text=WordFlat) or (Current.Text=WordSmooth)) or (Current.Text=WordNoPerspective) then begin
    if Mode then begin
     Fail('Only one interpolation mode may be specified');
    end;
    Mode:=true;
-   aFlat:=Current.Text='flat';
-   if Current.Text='noperspective' then begin
+   aFlat:=Current.Text=WordFlat;
+   if Current.Text=WordNoPerspective then begin
     Include(result,TGUSLInterpolation.NoPerspective);
    end;
-  end else if (Current.Text='sample') or (Current.Text='centroid') then begin
+  end else if (Current.Text=WordSample) or (Current.Text=WordCentroid) then begin
    if Sampling then begin
     Fail('Only one interpolation sampling location may be specified');
    end;
    Sampling:=true;
-   if Current.Text='sample' then begin
+   if Current.Text=WordSample then begin
     Include(result,TGUSLInterpolation.Sample);
    end else begin
     Include(result,TGUSLInterpolation.Centroid);
@@ -1057,7 +1058,7 @@ var Token,TypeToken:TGUSLToken;
   result:=default(TGUSLMemberLayout);
   result.Offset:=-1;
 
-  while Current.Text='layout' do begin
+  while Current.Text=WordLayout do begin
    if not assigned(aBlockVariable) then begin
     Fail('Member layout qualifiers require a uniform or storage block');
    end;
@@ -1075,9 +1076,9 @@ var Token,TypeToken:TGUSLToken;
      if (result.Alignment=0) or ((result.Alignment and (result.Alignment-1))<>0) then begin
       Fail(Key.Position,'Member alignment must be a positive power of two');
      end;
-    end else if (Key.Text='column_major') or (Key.Text='row_major') then begin
+    end else if (Key.Text=WordColumnMajor) or (Key.Text=WordRowMajor) then begin
      result.MatrixOrderSpecified:=true;
-     result.ColumnMajor:=Key.Text='column_major';
+     result.ColumnMajor:=Key.Text=WordColumnMajor;
     end else begin
      Fail(Key.Position,'Unknown block member qualifier "'+string(Key.Text)+'"');
     end;
@@ -1225,9 +1226,9 @@ begin
    if not Accept(TGUSLTokenKind.KeywordShared) then begin
     Expect(TGUSLTokenKind.Identifier,'A layout qualifier');
    end;
-   if Key.Text='row_major' then begin
+   if Key.Text=WordRowMajor then begin
     Overrides.MatrixOrder:=TGUSLMatrixOrder.RowMajor;
-   end else if Key.Text='column_major' then begin
+   end else if Key.Text=WordColumnMajor then begin
     Overrides.MatrixOrder:=TGUSLMatrixOrder.ColumnMajor;
    end else if Accept(TGUSLTokenKind.Assign) then begin
     if Key.Text='binding' then begin
@@ -1261,16 +1262,16 @@ begin
    end;
   until not Accept(TGUSLTokenKind.Comma);
   Expect(TGUSLTokenKind.RightParenthesis,'")" after layout qualifiers');
- until Current.Text<>'layout';
+ until Current.Text<>WordLayout;
 
  HasFeedback:=((FeedbackBuffer>=0) or (FeedbackOffset>=0)) or (FeedbackStride>=0);
  HasBlockLayout:=(Overrides.MatrixOrder<>TGUSLMatrixOrder.Unspecified) or (Overrides.Packing<>TGUSLBlockLayout.Default_);
  if HasBlockLayout or (Current.Kind=TGUSLTokenKind.KeywordBuffer) or
-    (((Current.Text='uniform') and (Binding>=0)) and (fTokens[fIndex+1].Text<>'atomic_uint')) then begin
+    (((Current.Text=WordUniform) and (Binding>=0)) and (fTokens[fIndex+1].Text<>WordAtomicUInt)) then begin
   if Current.Kind=TGUSLTokenKind.KeywordBuffer then begin
    Kind:=TGUSLVariableKind.Buffer;
   end else begin
-   if Current.Text<>'uniform' then begin
+   if Current.Text<>WordUniform then begin
     Fail('Block layouts apply to uniform or buffer declarations');
    end;
    Kind:=TGUSLVariableKind.UniformBuffer;
@@ -1300,7 +1301,7 @@ begin
   end;
   exit;
  end;
- if Current.Text='subroutine' then begin
+ if Current.Text=WordSubroutine then begin
   ShaderFunction:=ParseSubroutine(aModule);
   if ((Binding>=0) or (Offset>=0)) or ((Component>=0) or HasFeedback) then begin
    Fail(Key.Position,'Invalid subroutine layout');
@@ -1321,7 +1322,7 @@ begin
  end;
 
  // Each counter in a comma-separated declaration advances the binding's byte offset.
- if Current.Text='uniform' then begin
+ if Current.Text=WordUniform then begin
   if (Component>=0) or (LayoutIndex>=0) then begin
    Fail(Key.Position,'Component and index cannot qualify a default-block uniform');
   end;
@@ -1334,8 +1335,8 @@ begin
    exit;
   end;
   inc(fIndex);
-  Token:=Expect(TGUSLTokenKind.Identifier,'atomic_uint');
-  if ((Token.Text<>'atomic_uint') or (Binding<0)) or ((Location>=0) or HasFeedback) then begin
+  Token:=Expect(TGUSLTokenKind.Identifier,WordAtomicUInt);
+  if ((Token.Text<>WordAtomicUInt) or (Binding<0)) or ((Location>=0) or HasFeedback) then begin
    Fail(Token.Position,'An atomic_uint requires a binding and an optional offset');
   end;
   repeat
@@ -1363,10 +1364,10 @@ begin
  end;
 
  // Standalone output declarations change the default buffer for subsequent captures.
- if ((Binding>=0) or (Offset>=0)) or ((Current.Text<>'in') and (Current.Text<>'out')) then begin
+ if ((Binding>=0) or (Offset>=0)) or ((Current.Text<>WordIn) and (Current.Text<>WordOut)) then begin
   Fail('Interface layouts apply to in or out declarations');
  end;
- if Current.Text='in' then begin
+ if Current.Text=WordIn then begin
   Kind:=TGUSLVariableKind.Input;
  end else begin
   Kind:=TGUSLVariableKind.Output;
@@ -1437,7 +1438,7 @@ begin
  if Info.HasDefault then begin
   aGlobal.Default:=ParseConditional;
  end;
- Info.HasRange:=Current.Text='in';
+ Info.HasRange:=Current.Text=WordIn;
  if Info.HasRange then begin
   inc(fIndex);
   Info.Minimum:=Bound;
@@ -1471,7 +1472,7 @@ begin
  Token:=Current;
  inc(fIndex);
  Global:=TGUSLGlobalDeclaration(Node(TGUSLGlobalDeclaration.Create,Token.Position));
- if (aKind=TGUSLVariableKind.HostParam) and (Current.Text='color') then begin
+ if (aKind=TGUSLVariableKind.HostParam) and (Current.Text=WordColor) then begin
   inc(fIndex);
   ParamInfo:=Global.ParamInfo;
   ParamInfo.Color:=true;
@@ -1552,11 +1553,11 @@ begin
    Variable.Location:=LayoutNumber('interface location');
    Expect(TGUSLTokenKind.RightParenthesis,'")" after the interface location');
   end;
-  if Current.Text='perPrimitive' then begin
+  if Current.Text=WordPerPrimitive then begin
    Variable.PerPrimitive:=true;
    inc(fIndex);
   end;
-  if Current.Text='invariant' then begin
+  if Current.Text=WordInvariant then begin
    Variable.InvariantOutput:=true;
    inc(fIndex);
   end;
@@ -1810,12 +1811,12 @@ begin
   end;
   inc(fIndex);
   Expect(TGUSLTokenKind.LeftParenthesis,'"(" before the mesh limits');
-  MaxVertices:=Limit('maxVertices');
+  MaxVertices:=Limit(WordMaxVertices);
   Expect(TGUSLTokenKind.Comma,'"," between the mesh limits');
-  MaxPrimitives:=Limit('maxPrimitives');
+  MaxPrimitives:=Limit(WordMaxPrimitives);
   Expect(TGUSLTokenKind.RightParenthesis,'")" after the mesh limits');
-  while (Current.Text='clip_distances') or (Current.Text='cull_distances') do begin
-   Clip:=Current.Text='clip_distances';
+  while (Current.Text=WordClipDistances) or (Current.Text=WordCullDistances) do begin
+   Clip:=Current.Text=WordClipDistances;
    inc(fIndex);
    Expect(TGUSLTokenKind.LeftParenthesis,'"(" before the distance count');
    DistanceCount:=PositiveLiteral;
@@ -1951,7 +1952,7 @@ begin
  inc(fIndex);
  Signatures:=nil;
 
- if Current.Text='uniform' then begin
+ if Current.Text=WordUniform then begin
   inc(fIndex);
   Signature:=ReadSignature;
   Token:=Expect(TGUSLTokenKind.Identifier,'A subroutine uniform name');
@@ -2082,15 +2083,15 @@ begin
    TypeQualifiers;
    Token:=Expect(TGUSLTokenKind.Identifier,'The type of a parameter');
    Parameter:=TGUSLParameter(Node(TGUSLParameter.Create,Token.Position));
-   if (Token.Text='spirv_by_reference') or (Token.Text='spirv_literal') then begin
-    Parameter.SPIRVByReference:=Token.Text='spirv_by_reference';
-    Parameter.SPIRVLiteral:=Token.Text='spirv_literal';
+   if (Token.Text=WordSPIRVByReference) or (Token.Text=WordSPIRVLiteral) then begin
+    Parameter.SPIRVByReference:=Token.Text=WordSPIRVByReference;
+    Parameter.SPIRVLiteral:=Token.Text=WordSPIRVLiteral;
     Token:=Expect(TGUSLTokenKind.Identifier,'The SPIR-V operand type');
    end;
-   if ((Token.Text='in') or (Token.Text='out')) or (Token.Text='inout') then begin
-    if Token.Text='out' then begin
+   if ((Token.Text=WordIn) or (Token.Text=WordOut)) or (Token.Text=WordInOut) then begin
+    if Token.Text=WordOut then begin
      Parameter.Mode:=TGUSLParameterMode.Output;
-    end else if Token.Text='inout' then begin
+    end else if Token.Text=WordInOut then begin
      Parameter.Mode:=TGUSLParameterMode.InputOutput;
     end;
     ParameterConst:=Accept(TGUSLTokenKind.KeywordConst) or ParameterConst;
@@ -2102,7 +2103,7 @@ begin
    if ParameterConst and (Parameter.Mode<>TGUSLParameterMode.Input) then begin
     Fail(Parameter.Position,'Only an input parameter can be const');
    end;
-   Parameter.ResourceParameter:=((Token.Text='sampler') or (Token.Text='atomic_uint')) or
+   Parameter.ResourceParameter:=((Token.Text=WordSampler) or (Token.Text=WordAtomicUInt)) or
                                 TGUSLTextureType.Parse(Token.Text,Family,TextureType);
    if Parameter.ResourceParameter then begin
     if Parameter.Mode<>TGUSLParameterMode.Input then begin
@@ -2207,7 +2208,7 @@ begin
    Fail('Too many operands for '+string(result.Name));
   end;
   Token:=Current;
-  ExplicitID:=Token.Text='spirv_id';
+  ExplicitID:=Token.Text=WordSPIRVID;
   if ExplicitID then begin
    inc(fIndex);
    Expect(TGUSLTokenKind.LeftParenthesis,'"(" after spirv_id');
@@ -2296,7 +2297,7 @@ var First,Token:TGUSLToken;
 begin
 
  First:=Current;
- if First.Text='spirv_type' then begin
+ if First.Text=WordSPIRVType then begin
   Struct:=TGUSLStructDeclaration(Node(TGUSLStructDeclaration.Create,First.Position));
   Struct.SPIRVType:=ParseSPIRVSpecifier('Type');
   Token:=Expect(TGUSLTokenKind.Identifier,'The name of the SPIR-V type');
@@ -2307,7 +2308,7 @@ begin
   end;
   aModule.Structs[fStructCount]:=Struct;
   inc(fStructCount);
- end else if First.Text='spirv_execution_mode' then begin
+ end else if First.Text=WordSPIRVExecutionMode then begin
   Specifiers:=aModule.SPIRVModes;
   Count:=length(Specifiers);
   SetLength(Specifiers,Count+1);
@@ -2316,8 +2317,8 @@ begin
  end else begin
   Specifiers:=nil;
   Storage:=default(TGUSLSPIRVSpecifier);
-  while (Current.Text='spirv_storage_class') or (Current.Text='spirv_decorate') do begin
-   if Current.Text='spirv_storage_class' then begin
+  while (Current.Text=WordSPIRVStorageClass) or (Current.Text=WordSPIRVDecorate) do begin
+   if Current.Text=WordSPIRVStorageClass then begin
     if Storage.Name<>'' then begin
      Fail('A variable has only one storage class');
     end;
@@ -2330,9 +2331,9 @@ begin
   end;
   if Storage.Name='' then begin
    Token:=Expect(TGUSLTokenKind.Identifier,'in, out or spirv_storage_class');
-   if Token.Text='in' then begin
+   if Token.Text=WordIn then begin
     Storage.Name:='Input';
-   end else if Token.Text='out' then begin
+   end else if Token.Text=WordOut then begin
     Storage.Name:='Output';
    end else begin
     Fail(Token.Position,'A decorated variable needs in, out or spirv_storage_class');
@@ -2680,10 +2681,10 @@ begin
 
  Token:=Current;
 
- if (Token.Text='demote') and (PeekKind(1)=TGUSLTokenKind.Semicolon) then begin
+ if (Token.Text=WordDemote) and (PeekKind(1)=TGUSLTokenKind.Semicolon) then begin
   inc(fIndex,2);
   Call:=TGUSLCall(Node(TGUSLCall.Create,Token.Position));
-  Call.Name:='demote';
+  Call.Name:=WordDemote;
   result:=TGUSLExpressionStatement(Node(TGUSLExpressionStatement.Create,Token.Position));
   TGUSLExpressionStatement(result).Expression:=Call;
   exit;

@@ -38,7 +38,8 @@ uses SysUtils,
      GUSL.ShaderLanguage.Types,
      GUSL.ShaderLanguage.Lexer,
      GUSL.ShaderLanguage,
-     GUSL.Compiler.Driver;
+     GUSL.Compiler.Driver,
+     GUSL.Tools.Words;
 
 type { TGUSLFileModules }
 
@@ -150,6 +151,7 @@ end;
 procedure ShowHelp;
 begin
  writeln('Usage: guslc [options] <input.gusl | ->');
+ writeln('       guslc --dump-words=pascal    Write the standalone syntax-highlighting unit to stdout');
  writeln('  -target <spirv|metal|glsl>    Output format (default: SPIR-V, or inferred from -o)');
  writeln('  -V                           Generate Vulkan SPIR-V');
  writeln('  -o <file | ->                Output file; - writes raw bytes to stdout');
@@ -221,6 +223,7 @@ var Compiler:TGUSLCompiler;
     Issue:TGUSLDiagnostic;
     Source:TGUSLUTF8String;
     ExplicitTarget,Positional:boolean;
+    WordOutput:THandleStream;
 
  function NextValue:string;
  begin
@@ -235,6 +238,17 @@ var Compiler:TGUSLCompiler;
  end;
 
 begin
+
+ if (ParamCount=1) and (ParamStr(1)='--dump-words=pascal') then begin
+  WordOutput:=THandleStream.Create(TTextRec(Output).Handle);
+  try
+   GUSLWriteSyntaxHighlighting(WordOutput);
+  finally
+   FreeAndNil(WordOutput);
+  end;
+  result:=0;
+  exit;
+ end;
 
  Compiler:=TGUSLCompiler.Create;
  try
