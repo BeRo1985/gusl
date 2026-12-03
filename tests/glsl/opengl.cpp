@@ -321,8 +321,9 @@ static void dispatchBlockLayout(int version) {
     glDeleteShader(object);
 }
 
-static void dispatchNestedOrder(int version) {
-    GLuint object = shader(GL_COMPUTE_SHADER, std::to_string(version) + "-nested-order.comp");
+static void dispatchNestedOrder(int version, bool arguments) {
+    const std::string name = arguments ? "-nested-arguments.comp" : "-nested-order.comp";
+    GLuint object = shader(GL_COMPUTE_SHADER, std::to_string(version) + name);
     GLuint program = glCreateProgram();
     glAttachShader(program, object);
     link(program);
@@ -350,8 +351,8 @@ static void dispatchNestedOrder(int version) {
     glGetBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, sizeof(count), &count);
     glGetBufferSubData(GL_SHADER_STORAGE_BUFFER, 64, sizeof(columns), columns);
     glGetBufferSubData(GL_SHADER_STORAGE_BUFFER, 144, sizeof(rows), rows);
-    check(count == 55 && columns[2] == 21 && columns[5] == 34 && columns[8] == 55 &&
-          rows[3] == 13 && rows[6] == 21, "nested matrix storage orders");
+    check(count == (arguments ? 56u : 55u) && columns[2] == 21 && columns[5] == 34 &&
+          columns[8] == 55 && rows[3] == 13 && rows[6] == (arguments ? 42 : 21), name);
     glDeleteBuffers(2, buffers);
     glUseProgram(0);
     glDeleteProgram(program);
@@ -393,7 +394,9 @@ static void dispatchStorageInstances(int version) {
     }
     check(results[0] == 2 && results[1] == 4 && results[2] == 2, "storage block instance lengths");
     check(results[3] == 23 && results[4] == 2 && first[0] == 13 && second[0] == 31 && second[4] == 11,
-          "indexed storage block writes, atomic and inout");
+          "indexed storage block writes, atomic and inout: previous=" + std::to_string(results[3]) +
+          ", index=" + std::to_string(results[4]) + ", first=" + std::to_string(first[0]) +
+          ", second=" + std::to_string(second[0]) + ", tail=" + std::to_string(second[4]));
     check(results[5] == 43 && results[6] == 4, "multidimensional storage block binding order");
     glDeleteBuffers(4, banks);
     glDeleteBuffers(3, buffers);
@@ -834,7 +837,8 @@ int main() {
                 if (version >= 460 || extendedCounters) dispatchCounters(version);
                 dispatchRelational(version);
                 dispatchBlockLayout(version);
-                dispatchNestedOrder(version);
+                dispatchNestedOrder(version, false);
+                dispatchNestedOrder(version, true);
                 dispatchStorageInstances(version);
                 dispatchDefaultUniforms(version);
                 if (wideIntegers) dispatchWide(version);

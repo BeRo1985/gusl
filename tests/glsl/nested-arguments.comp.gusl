@@ -1,0 +1,38 @@
+struct Part {
+  mat2x3 basis;
+  float gain;
+};
+
+struct Group {
+  Part parts[2];
+};
+
+uniform(0,0) std140 {
+  Group columns;
+  layout(row_major) Group rows;
+} source;
+
+buffer(0,1) std430 Result {
+  uint count;
+  Group columns;
+  layout(row_major) Group rows;
+};
+
+void copyParts(out Part destination[2], Part values[2]) {
+  destination = values;
+}
+
+float replaceGain(inout Part part, float value) {
+  float previous = part.gain;
+  part.gain = value;
+  return previous;
+}
+
+kernel(1) void main() {
+  columns = source.rows;
+  copyParts(rows.parts, source.columns.parts);
+  uint index = globalID.x;
+  float previous = replaceGain(rows.parts[++index], 42.0);
+  columns.parts[index].basis[0].z = previous;
+  count = uint(columns.parts[index].gain) + index;
+}

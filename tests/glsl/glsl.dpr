@@ -154,6 +154,7 @@ begin
     Compile('relational.comp',LoadSource('../graphics/relational.comp.gusl'));
     Compile('block-layout.comp',LoadSource('../graphics/block-layout.comp.gusl'));
     Compile('nested-order.comp',LoadSource('../graphics/nested-order.comp.gusl'));
+    Compile('nested-arguments.comp',LoadSource('nested-arguments.comp.gusl'));
     Compile('storage-instances.comp',LoadSource('../graphics/storage-instances.comp.gusl'));
     Compile('counters.comp',LoadSource('counters.comp.gusl'));
     Check((length(Compiler.Reflection.AtomicCounters)=2) and (Compiler.Reflection.AtomicCounters[0].Offset=4) and

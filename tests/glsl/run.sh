@@ -34,7 +34,7 @@ for version in 140 150 330 400 410 420 430 440 450 460; do
     fi
     if (( version >= 430 )); then
         for shader in workgroup narrow subgroup ballot half-storage resources wide signed32 signed64 signed32-ssa swap-direct swap-ssa \
-                      module-swap-direct module-swap-ssa decompose relational default-uniforms block-layout nested-order storage-instances; do
+                      module-swap-direct module-swap-ssa decompose relational default-uniforms block-layout nested-order nested-arguments storage-instances; do
             glslangValidator -l "$version-$shader.comp"
         done
     fi

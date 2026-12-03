@@ -86,6 +86,14 @@ type { TGUSLGLSLWriter }
        fUniformInitializer:boolean;
        fPayloadNames:TStringList;
        fPayloadLayouts:TStringList;
+       fRowStructs:TList;
+       fRowConversions:TStringList;
+       fWrapperStart:TGUSLInt32;
+       function RegisterRowStruct(const aType:TGUSLType):boolean;
+       function RowStorage(const aExpression:TGUSLExpression):boolean;
+       function StorageType(const aType:TGUSLType;const aRows:boolean):TGUSLUTF8String;
+       function RowConversion(const aType:TGUSLType;const aLoad:boolean):TGUSLUTF8String;
+       function RowCall(const aCall:TGUSLCall;const aArguments:TGUSLUTF8String):TGUSLUTF8String;
        procedure RegisterPayload(const aStruct:TGUSLStructType);
        function MemberName(const aStruct:TGUSLStructType;const aIndex:TGUSLInt32):TGUSLUTF8String;
        function StageValue(const aVariable:TGUSLVariable;const aIndex:TGUSLUTF8String):TGUSLUTF8String;
@@ -97,7 +105,7 @@ type { TGUSLGLSLWriter }
        procedure Extension(const aName:string);
        function NameOf(const aVariable:TGUSLVariable):TGUSLUTF8String;
        function TypeName(const aType:TGUSLType):TGUSLUTF8String;
-       function Field(const aType:TGUSLType;const aName:TGUSLUTF8String):TGUSLUTF8String;
+       function Field(const aType:TGUSLType;const aName:TGUSLUTF8String;const aRows:boolean=false):TGUSLUTF8String;
        procedure Helper(const aSource:TGUSLUTF8String);
        function SelectFunction(const aType:TGUSLType):TGUSLUTF8String;
        function Arithmetic(const aOperation:TGUSLBinaryOperator;const aType:TGUSLType;
@@ -111,6 +119,7 @@ type { TGUSLGLSLWriter }
        function NarrowUpdate(const aTarget:TGUSLExpression;const aType:TGUSLType;const aOperator:TGUSLAssignmentOperator;
                              const aRightType:TGUSLType;const aValue:TGUSLUTF8String;const aPost:boolean):TGUSLUTF8String;
        function Expression(const aExpression:TGUSLExpression;const aTarget:boolean=false):TGUSLUTF8String;
+       function RawExpression(const aExpression:TGUSLExpression;const aTarget:boolean=false):TGUSLUTF8String;
        procedure Statement(const aStatement:TGUSLStatement);
        procedure WriteFunction(const aFunction:TGUSLFunction);
        procedure WriteResources;
@@ -171,6 +180,8 @@ begin
  fPayloadNames:=TStringList.Create;
  fPayloadNames.CaseSensitive:=true;
  fPayloadLayouts:=TStringList.Create;
+ fRowStructs:=TList.Create;
+ fRowConversions:=TStringList.Create;
  fOutput:=TStringList.Create;
  fHelpers:=TStringList.Create;
  fExtensions:=TStringList.Create;
@@ -178,6 +189,8 @@ end;
 
 destructor TGUSLGLSLWriter.Destroy;
 begin
+ FreeAndNil(fRowStructs);
+ FreeAndNil(fRowConversions);
  fPayloadNames.Free;
  fPayloadLayouts.Free;
  fOutput.Free;
@@ -397,16 +410,142 @@ begin
 
 end;
 
-function TGUSLGLSLWriter.Field(const aType:TGUSLType;const aName:TGUSLUTF8String):TGUSLUTF8String;
+// Block members with opposite matrix orders need distinct native struct types on OpenGL.
+function TGUSLGLSLWriter.StorageType(const aType:TGUSLType;const aRows:boolean):TGUSLUTF8String;
+begin
+ if (aRows and aType.IsStruct) and (fRowStructs.IndexOf(aType.Struct)>=0) then begin
+  result:='gusl_row_'+TypeName(aType.WithoutArrays)+aType.ArraySuffix;
+ end else begin
+  result:=TypeName(aType);
+ end;
+end;
+
+function TGUSLGLSLWriter.Field(const aType:TGUSLType;const aName:TGUSLUTF8String;const aRows:boolean):TGUSLUTF8String;
 begin
  if aType.ArrayLength<>0 then begin
   if length(aType.InnerLengths)>0 then begin
    NeedVersion(fProgram.EntryPoint,430,'Arrays of arrays');
   end;
-  result:=TypeName(aType.WithoutArrays)+' '+aName+aType.ArraySuffix;
+  result:=StorageType(aType.WithoutArrays,aRows)+' '+aName+aType.ArraySuffix;
  end else begin
-  result:=TypeName(aType)+' '+aName;
+  result:=StorageType(aType,aRows)+' '+aName;
  end;
+end;
+
+// Emit nested physical types before the blocks that refer to them.
+function TGUSLGLSLWriter.RegisterRowStruct(const aType:TGUSLType):boolean;
+var Index:TGUSLInt32;
+begin
+
+ if not aType.IsStruct then begin
+  result:=aType.Matrix;
+  exit;
+ end;
+ result:=fRowStructs.IndexOf(aType.Struct)>=0;
+ if result then begin
+  exit;
+ end;
+
+ for Index:=0 to aType.Struct.Count-1 do begin
+  if RegisterRowStruct(aType.Struct[Index]^.MemberType) then begin
+   result:=true;
+  end;
+ end;
+ if result then begin
+  fRowStructs.Add(aType.Struct);
+  Line('struct '+StorageType(aType.WithoutArrays,true)+' {');
+  for Index:=0 to aType.Struct.Count-1 do begin
+   Line(' '+Field(aType.Struct[Index]^.MemberType,MemberName(aType.Struct,Index),true)+';');
+  end;
+  Line('};');
+ end;
+
+end;
+
+// Only an address inside a row-major buffer has a physical struct type.
+function TGUSLGLSLWriter.RowStorage(const aExpression:TGUSLExpression):boolean;
+var Target:TGUSLExpression;
+    Member:TGUSLMember;
+    Variable:TGUSLVariable;
+    DirectRows:boolean;
+begin
+
+ result:=false;
+ if (not aExpression.ExpressionType.IsStruct) or (fRowStructs.IndexOf(aExpression.ExpressionType.Struct)<0) then begin
+  exit;
+ end;
+ Target:=aExpression;
+ DirectRows:=false;
+ while (Target is TGUSLMember) or (Target is TGUSLIndex) do begin
+  if Target is TGUSLMember then begin
+   Member:=TGUSLMember(Target);
+   Target:=Member.Target;
+   if Target.ExpressionType.IsStruct and Target.ExpressionType.Struct.InterfaceBlock then begin
+    DirectRows:=Target.ExpressionType.Struct[Member.MemberIndex]^.MemberType.RowMajorStorage;
+   end;
+  end else begin
+   Target:=TGUSLIndex(Target).Target;
+  end;
+ end;
+
+ if Target is TGUSLNameExpression then begin
+  Variable:=TGUSLNameExpression(Target).Variable;
+  if assigned(Variable) and (Variable.Kind in [TGUSLVariableKind.Buffer,TGUSLVariableKind.UniformBuffer]) then begin
+   if Variable.DirectBlock then begin
+    result:=DirectRows;
+   end else begin
+    result:=Variable.BlockRowMajor;
+   end;
+  end;
+ end;
+
+end;
+
+// Convert a whole value once at the buffer boundary. Indexed field accesses stay native.
+function TGUSLGLSLWriter.RowConversion(const aType:TGUSLType;const aLoad:boolean):TGUSLUTF8String;
+var Element:TGUSLType;
+    Name,Body,Source,Member:TGUSLUTF8String;
+    Index:TGUSLInt32;
+begin
+
+ if aLoad then begin
+  Name:='gusl_unpack_';
+ end else begin
+  Name:='gusl_pack_';
+ end;
+ Name:=Name+IntToStr(fRowStructs.IndexOf(aType.Struct));
+ Element:=aType;
+ while Element.ArrayLength>0 do begin
+  Name:=Name+'_'+IntToStr(Element.ArrayLength);
+  Element:=Element.ElementType;
+ end;
+ result:=Name;
+ if fRowConversions.IndexOf(string(Name))>=0 then begin
+  exit;
+ end;
+ fRowConversions.Add(string(Name));
+ Body:=StorageType(aType,not aLoad)+' '+Name+'('+Field(aType,'v',aLoad)+') {'+#10+
+       ' '+Field(aType,'r',not aLoad)+';'+#10;
+
+ if aType.ArrayLength>0 then begin
+  Body:=Body+' for(int i=0;i<'+IntToStr(aType.ArrayLength)+';++i) r[i]='+RowConversion(aType.ElementType,aLoad)+'(v[i]);'+#10;
+ end else begin
+  for Index:=0 to aType.Struct.Count-1 do begin
+   Member:=MemberName(aType.Struct,Index);
+   Source:='v.'+Member;
+   Element:=aType.Struct[Index]^.MemberType;
+   if Element.IsStruct and (fRowStructs.IndexOf(Element.Struct)>=0) then begin
+    Source:=RowConversion(Element,aLoad)+'('+Source+')';
+   end;
+   Body:=Body+' r.'+Member+'='+Source+';'+#10;
+  end;
+ end;
+ Helper(Body+' return r;'+#10+'}');
+ if not aLoad then begin
+  Helper(TypeName(aType)+' '+Name+'_store(out '+Field(aType,'target',true)+','+Field(aType,'value')+
+         ') { target='+Name+'(value); return value; }');
+ end;
+
 end;
 
 procedure TGUSLGLSLWriter.Helper(const aSource:TGUSLUTF8String);
@@ -595,6 +734,92 @@ begin
 
 end;
 
+// GLSL copies out and inout arguments back to the original lvalue after the call.
+// The wrapper accepts that lvalue directly, including any index expression with side effects.
+function TGUSLGLSLWriter.RowCall(const aCall:TGUSLCall;const aArguments:TGUSLUTF8String):TGUSLUTF8String;
+var Callee:TGUSLFunction;
+    Parameter:TGUSLParameter;
+    Index:TGUSLInt32;
+    Adapt,Rows:boolean;
+    Name,Parameters,Arguments,Body,WriteBack,Invoke,Value,Local,Qualifier:TGUSLUTF8String;
+begin
+
+ Callee:=aCall.Callee;
+ Name:='gusl_rows_'+IntToStr(Callee.Number);
+ Adapt:=false;
+ for Index:=0 to length(aCall.Arguments)-1 do begin
+  if (Callee.Parameters[Index].Mode<>TGUSLParameterMode.Input) and RowStorage(aCall.Arguments[Index]) then begin
+   Name:=Name+'_'+IntToStr(Index);
+   Adapt:=true;
+  end;
+ end;
+ Invoke:=Callee.EmitName;
+ if not Adapt then begin
+  if assigned(aCall.Selector) then begin
+   Invoke:=Invoke+'['+Expression(aCall.Selector)+']';
+  end;
+  result:=Invoke+'('+aArguments+')';
+  exit;
+ end;
+
+ Parameters:='';
+ Arguments:='';
+ Body:='';
+ WriteBack:='';
+ for Index:=0 to length(aCall.Arguments)-1 do begin
+  Parameter:=Callee.Parameters[Index];
+  if Index>0 then begin
+   Parameters:=Parameters+',';
+   Arguments:=Arguments+',';
+  end;
+  case Parameter.Mode of
+   TGUSLParameterMode.Output:begin
+    Qualifier:='out ';
+   end;
+   TGUSLParameterMode.InputOutput:begin
+    Qualifier:='inout ';
+   end;
+   else begin
+    Qualifier:='';
+   end;
+  end;
+  Value:='p'+IntToStr(Index);
+  Rows:=(Qualifier<>'') and RowStorage(aCall.Arguments[Index]);
+  Parameters:=Parameters+Qualifier+Field(Parameter.ParameterType,Value,Rows);
+  if Rows then begin
+   Local:='v'+IntToStr(Index);
+   Body:=Body+' '+Field(Parameter.ParameterType,Local);
+   if Parameter.Mode=TGUSLParameterMode.InputOutput then begin
+    Body:=Body+'='+RowConversion(Parameter.ParameterType,true)+'('+Value+')';
+   end;
+   Body:=Body+';'+#10;
+   WriteBack:=WriteBack+' '+Value+'='+RowConversion(Parameter.ParameterType,false)+'('+Local+');'+#10;
+   Value:=Local;
+  end;
+  Arguments:=Arguments+Value;
+ end;
+
+ // Subroutine arrays retain their dynamic selector at the original call site.
+ result:=Name+'('+aArguments;
+ if assigned(aCall.Selector) then begin
+  Parameters:=Parameters+',int selector';
+  Invoke:=Invoke+'[selector]';
+  result:=result+',int('+Expression(aCall.Selector)+')';
+ end;
+ result:=result+')';
+ Invoke:=Invoke+'('+Arguments+');'+#10;
+ if not Callee.ReturnType.IsVoid then begin
+  Invoke:=Field(Callee.ReturnType,'value')+'='+Invoke;
+  WriteBack:=WriteBack+' return value;'+#10;
+ end;
+ Body:=TypeName(Callee.ReturnType)+' '+Name+'('+Parameters+') {'+#10+Body+' '+Invoke+WriteBack+'}';
+ if fOutput.IndexOf(string(Body))<0 then begin
+  fOutput.Insert(fWrapperStart,string(Body));
+  inc(fWrapperStart);
+ end;
+
+end;
+
 function TGUSLGLSLWriter.Call(const aCall:TGUSLCall):TGUSLUTF8String;
 var Index,OffsetIndex:TGUSLInt32;
     Arguments,Name,Selection,Component,ValueType:TGUSLUTF8String;
@@ -623,7 +848,7 @@ var Index,OffsetIndex:TGUSLInt32;
 
 begin
  if aCall.Kind=TGUSLCallKind.ArrayLength then begin
-  result:=Expression(aCall.Arguments[0])+'.length()';
+  result:=RawExpression(aCall.Arguments[0])+'.length()';
   exit;
  end else if aCall.Kind=TGUSLCallKind.AtomicCounter then begin
   NeedVersion(aCall,420,'Atomic counter operations');
@@ -783,10 +1008,8 @@ begin
    Name:=aCall.Name;
   end;
   TGUSLCallKind.Function_:begin
-   Name:=aCall.Callee.EmitName;
-   if assigned(aCall.Selector) then begin
-    Name:=Name+'['+Expression(aCall.Selector)+']';
-   end;
+   result:=RowCall(aCall,Arguments);
+   exit;
   end;
   TGUSLCallKind.Construct:begin
    Name:=TypeName(aCall.ExpressionType);
@@ -988,7 +1211,16 @@ begin
 
 end;
 
+// Convert a physical aggregate when its value is consumed.
 function TGUSLGLSLWriter.Expression(const aExpression:TGUSLExpression;const aTarget:boolean):TGUSLUTF8String;
+begin
+ result:=RawExpression(aExpression,aTarget);
+ if (not aTarget) and RowStorage(aExpression) then begin
+  result:=RowConversion(aExpression.ExpressionType,true)+'('+result+')';
+ end;
+end;
+
+function TGUSLGLSLWriter.RawExpression(const aExpression:TGUSLExpression;const aTarget:boolean):TGUSLUTF8String;
 var Literal:TGUSLLiteral;
     Variable:TGUSLVariable;
     Assignment:TGUSLAssignment;
@@ -1101,6 +1333,11 @@ begin
   end;
  end else if aExpression is TGUSLAssignment then begin
   Assignment:=TGUSLAssignment(aExpression);
+  if RowStorage(Assignment.Target) then begin
+   result:=RowConversion(Assignment.Target.ExpressionType,false)+'_store('+Expression(Assignment.Target,true)+','+
+           Expression(Assignment.Value)+')';
+   exit;
+  end;
   if Assignment.Operator_<>TGUSLAssignmentOperator.Assign then begin
    CheckValueType(Assignment,Assignment.Target.ExpressionType);
   end;
@@ -1134,7 +1371,7 @@ begin
  end else if aExpression is TGUSLMember then begin
   Member:=TGUSLMember(aExpression);
   if Member.MemberIndex>=0 then begin
-   result:=Expression(Member.Target)+'.'+MemberName(Member.Target.ExpressionType.Struct,Member.MemberIndex);
+   result:=RawExpression(Member.Target)+'.'+MemberName(Member.Target.ExpressionType.Struct,Member.MemberIndex);
    exit;
   end;
   Swizzle:='';
@@ -1151,7 +1388,7 @@ begin
    result:=Expression(Member.Target)+'.'+Swizzle;
   end;
  end else if aExpression is TGUSLIndex then begin
-  result:=Expression(TGUSLIndex(aExpression).Target)+'['+Expression(TGUSLIndex(aExpression).Index)+']';
+  result:=RawExpression(TGUSLIndex(aExpression).Target)+'['+Expression(TGUSLIndex(aExpression).Index)+']';
   Variable:=GUSLResourceVariable(aExpression);
   if (assigned(Variable) and (Variable.Kind=TGUSLVariableKind.UniformBuffer)) and
      ((Variable.DescriptorLength<>0) and not Variable.DirectBlock) then begin
@@ -1523,10 +1760,26 @@ var LayoutIndex:TGUSLInt32;
    if Qualifiers<>'' then begin
     Qualifiers:='layout('+Qualifiers+') ';
    end;
-   Line(' '+Qualifiers+Field(Member^.MemberType,MemberName(aVariable.VariableType.Struct,Index))+';');
+   Line(' '+Qualifiers+Field(Member^.MemberType,MemberName(aVariable.VariableType.Struct,Index),Member^.MemberType.RowMajorStorage)+';');
    PreviousEnd:=Member^.BlockOffset+GUSLBlockSize(Member^.MemberType,aVariable.BlockLayout);
   end;
 
+ end;
+
+ procedure RegisterBlock(const aVariable:TGUSLVariable);
+ var Index:TGUSLInt32;
+     Member:PGUSLStructMember;
+ begin
+  if aVariable.DirectBlock then begin
+   for Index:=0 to aVariable.VariableType.Struct.Count-1 do begin
+    Member:=aVariable.VariableType.Struct[Index];
+    if Member^.MemberType.RowMajorStorage then begin
+     RegisterRowStruct(Member^.MemberType);
+    end;
+   end;
+  end else if aVariable.BlockRowMajor then begin
+   RegisterRowStruct(aVariable.VariableType);
+  end;
  end;
 
  function MemoryAccess(const aVariable:TGUSLVariable):TGUSLUTF8String;
@@ -1586,6 +1839,14 @@ begin
   if (not StructType.InterfaceBlock) and (fPayloadNames.Values[string(StructType.Name)]='') then begin
    WriteStruct(StructType);
   end;
+ end;
+ for Variable in fProgram.Descriptors do begin
+  if Variable.Kind=TGUSLVariableKind.UniformBuffer then begin
+   RegisterBlock(Variable);
+  end;
+ end;
+ for Variable in fProgram.Buffers do begin
+  RegisterBlock(Variable);
  end;
 
  for Variable in fProgram.UniformValues do begin
@@ -1664,9 +1925,9 @@ begin
     BlockFields(Variable);
     Line('} '+Name+Size+';');
    end else if Size='' then begin
-    Line(Value+Field(Variable.VariableType,Name)+'; };');
+    Line(Value+Field(Variable.VariableType,Name,Variable.BlockRowMajor)+'; };');
    end else begin
-    Line(Value+Field(Variable.VariableType,'data')+'; } '+Name+Size+';');
+    Line(Value+Field(Variable.VariableType,'data',Variable.BlockRowMajor)+'; } '+Name+Size+';');
    end;
   end else begin
    NeedVersion(Variable,420,'Storage images');
@@ -1703,7 +1964,7 @@ begin
   if Variable.DirectBlock then begin
    BlockFields(Variable);
   end else begin
-   Line(' '+TypeName(Variable.VariableType)+' data[];');
+   Line(' '+StorageType(Variable.VariableType,Variable.BlockRowMajor)+' data[];');
   end;
   Line('} gusl_buf'+IntToStr(Variable.Binding)+Size+';');
  end;
@@ -2057,9 +2318,11 @@ begin
  InsertAt:=fOutput.Count;
 
  for ShaderFunction in fProgram.Functions do begin
+  fWrapperStart:=fOutput.Count;
   WriteFunction(ShaderFunction);
  end;
 
+ fWrapperStart:=fOutput.Count;
  WriteEntry;
 
  // The function bodies determine which uniforms, helpers and extension directives precede them.
