@@ -938,7 +938,10 @@ begin
   Compiler.ModuleSource:=Library_.Resolve;
   Source:=LoadSource('bda.comp.gusl');
   Reject(Compiler,Source,'BufferDeviceAddress');
-  for Version:=low(Version) to high(Version) do begin
+  Compiler.Capabilities:=[TGUSLCapability.BufferDeviceAddress];
+  Compiler.Version:=TGUSLSPIRVVersion.SPIRV10;
+  Reject(Compiler,Source,'SPIR-V 1.3');
+  for Version:=TGUSLSPIRVVersion.SPIRV13 to high(Version) do begin
    Compiler.Version:=Version;
    Compiler.Capabilities:=[TGUSLCapability.BufferDeviceAddress];
    Compile(Compiler,Source,TGUSLTarget.SPIRV);

@@ -12,9 +12,10 @@ fpc -B -O3 -Fu"$root/src" -Fu"$root/externals/pasdblstrutils/src" -Fi"$root/src"
 
 for module in "$work"/*.spv; do
     case "$module" in
-        *.0.spv) env=vulkan1.1 ;;
-        *.1.spv) env=vulkan1.1spv1.4 ;;
-        *.2.spv) env=vulkan1.2 ;;
+        *.0.spv) env=vulkan1.0 ;;
+        *.1.spv) env=vulkan1.1 ;;
+        *.2.spv) env=vulkan1.1spv1.4 ;;
+        *.3.spv) env=vulkan1.2 ;;
         *) env=vulkan1.3 ;;
     esac
     spirv-val --target-env "$env" "$module"

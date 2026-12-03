@@ -147,6 +147,9 @@ try {
   notify('workspace/didChangeConfiguration', { settings: { modulePaths: ['modules'], target: 'glsl', glslVersion: 140 } });
   await query('documentSymbol', uri);
   assert.match(diagnostics.get(uri).diagnostics[0].message, /GLSL|OpenGL/i);
+  notify('workspace/didChangeConfiguration', { settings: { modulePaths: ['modules'], target: 'spirv', spirvVersion: '1.0' } });
+  await query('documentSymbol', uri);
+  assert.match(diagnostics.get(uri).diagnostics[0].message, /SPIR-V 1\.4/);
   notify('workspace/didChangeConfiguration', { settings: { modulePaths: ['modules'], target: 'spirv', spirvVersion: '1.6' } });
   await query('documentSymbol', uri);
   assert.deepEqual(diagnostics.get(uri).diagnostics, []);

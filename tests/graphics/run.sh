@@ -14,17 +14,23 @@ trap 'rm -rf -- "$work"' EXIT
 fpc -B -O3 -Fu"$root/src" -Fu"$root/externals/pasdblstrutils/src" -Fi"$root/src" -FU"$work" -FE"$work" "$graphics_dir/graphics.dpr"
 "$work/graphics" "$graphics_dir" "$work"
 
-environments=(vulkan1.1 vulkan1.1spv1.4 vulkan1.2 vulkan1.3)
+environments=(vulkan1.0 vulkan1.1 vulkan1.1spv1.4 vulkan1.2 vulkan1.3)
 for index in "${!environments[@]}"; do
-  stages=(vertex fragment samplefrag samplecomp control textures wide atomics64 tables storage-instances storage-runtime storage-lanes
-          bda bdawide bdanodes bdamatrix bdanarrow bdanarrowwide bdashort bdashortwide bdaatomic64 bdavertex)
+  stages=(vertex fragment samplefrag samplecomp control textures wide atomics64 tables storage-instances storage-runtime storage-lanes)
   if (( index >= 1 )); then
+    stages+=(bda bdawide bdanodes bdamatrix bdanarrow bdanarrowwide bdashort bdashortwide bdaatomic64 bdavertex)
+  fi
+  if (( index >= 2 )); then
     stages+=(task mesh direct blockvert blockfrag lines points primitivefrag bdamesh bdahit)
   fi
   for stage in "${stages[@]}"; do
     spirv-val --target-env "${environments[$index]}" "$work/$stage$index.spv"
   done
 done
+spirv-dis "$work/wide0.spv" -o "$work/wide0.spvasm"
+grep -q 'OpDecorate .* BufferBlock$' "$work/wide0.spvasm"
+grep -q 'OpDecorate .* Block$' "$work/wide0.spvasm"
+if grep -q 'SPV_KHR_storage_buffer_storage_class' "$work/wide0.spvasm"; then exit 1; fi
 spirv-val --target-env vulkan1.1 "$work/std140.spv"
 spirv-val --target-env vulkan1.1 "$work/params.frag.spv"
 glslangValidator "$work/params.frag"
@@ -93,7 +99,7 @@ glslangValidator "$work/atomics64.comp"
 glslangValidator "$work/tables.comp"
 if [[ ${1:-} == --vulkan ]]; then
   "${CXX:-c++}" -std=c++17 -O2 "$graphics_dir/vulkan.cpp" -lvulkan -o "$work/vulkan"
-  "$work/vulkan" "$work/bda2.spv" "$work/bdawide2.spv" "$work/storage-instances2.spv" "$work/storage-runtime2.spv" "$work/storage-lanes2.spv" "$work/vulkan-readback.comp.spv" "$work/vulkan-instructions.comp.spv" "$work/import-edit.comp.spv"
+  "$work/vulkan" "$work/bda3.spv" "$work/bdawide3.spv" "$work/storage-instances3.spv" "$work/storage-runtime3.spv" "$work/storage-lanes3.spv" "$work/vulkan-readback.comp.spv" "$work/vulkan-instructions.comp.spv" "$work/import-edit.comp.spv"
 fi
 metal_check='
   failed=0

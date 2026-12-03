@@ -52,13 +52,17 @@ uses SysUtils;
 
 function GUSLSetTargetVersion(const aCompiler:TGUSLCompiler;const aTarget:TGUSLTarget;const aVersion:TGUSLUInt32):boolean;
 var GLSLVersion:TGUSLGLSLVersion;
+    SPIRVVersion:TGUSLSPIRVVersion;
 begin
  result:=false;
  case aTarget of
   TGUSLTarget.SPIRV:begin
-   if (aVersion>=13) and (aVersion<=16) then begin
-    aCompiler.Version:=TGUSLSPIRVVersion(aVersion-13);
-    result:=true;
+   for SPIRVVersion:=low(SPIRVVersion) to high(SPIRVVersion) do begin
+    if TGUSLUInt32(GUSLSPIRVVersions[SPIRVVersion])=aVersion then begin
+     aCompiler.Version:=SPIRVVersion;
+     result:=true;
+     exit;
+    end;
    end;
   end;
   TGUSLTarget.GLSL:begin

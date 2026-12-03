@@ -155,7 +155,7 @@ begin
  writeln('  -o <file | ->                Output file; - writes raw bytes to stdout');
  writeln('  -I<dir>, -I <dir>            Search for imported <module>.gusl files');
  writeln('  -S <stage>, -stage <stage>   Check the stage declared by the source');
- writeln('  --target-env <environment>   vulkan1.1/1.2/1.3/1.4 or spirv1.3/1.4/1.5/1.6');
+ writeln('  --target-env <environment>   vulkan1.0/1.1/1.2/1.3/1.4 or spirv1.0/1.3/1.4/1.5/1.6');
  writeln('  --glsl-version <version>     Desktop GLSL version, e.g. 140 or 460');
  writeln('  --glsl-compatibility         Enable the desktop GLSL compatibility profile');
  writeln('  --msl-argument-buffers       Use Metal argument buffers');
@@ -193,7 +193,9 @@ end;
 // Vulkan environments select the SPIR-V version normally associated with that environment.
 function ParseEnvironment(const aName:string):TGUSLUInt32;
 begin
- if (aName='vulkan1.1') or (aName='spirv1.3') then begin
+ if (aName='vulkan1.0') or (aName='spirv1.0') then begin
+  result:=10;
+ end else if (aName='vulkan1.1') or (aName='spirv1.3') then begin
   result:=13;
  end else if aName='spirv1.4' then begin
   result:=14;

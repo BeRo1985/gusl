@@ -73,6 +73,13 @@ int main(int argc, char **argv) {
     assert(gusl_add_module(compiler, "palette", palette, module_size) == GUSL_OK);
     free(palette);
 
+    assert(gusl_set_target_version(compiler, GUSL_SPIRV, 10) == GUSL_OK);
+    assert(gusl_set_target_version(compiler, GUSL_SPIRV, 11) == GUSL_INVALID_ARGUMENT);
+    assert(gusl_compile(compiler, GUSL_SPIRV, source, source_size) == GUSL_OK);
+    const uint32_t *words = gusl_output(compiler, &size);
+    assert(words && size >= 20 && words[1] == 0x00010000);
+    assert(gusl_set_target_version(compiler, GUSL_SPIRV, 14) == GUSL_OK);
+
     const uint32_t targets[] = {GUSL_SPIRV, GUSL_METAL, GUSL_GLSL};
     const char *outputs[] = {"api.spv", "api.metal", "api.glsl"};
     for (size_t index = 0; index < sizeof(targets) / sizeof(targets[0]); ++index) {

@@ -29,7 +29,7 @@
 unit GUSL.ShaderLanguage.SPIRV;
 {$i GUSL.inc}
 
-// Writes a checked graphics, compute or ray tracing stage as SPIR-V 1.3 to 1.6 for Vulkan.
+// Writes a checked graphics, compute or ray tracing stage as SPIR-V 1.0 or 1.3 through 1.6 for Vulkan.
 // Each module has one entry point with its stage's execution model, modes and interfaces.
 // A compute workgroup with a specialized size uses WorkgroupSize for compatibility with Vulkan 1.1.
 // Descriptors retain their checked set and binding. Buffer and push layouts come from GUSL.ShaderLanguage.Layout.
@@ -305,6 +305,7 @@ const // The numbers of the instructions written
       SpvImageOperandsVolatileTexel=$800;
       SpvDecorationSpecID=1;
       SpvDecorationBlock=2;
+      SpvDecorationBufferBlock=3;
       SpvDecorationRowMajor=4;
       SpvDecorationColMajor=5;
       SpvDecorationArrayStride=6;
@@ -1472,9 +1473,36 @@ end;
 // Declare the capability once in the SPIR-V module.
 procedure TGUSLSPIRVModule.Capability(const aCapability:TGUSLUInt32);
 var ID:TGUSLUInt32;
+    Index,MinimumVersion:TGUSLInt32;
+    Extensions:TGUSLUTF8String;
 begin
 
  if not Known('capability '+TGUSLUTF8String(IntToStr(aCapability)),ID) then begin
+
+  // Some capabilities entered core in 1.3. On 1.0 select their extension when one exists.
+  if fVersion=TGUSLSPIRVVersion.SPIRV10 then begin
+   Index:=GUSLRegistryOperand('Capability','',aCapability);
+   if Index>=0 then begin
+    Extensions:=GUSLRegistryEnums[Index].Extensions;
+    MinimumVersion:=GUSLRegistryEnums[Index].Version;
+    case aCapability of
+     SpvCapabilityPhysicalStorageBufferAddresses,SpvCapabilityVulkanMemoryModel,SpvCapabilityVulkanMemoryModelDeviceScope,
+     SpvCapabilityCooperativeMatrixKHR,5297,6026:begin
+      // The physical storage, memory model, cooperative matrix, subgroup partition and rotate extensions require 1.3.
+      MinimumVersion:=13;
+      Extensions:='';
+     end;
+     else begin
+     end;
+    end;
+    if (MinimumVersion>10) and (Extensions='') then begin
+     raise EGUSLError.Create(string(GUSLRegistryEnums[Index].Name)+' requires SPIR-V 1.'+IntToStr(MinimumVersion mod 10)+' or newer');
+    end;
+    if MinimumVersion=13 then begin
+     Extension(GUSLRegistryNext(Extensions));
+    end;
+   end;
+  end;
 
   Remember('capability '+TGUSLUTF8String(IntToStr(aCapability)),aCapability);
   Append(fCapabilities,SpvOpCapability,[aCapability]);
@@ -1649,6 +1677,7 @@ type { TGUSLSPIRVPointer }
        // The global variables of the buffers, of the push constants, of the shared arrays, the spec constants, the
        // built-ins read, and the global variables the entry point lists
        fBufferIDs:TGUSLSPIRVIDs;
+       fBufferStorage:TGUSLUInt32;
        fDescriptorIDs:TGUSLSPIRVIDs;
        fPushID:TGUSLUInt32;
        fSharedIDs:TGUSLSPIRVIDs;
@@ -1732,6 +1761,11 @@ begin
  inherited Create;
  fProgram:=aProgram;
  fOptions:=aProgram.Options;
+ if fOptions.Version=TGUSLSPIRVVersion.SPIRV10 then begin
+  fBufferStorage:=SpvStorageUniform;
+ end else begin
+  fBufferStorage:=SpvStorageStorageBuffer;
+ end;
  fSingleInvocationWorkgroup:=aProgram.EntryPoint.Stage=TGUSLStage.Compute;
  for Extent in aProgram.EntryPoint.KernelSizes do begin
   if assigned(Extent.Spec) or (Extent.Value<>1) then begin
@@ -2503,7 +2537,7 @@ begin
    TGUSLVariableKind.Buffer:begin
     result.Layout:=Variable.BlockLayout;
     result.LaidOut:=true;
-    result.Storage:=SpvStorageStorageBuffer;
+    result.Storage:=fBufferStorage;
     result.PointerType:=Variable.VariableType;
     result.MemoryQualifiers:=Variable.MemoryQualifiers;
     result.ID:=fBufferIDs[Variable.Slot];
@@ -2579,7 +2613,7 @@ begin
   if (assigned(Variable) and (Variable.Kind=TGUSLVariableKind.Buffer)) and (Variable.DescriptorLength<>0) then begin
    result.Layout:=Variable.BlockLayout;
    result.LaidOut:=true;
-   result.Storage:=SpvStorageStorageBuffer;
+   result.Storage:=fBufferStorage;
    result.PointerType:=Variable.VariableType;
    result.MemoryQualifiers:=Variable.MemoryQualifiers;
    if not (TGUSLIndex(aExpression).Index is TGUSLLiteral) then begin
@@ -2609,11 +2643,11 @@ begin
    if Variable.Kind=TGUSLVariableKind.Output then begin
     result:=StagePointer(Variable.VariableType,Variable.Slot,Index);
    end else if Variable.Kind=TGUSLVariableKind.Buffer then begin
-    result.Storage:=SpvStorageStorageBuffer;
+    result.Storage:=fBufferStorage;
     result.MemoryQualifiers:=Variable.MemoryQualifiers;
     result.LaidOut:=true;
     result.Layout:=Variable.BlockLayout;
-    result.ID:=Result_(SpvOpAccessChain,fModule.TypePointer(SpvStorageStorageBuffer,fModule.TypeOf(Variable.VariableType,true,result.Layout)),
+    result.ID:=Result_(SpvOpAccessChain,fModule.TypePointer(result.Storage,fModule.TypeOf(Variable.VariableType,true,result.Layout)),
                        [fBufferIDs[Variable.Slot],fModule.ConstantInt(0),Index]);
    end else begin
     result.Storage:=SpvStorageWorkgroup;
@@ -5366,8 +5400,11 @@ begin
    fModule.MemberDecorate(Block,0,SpvDecorationOffset,[0]);
    MemberCount:=1;
   end;
-  fModule.Decorate(Block,SpvDecorationBlock,[]);
-
+  if fBufferStorage=SpvStorageUniform then begin
+   fModule.Decorate(Block,SpvDecorationBufferBlock,[]);
+  end else begin
+   fModule.Decorate(Block,SpvDecorationBlock,[]);
+  end;
   DecorateMatrix(Block,Variable);
 
   // Access and memory qualifiers cover every field in a directly declared storage block.
@@ -5389,7 +5426,7 @@ begin
   if (Variable.DescriptorLength<0) and (fOptions.Version<TGUSLSPIRVVersion.SPIRV15) then begin
    fModule.Extension('SPV_EXT_descriptor_indexing');
   end;
-  fBufferIDs[Index]:=fModule.GlobalVariable(fModule.DescriptorType(Block,Variable.DescriptorLength),SpvStorageStorageBuffer);
+  fBufferIDs[Index]:=fModule.GlobalVariable(fModule.DescriptorType(Block,Variable.DescriptorLength),fBufferStorage);
   fModule.Decorate(fBufferIDs[Index],SpvDecorationDescriptorSet,[TGUSLUInt32(Variable.DescriptorSet)]);
   fModule.Decorate(fBufferIDs[Index],SpvDecorationBinding,[TGUSLUInt32(Variable.DescriptorBinding)]);
   fModule.Name(fBufferIDs[Index],Variable.Name);
@@ -6069,6 +6106,9 @@ end;
 function GUSLSPIRVVersionWord(const aVersion:TGUSLSPIRVVersion):TGUSLUInt32;
 begin
  case aVersion of
+  TGUSLSPIRVVersion.SPIRV10:begin
+   result:=$00010000;
+  end;
   TGUSLSPIRVVersion.SPIRV13:begin
    result:=$00010300;
   end;

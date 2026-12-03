@@ -63,7 +63,13 @@ capability and can be repeated. Vulkan shaders can declare additional instructio
 storage classes, decorations and execution modes by their SPIR-V names or numbers.
 See the [Vulkan SPIR-V declarations](LANGUAGE.md#vulkan-spir-v-declarations) for examples.
 
-The default output is SPIR-V 1.3. An explicit `-target` selects the backend. The suffixes
+The default output is SPIR-V 1.3. For Vulkan 1.0 use `--target-env vulkan1.0` or
+`--target-env spirv1.0`. Pascal hosts select `Compiler.Version:=TGUSLSPIRVVersion.SPIRV10`
+and C hosts call `gusl_set_target_version(compiler, GUSL_SPIRV, 10)`. The 1.0 writer uses
+`Uniform` storage with `BufferBlock` for storage buffers, so ordinary vertex, fragment
+and compute shaders can use them on a core Vulkan 1.0 device.
+
+An explicit `-target` selects the backend. The suffixes
 `.metal` and `.glsl` on `-o` also select those backends when the target is implicit.
 With file input, omitting `-o` replaces its last extension with the target suffix. Use `-`
 for stdin or stdout. Diagnostics go to stderr. Exit status is 0 for success, 1 for a shader

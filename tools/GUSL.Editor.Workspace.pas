@@ -209,6 +209,7 @@ var Root,Pattern,RelativeName,SearchPath,ModuleName:string;
      PushLimit:TGUSLInt64;
      Capability:TGUSLCapability;
      GLSLVersion:TGUSLGLSLVersion;
+     SPIRVVersion:TGUSLSPIRVVersion;
      Caps:TJSONArray;
      CapIndex:integer;
  begin
@@ -224,8 +225,11 @@ var Root,Pattern,RelativeName,SearchPath,ModuleName:string;
    end;
   end;
   Version:=aSettings.Get('spirvVersion','');
-  if (length(Version)=3) and (copy(Version,1,2)='1.') and (Version[3] in ['3'..'6']) then begin
-   fOptions.Version:=TGUSLSPIRVVersion(ord(Version[3])-ord('3'));
+  for SPIRVVersion:=low(SPIRVVersion) to high(SPIRVVersion) do begin
+   if Version=('1.'+IntToStr(GUSLSPIRVVersions[SPIRVVersion] mod 10)) then begin
+    fOptions.Version:=SPIRVVersion;
+    break;
+   end;
   end;
   for GLSLVersion:=low(GLSLVersion) to high(GLSLVersion) do begin
    if aSettings.Get('glslVersion',0)=GUSLGLSLVersions[GLSLVersion] then begin

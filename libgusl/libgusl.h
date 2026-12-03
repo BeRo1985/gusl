@@ -77,7 +77,7 @@ GUSL_API gusl_compiler *GUSL_CALL gusl_compiler_create(void);
 GUSL_API void GUSL_CALL gusl_compiler_destroy(gusl_compiler *compiler);
 
 /* Setters return a gusl_status. Flags replace the entire mask (initially zero).
-   For SPIR-V, version is 13, 14, 15 or 16. For GLSL use 140, 150, 330, 400,
+   For SPIR-V, version is 10, 13, 14, 15 or 16. For GLSL use 140, 150, 330, 400,
    410, 420, 430, 440, 450 or 460. Defaults are SPIR-V 1.3 and GLSL 1.40. */
 GUSL_API int32_t GUSL_CALL gusl_set_flags(gusl_compiler *compiler, uint32_t flags);
 /* A positive byte budget enables automatic parameter storage. An exact fit uses push

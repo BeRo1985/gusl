@@ -382,16 +382,20 @@ type
 const GUSLGLSLVersions:array[TGUSLGLSLVersion] of TGUSLInt32=(140,150,330,400,410,420,430,440,450,460);
 
 type
-     // The versions of SPIR-V written: 1.3 for Vulkan 1.1, 1.4 for Vulkan 1.1 with the extension, 1.5 for Vulkan 1.2,
-     // 1.6 for Vulkan 1.3
+     // Vulkan 1.0 uses SPIR-V 1.0, Vulkan 1.1 uses 1.3 or 1.4 with the extension,
+     // Vulkan 1.2 uses 1.5 and Vulkan 1.3 uses 1.6.
      TGUSLSPIRVVersion=
       (
+       SPIRV10,
        SPIRV13,
        SPIRV14,
        SPIRV15,
        SPIRV16
       );
 
+const GUSLSPIRVVersions:array[TGUSLSPIRVVersion] of TGUSLInt32=(10,13,14,15,16);
+
+type
      // What a device can do beyond the core, each a feature of Vulkan: arithmetic of 8- and 16-bit integers and of
      // halves, 8- and 16-bit types in storage buffers, the basic, arithmetic, shuffle and ballot operations of
      // subgroups, and the packed integer dot products
@@ -1573,6 +1577,9 @@ end;
 function GUSLVersionText(const aVersion:TGUSLSPIRVVersion):TGUSLUTF8String;
 begin
  case aVersion of
+  TGUSLSPIRVVersion.SPIRV10:begin
+   result:='SPIR-V 1.0';
+  end;
   TGUSLSPIRVVersion.SPIRV13:begin
    result:='SPIR-V 1.3';
   end;

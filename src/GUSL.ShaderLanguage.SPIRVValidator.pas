@@ -30,7 +30,7 @@ unit GUSL.ShaderLanguage.SPIRVValidator;
 {$i GUSL.inc}
 
 // The validator of the SPIR-V the shading language writes, of its own, for the instructions that output uses:
-//  - the head: the magic number, a version from 1.3 to 1.6, the bound of the IDs, the schema nought;
+//  - the head: the magic number, version 1.0 or 1.3 through 1.6, the bound of the IDs, the schema nought;
 //  - every instruction as long as it says and none past the end, every instruction one it knows;
 //  - the sections in their order: capabilities, extensions, imports, the one memory model, entry points, their
 //    modes, names, decorations, types, constants and global variables, functions;
@@ -83,6 +83,7 @@ const // What decorations an ID has
       DecorationNonReadable=128;
       DecorationLayout=256;
       DecorationLocation=512;
+      DecorationBufferBlock=1024;
 
 // How the operands of an instruction are made, false for an instruction it does not know: T a result type, R a
 // result ID, I an ID, L a literal word, S a string, and after the last a * repeating it to the end and a ? for one
@@ -498,7 +499,7 @@ var Bound,Opcode,Count,Position,Section,LastSection,Operand,ShapeIndex,FunctionN
     Shape_:Char;
     Repeating,InFunction,InBlock,FirstBlock,AfterParameters,SeenMemoryModel,Found:boolean;
     PendingMerge,CurrentLabel:TGUSLUInt32;
-    HasPhi,PhiAllowed:boolean;
+    HasPhi,PhiAllowed,StorageBuffer:boolean;
     RayStage,WorkgroupStage,MeshStage,SeenTopology,SeenVertices,SeenPrimitives:boolean;
     HasFragmentOperations,EarlyTests,PostDepthCoverage:boolean;
     ReferenceIDs:TGUSLInt32DynamicArray;
@@ -769,8 +770,8 @@ begin
 
   Version:=aWords[1];
 
-  if ((Version<$00010300) or (Version>$00010600)) or ((Version and $ff0000ff)<>0) then begin
-   Fail('No version of SPIR-V from 1.3 to 1.6');
+  if (Version<>$00010000) and (((Version<$00010300) or (Version>$00010600)) or ((Version and $ff0000ff)<>0)) then begin
+   Fail('Expected SPIR-V 1.0 or 1.3 through 1.6');
    exit;
   end;
 
@@ -1075,6 +1076,13 @@ begin
       SpvDecorationBlock:begin
        Definitions[Target].Decorations:=Definitions[Target].Decorations or DecorationBlock;
       end;
+      SpvDecorationBufferBlock:begin
+       if Version>=$00010400 then begin
+        Fail('BufferBlock requires SPIR-V 1.3 or earlier');
+        exit;
+       end;
+       Definitions[Target].Decorations:=Definitions[Target].Decorations or DecorationBufferBlock;
+      end;
       SpvDecorationBinding:begin
        Definitions[Target].Decorations:=Definitions[Target].Decorations or DecorationBinding;
       end;
@@ -1124,6 +1132,11 @@ begin
      end;
     end;
     SpvOpTypePointer:begin
+     if ((Version=$00010000) and (aWords[Position+2]=SpvStorageStorageBuffer)) and
+        ((Extensions.IndexOf('SPV_KHR_storage_buffer_storage_class')<0) and (Extensions.IndexOf('SPV_KHR_variable_pointers')<0)) then begin
+      Fail('StorageBuffer pointers require SPV_KHR_storage_buffer_storage_class in SPIR-V 1.0');
+      exit;
+     end;
      if (aWords[Position+2]=SpvStoragePhysicalStorageBuffer) and
          not HasCapability(SpvCapabilityPhysicalStorageBufferAddresses) then begin
       Fail('A physical storage pointer requires PhysicalStorageBufferAddresses');
@@ -1191,13 +1204,16 @@ begin
       ID:=Definitions[ID].BaseVariable;
      end;
 
-     if (ID<>0) and (Definitions[ID].Storage=SpvStorageStorageBuffer) then begin
-
+     StorageBuffer:=false;
+     if (ID<>0) and (Definitions[ID].Storage in [SpvStorageStorageBuffer,SpvStorageUniform]) then begin
       Pointee:=aWords[Definitions[Definitions[ID].ResultType].Word+3];
       if Definitions[Pointee].Opcode in [SpvOpTypeArray,SpvOpTypeRuntimeArray] then begin
        Pointee:=aWords[Definitions[Pointee].Word+2];
       end;
+      StorageBuffer:=(Definitions[ID].Storage=SpvStorageStorageBuffer) or ((Definitions[Pointee].Decorations and DecorationBufferBlock)<>0);
+     end;
 
+     if StorageBuffer then begin
       if (not (Opcode in [SpvOpLoad,SpvOpAtomicLoad])) and ((Definitions[Pointee].Decorations and DecorationNonWritable)<>0) then begin
        Fail('Instruction '+IntToStr(InstructionCount)+' writes to a buffer that is not written');
        exit;
@@ -1214,8 +1230,8 @@ begin
 
       if ((Definitions[Target].Opcode<>SpvOpTypePointer) or
           ((aWords[Definitions[Target].Word+2]<>SpvStoragePhysicalStorageBuffer) and (aWords[Definitions[Target].Word+2]<>SpvStorageImage))) and
-         ((ID=0) or ((Definitions[ID].Storage<>SpvStorageTaskPayloadWorkgroupEXT) and
-          not (Definitions[ID].Storage in [SpvStorageStorageBuffer,SpvStorageWorkgroup]))) then begin
+         ((not StorageBuffer) and ((ID=0) or ((Definitions[ID].Storage<>SpvStorageTaskPayloadWorkgroupEXT) and
+          (Definitions[ID].Storage<>SpvStorageWorkgroup)))) then begin
        Fail('Instruction '+IntToStr(InstructionCount)+' is an atomic operation outside buffers and shared arrays');
        exit;
       end;
@@ -1545,6 +1561,10 @@ begin
 
    Definition:=@Definitions[Index];
 
+   if (Definition^.Decorations and (DecorationBlock or DecorationBufferBlock))=(DecorationBlock or DecorationBufferBlock) then begin
+    Fail('A structure cannot have both Block and BufferBlock');
+    exit;
+   end;
    case Definition^.Opcode of
     SpvOpVariable:begin
      Pointee:=aWords[Definitions[Definition^.ResultType].Word+3];
@@ -1555,7 +1575,9 @@ begin
 
      case Definition^.Storage of
       SpvStorageUniform,SpvStorageStorageBuffer,SpvStoragePushConstant:begin
-       if (Definitions[Pointee].Opcode<>SpvOpTypeStruct) or ((Definitions[Pointee].Decorations and DecorationBlock)=0) then begin
+       if (Definitions[Pointee].Opcode<>SpvOpTypeStruct) or
+          (((Definitions[Pointee].Decorations and DecorationBlock)=0) and
+           ((Definition^.Storage<>SpvStorageUniform) or ((Definitions[Pointee].Decorations and DecorationBufferBlock)=0))) then begin
         Fail('The variable '+IntToStr(Index)+' of a buffer or of the push constants is no block');
         exit;
        end;
@@ -1615,7 +1637,7 @@ begin
     SpvOpTypeRuntimeArray:begin
      Pointee:=aWords[Definition^.Word+2];
      if ((Definition^.Decorations and DecorationArrayStride)=0) and
-        (((Definitions[Pointee].Decorations and DecorationBlock)=0) and (Definitions[Pointee].Opcode<>4163)) and
+        (((Definitions[Pointee].Decorations and (DecorationBlock or DecorationBufferBlock))=0) and (Definitions[Pointee].Opcode<>4163)) and
        not (Definitions[Pointee].Opcode in [SpvOpTypeImage,SpvOpTypeSampler,SpvOpTypeSampledImage]) then begin
       Fail('The runtime array '+IntToStr(Index)+' has no stride');
       exit;

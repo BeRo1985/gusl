@@ -1372,7 +1372,7 @@ begin
     SetLength(fProgram.fRequiredCapabilities,Count+1);
     fProgram.fRequiredCapabilities[Count]:=GUSLRegistryEnums[Index].Code;
    end;
-   if (GUSLRegistryEnums[Index].Version=0) or (GUSLRegistryEnums[Index].Version>(13+ord(fOptions.Version))) then begin
+   if (GUSLRegistryEnums[Index].Version=0) or (GUSLRegistryEnums[Index].Version>GUSLSPIRVVersions[fOptions.Version]) then begin
     Extensions:=GUSLRegistryEnums[Index].Extensions;
     Selected:=GUSLRegistryNext(Extensions);
     if Selected<>'' then begin
@@ -1389,7 +1389,7 @@ begin
  end;
 
  // When KHR and vendor spellings share a number, prefer the extension of the enabled capability.
- if (aVersion=0) or (aVersion>(13+ord(fOptions.Version))) then begin
+ if (aVersion=0) or (aVersion>GUSLSPIRVVersions[fOptions.Version]) then begin
   Extensions:=aExtensions;
   if Extensions<>'' then begin
    if (Selected='') or (pos(','+Selected+',',','+Extensions+',')=0) then begin

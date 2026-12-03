@@ -23,6 +23,15 @@ spirv-dis cli.spv -o cli.spvasm
 grep -q 'OpPhi' cli.spvasm
 glslangValidator -S frag cli.glsl
 
+./guslc --target-env vulkan1.0 -S vert "$root/tests/graphics/triangle.vert.gusl" -o vertex10.spv
+./guslc --target-env spirv1.0 -S frag --ssa -I"$testdir/imports" "$testdir/color.frag.gusl" -o fragment10.spv
+for module in vertex10 fragment10; do
+    spirv-val --target-env vulkan1.0 "$module.spv"
+    spirv-dis "$module.spv" -o "$module.spvasm"
+    grep -Fxq '; Version: 1.0' "$module.spvasm"
+done
+grep -q 'OpPhi' fragment10.spvasm
+
 ./guslc -V --params-as-push-constants -I"$testdir/imports" "$testdir/color.frag.gusl" -o push.spv
 spirv-val --target-env vulkan1.1 push.spv
 spirv-dis push.spv -o push.spvasm
