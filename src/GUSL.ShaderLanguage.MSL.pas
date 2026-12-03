@@ -981,7 +981,7 @@ end;
 
 function TGUSLMSLWriter.Call(const aCall:TGUSLCall):TGUSLUTF8String;
 // Target names in enumeration order.
-const Names:array[TGUSLBuiltinCode] of TGUSLUTF8String=
+const Names:array[TGUSLBuiltinCode.Sin..TGUSLBuiltinCode.BooleanMix] of TGUSLUTF8String=
        (
         'sin',
         'cos',

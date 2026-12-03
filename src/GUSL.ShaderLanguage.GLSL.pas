@@ -1973,6 +1973,10 @@ begin
   NeedVersion(fProgram.EntryPoint,420,'Early fragment tests');
   Line('layout(early_fragment_tests) in;');
  end;
+ if fProgram.EntryPoint.PostDepthCoverage then begin
+  Extension('GL_ARB_post_depth_coverage');
+  Line('layout(post_depth_coverage) in;');
+ end;
  if fProgram.EntryPoint.OriginUpperLeft or fProgram.EntryPoint.PixelCenterInteger then begin
   if fVersion<150 then begin
    Extension('GL_ARB_fragment_coord_conventions');

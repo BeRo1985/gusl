@@ -138,7 +138,7 @@ var Blocks:TGUSLSSABlocks;
  begin
 
   // Unknown instructions conservatively retain every local or result they might mention.
-  if not GUSLSPIRVOperandShape(aOpcode,Shape) then begin
+  if not GUSLSPIRVInstructionShape(aWords,aOffset,aCount,Shape) then begin
    for Operand:=1 to aCount-1 do begin
     Pin(aWords[aOffset+Operand]);
    end;

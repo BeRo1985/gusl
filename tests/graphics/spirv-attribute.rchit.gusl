@@ -1,0 +1,6 @@
+spirv_storage_class(HitAttributeKHR) vec2 barycentrics;
+rayPayload in vec2 hit;
+
+closestHit void main() {
+  hit = barycentrics;
+}

@@ -45,6 +45,7 @@ struct Storage {
     Vertex input[4];
     Vertex output[4];
     uint32_t counters[3];
+    std::array<uint32_t, 128> instructions;
 };
 
 static_assert(sizeof(Vertex) == 16 && offsetof(Storage, output) == 64 && offsetof(Storage, counters) == 128);
@@ -142,7 +143,8 @@ static void storageInstances(vk::PhysicalDevice physical, vk::Device device, uin
 }
 
 static void test(vk::PhysicalDevice physical, uint32_t family, const char* pairs, const char* wide,
-                 const char* fixed, const char* runtime, const char* lanes, bool int64) {
+                 const char* fixed, const char* runtime, const char* lanes, const char* subgroupAtomic,
+                 const char* instructions, bool int64) {
     const float priority = 1.0f;
     const vk::DeviceQueueCreateInfo queueInfo({}, family, 1, &priority);
     vk::PhysicalDeviceBufferDeviceAddressFeatures addresses(true);
@@ -159,6 +161,37 @@ static void test(vk::PhysicalDevice physical, uint32_t family, const char* pairs
     features.shaderInt64 = int64;
     features.shaderStorageBufferArrayDynamicIndexing = enabled.runtimeDescriptorArray;
     vk::DeviceCreateInfo deviceInfo({}, queueInfo);
+    const auto properties = physical.getProperties2<vk::PhysicalDeviceProperties2, vk::PhysicalDeviceSubgroupProperties>();
+    const auto& subgroup = properties.get<vk::PhysicalDeviceSubgroupProperties>();
+    const auto operations = vk::SubgroupFeatureFlagBits::eVote | vk::SubgroupFeatureFlagBits::eQuad;
+    std::vector<const char*> extensions;
+    vk::PhysicalDeviceShaderAtomicFloatFeaturesEXT floating;
+    vk::PhysicalDeviceShaderClockFeaturesKHR clocks;
+    bool partition = false;
+    for (const auto& available : physical.enumerateDeviceExtensionProperties()) {
+        if (std::strcmp(available.extensionName, VK_NV_SHADER_SUBGROUP_PARTITIONED_EXTENSION_NAME) == 0) {
+            partition = !!(subgroup.supportedOperations & vk::SubgroupFeatureFlagBits::ePartitionedNV);
+            if (partition) extensions.push_back(VK_NV_SHADER_SUBGROUP_PARTITIONED_EXTENSION_NAME);
+        }
+        if (std::strcmp(available.extensionName, VK_KHR_SHADER_CLOCK_EXTENSION_NAME) == 0) {
+            const auto clockFeatures = physical.getFeatures2<vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceShaderClockFeaturesKHR>();
+            clocks = clockFeatures.get<vk::PhysicalDeviceShaderClockFeaturesKHR>();
+            clocks.pNext = addresses.pNext;
+            addresses.pNext = &clocks;
+            extensions.push_back(VK_KHR_SHADER_CLOCK_EXTENSION_NAME);
+        }
+        if (std::strcmp(available.extensionName, VK_EXT_SHADER_ATOMIC_FLOAT_EXTENSION_NAME) != 0) continue;
+        const auto atomics = physical.getFeatures2<vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceShaderAtomicFloatFeaturesEXT>();
+        if (atomics.get<vk::PhysicalDeviceShaderAtomicFloatFeaturesEXT>().shaderBufferFloat32AtomicAdd &&
+            (subgroup.supportedStages & vk::ShaderStageFlagBits::eCompute) && (subgroup.supportedOperations & operations) == operations &&
+            subgroup.subgroupSize >= 4) {
+            floating.shaderBufferFloat32AtomicAdd = true;
+            floating.pNext = addresses.pNext;
+            addresses.pNext = &floating;
+            extensions.push_back(VK_EXT_SHADER_ATOMIC_FLOAT_EXTENSION_NAME);
+        }
+    }
+    deviceInfo.setPEnabledExtensionNames(extensions);
     deviceInfo.pNext = &addresses;
     deviceInfo.pEnabledFeatures = &features;
     auto device = physical.createDeviceUnique(deviceInfo);
@@ -226,6 +259,31 @@ static void test(vk::PhysicalDevice physical, uint32_t family, const char* pairs
     } else {
         std::puts("Vulkan BDA: optional uint64 dispatch skipped (shaderInt64 unavailable)");
     }
+    if (floating.shaderBufferFloat32AtomicAdd) {
+        data.input[0].x = 0.0f;
+        std::memcpy(mapped, &data.input[0].x, sizeof(float));
+        dispatch(subgroupAtomic, 1, &base, sizeof(base));
+        std::memcpy(&data.input[0].x, mapped, sizeof(float));
+        if (data.input[0].x != 32.0f) throw std::runtime_error("Subgroup/float atomic readback mismatch");
+        std::puts("Vulkan subgroup vote, quad swap and FP32 atomic add: read back 32");
+    } else {
+        std::puts("Vulkan subgroup/float atomic readback skipped (device features)");
+    }
+    if (partition && int64 && clocks.shaderDeviceClock && clocks.shaderSubgroupClock &&
+        (subgroup.supportedStages & vk::ShaderStageFlagBits::eCompute) && subgroup.subgroupSize == 32) {
+        const auto address = base + offsetof(Storage, instructions);
+        dispatch(instructions, 1, &address, sizeof(address));
+        std::memcpy(&data, mapped, sizeof(data));
+        for (uint32_t lane = 0; lane < 32; ++lane) {
+            const auto expected = (lane & 1u) ? 0xaaaaaaaau : 0x55555555u;
+            if (data.instructions[lane] != expected || data.instructions[32 + lane] != 17u)
+                throw std::runtime_error("SPIR-V instruction partition or arithmetic readback mismatch");
+        }
+        std::printf("Vulkan instructions: 32 partition masks matched, subgroup/device clock sample bits %08x/%08x\n",
+                    data.instructions[64], data.instructions[96]);
+    } else {
+        std::puts("Vulkan partition and shader clock readback skipped (device features or subgroup width)");
+    }
     device->unmapMemory(*memory);
     if (enabled.runtimeDescriptorArray) {
         storageInstances(physical, *device, family, fixed, runtime, enabled.shaderStorageBufferArrayNonUniformIndexing ? lanes : nullptr);
@@ -235,7 +293,7 @@ static void test(vk::PhysicalDevice physical, uint32_t family, const char* pairs
 }
 
 int main(int argc, char** argv) {
-    if (argc != 6) return 2;
+    if (argc != 8) return 2;
     try {
         const vk::ApplicationInfo app("GUSL device address test", 1, nullptr, 0, VK_API_VERSION_1_2);
         auto instance = vk::createInstanceUnique({{}, &app});
@@ -246,7 +304,7 @@ int main(int argc, char** argv) {
             const auto families = physical.getQueueFamilyProperties();
             for (uint32_t family = 0; family < families.size(); ++family) {
                 if (families[family].queueFlags & vk::QueueFlagBits::eCompute) {
-                    test(physical, family, argv[1], argv[2], argv[3], argv[4], argv[5],
+                    test(physical, family, argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7],
                          features.get<vk::PhysicalDeviceFeatures2>().features.shaderInt64);
                     return 0;
                 }

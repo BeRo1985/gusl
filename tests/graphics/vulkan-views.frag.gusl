@@ -1,0 +1,14 @@
+sampler2D(0,0) planes[];
+sampler2DArray(0,0) layers[];
+samplerCube(0,0) cubes[];
+uimage2D(0,1) readonly counts;
+iimage2D(0,2) writeonly totals;
+out(0) vec4 color;
+
+fragment post_depth_coverage void main() {
+  uint slot = uint(fragCoord.x);
+  color = sample(planes[slot], vec2(0.5)) + sample(layers[slot + 1u], vec3(0.5));
+  color += sample(cubes[slot + 2u], vec3(1,0,0));
+  ivec2 pixel = ivec2(fragCoord.xy);
+  imageStore(totals, pixel, ivec4(imageLoad(counts, pixel)) + ivec4(sampleMaskIn[0]));
+}

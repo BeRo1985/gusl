@@ -59,7 +59,9 @@ guslc -target metal -o scene.metal scene.frag.gusl
 Each invocation compiles one source file. The source declares its shader stage. The optional
 `-S` or `-stage` checks that declaration. Imports are resolved beside the main source and
 then in the `-I` directories, in command-line order. `-capability <name>` enables one device
-capability and can be repeated.
+capability and can be repeated. Vulkan shaders can declare additional instructions, types,
+storage classes, decorations and execution modes by their SPIR-V names or numbers.
+See the [Vulkan SPIR-V declarations](LANGUAGE.md#vulkan-spir-v-declarations) for examples.
 
 The default output is SPIR-V 1.3. An explicit `-target` selects the backend. The suffixes
 `.metal` and `.glsl` on `-o` also select those backends when the target is implicit.

@@ -1,0 +1,12 @@
+mesh(1) points(maxVertices=1,maxPrimitives=1) clip_distances(2) cull_distances(1) void main() {
+  setMeshOutputs(1u, 1u);
+  meshPosition[0] = vec4(0,0,0,1);
+  meshPointSize[0] = 1.0;
+  meshClipDistance[0][1] = 1.0;
+  meshCullDistance[0][0] = 0.5;
+  primitiveIndices[0] = 0u;
+  primitiveID[0] = int(drawID);
+  primitiveLayer[0] = 2;
+  primitiveViewportIndex[0] = 0;
+  primitiveCull[0] = false;
+}

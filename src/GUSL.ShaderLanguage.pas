@@ -85,7 +85,8 @@ type // How a kernel may use a buffer
        StorageImage,
        InputAttachment,
        UniformTexelBuffer,
-       StorageTexelBuffer
+       StorageTexelBuffer,
+       SPIRVResource
       );
 
      { TGUSLBlockMemberInfo }
@@ -417,6 +418,8 @@ type // How a kernel may use a buffer
        property GLSLCompatibility:boolean read fOptions.GLSLCompatibility write fOptions.GLSLCompatibility;
        property MSLArgumentBuffers:boolean read fOptions.MSLArgumentBuffers write fOptions.MSLArgumentBuffers;
        property Capabilities:TGUSLCapabilities read fOptions.Capabilities write fOptions.Capabilities;
+       property SPIRVCapabilities:TGUSLUInt32DynamicArray read fOptions.SPIRVCapabilities write fOptions.SPIRVCapabilities;
+       function EnableSPIRVCapability(const aName:TGUSLUTF8String):boolean;
        property ModuleSource:TGUSLModuleSource read fOptions.ModuleSource write fOptions.ModuleSource;
        property DebugNames:boolean read fOptions.DebugNames write fOptions.DebugNames;
        property OptimizeAST:boolean read fOptions.OptimizeAST write fOptions.OptimizeAST;
@@ -594,6 +597,11 @@ begin
  result:=fWorkgroupSize[aIndex];
 end;
 
+function TGUSLCompiler.EnableSPIRVCapability(const aName:TGUSLUTF8String):boolean;
+begin
+ result:=GUSLEnableSPIRVCapability(fOptions,aName);
+end;
+
 function TGUSLReflection.IndexOfBinding(const aName:TGUSLUTF8String):TGUSLInt32;
 var Index:TGUSLInt32;
 begin
@@ -725,6 +733,7 @@ var Index,Count:TGUSLInt32;
     InputCount,OutputCount:TGUSLInt32;
     Info:TGUSLStageVariableInfo;
     RayInfo:TGUSLRayInterfaceInfo;
+    Decoration:TGUSLSPIRVSpecifier;
     Module:TGUSLModule;
     Reference:TGUSLBufferReferenceDeclaration;
 
@@ -963,6 +972,28 @@ begin
   Binding^.Access:=TGUSLAccess.ReadOnly;
   Binding^.MemoryQualifiers:=Variable.MemoryQualifiers;
   case Variable.Kind of
+   TGUSLVariableKind.SPIRVGlobal:begin
+    Binding^.Kind:=TGUSLBindingKind.SPIRVResource;
+    Binding^.ElementTypeName:=Variable.VariableType.WithoutArrays.Name;
+    Binding^.DescriptorDimensions:=copy(Variable.InnerLengths);
+    if length(Variable.InnerLengths)>0 then begin
+     Binding^.DescriptorLength:=1;
+     for Count in Variable.InnerLengths do begin
+      if Binding^.DescriptorLength>(high(TGUSLInt32) div Count) then begin
+       raise EGUSLError.CreateAt(Variable.Position,'Descriptor array exceeds the supported range',Variable.Module);
+      end;
+      Binding^.DescriptorLength:=Binding^.DescriptorLength*Count;
+     end;
+    end;
+    Binding^.Access:=TGUSLAccess.ReadWrite;
+    for Decoration in Variable.SPIRVDecorations do begin
+     if Decoration.Name='NonWritable' then begin
+      Binding^.Access:=TGUSLAccess.ReadOnly;
+     end else if Decoration.Name='NonReadable' then begin
+      Binding^.Access:=TGUSLAccess.WriteOnly;
+     end;
+    end;
+   end;
    TGUSLVariableKind.UniformBuffer:begin
     Binding^.Kind:=TGUSLBindingKind.UniformBuffer;
     Binding^.GLSLBlockName:=GUSLGLSLBlockName(aProgram.EntryPoint.Stage,Variable);

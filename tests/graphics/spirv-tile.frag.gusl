@@ -1,0 +1,14 @@
+spirv_type(OpTypeImage, float, TileImageDataEXT, 0, 0, 0, 2, Unknown) Tile;
+spirv_decorate(Location, 0) spirv_storage_class(TileImageEXT) Tile attachment;
+spirv_instruction(OpColorAttachmentReadEXT) vec4 tileColor(Tile image);
+spirv_type(OpTypeImage, float, "2D", 0, 0, 0, 1, Unknown) Plane;
+spirv_decorate(DescriptorSet, 0) spirv_decorate(Binding, 3) spirv_storage_class(UniformConstant) Plane probe;
+spirv_instruction(OpImageQueryLevels) int mipCount(Plane image);
+sampler2D(0,4) base;
+spirv_execution_mode(NonCoherentColorAttachmentReadEXT);
+spirv_execution_mode(OriginUpperLeft);
+out(0) vec4 color;
+
+fragment void main() {
+  color = tileColor(attachment) + sample(base, vec2(0.5)) * float(mipCount(probe));
+}

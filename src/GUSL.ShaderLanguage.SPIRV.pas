@@ -52,6 +52,7 @@ uses SysUtils,
      Classes,
      Math,
      GUSL.Types,
+     GUSL.SPIRV.Registry,
      GUSL.ShaderLanguage.Lexer,
      GUSL.ShaderLanguage.Types,
      GUSL.ShaderLanguage.Syntax,
@@ -212,6 +213,11 @@ const // The numbers of the instructions written
       SpvOpMemoryBarrier=225;
       SpvOpAtomicExchange=229;
       SpvOpAtomicCompareExchange=230;
+      SpvOpAtomicLoad=227;
+      SpvOpAtomicStore=228;
+      SpvOpAtomicFMinEXT=5614;
+      SpvOpAtomicFMaxEXT=5615;
+      SpvOpAtomicFAddEXT=6035;
       SpvOpAtomicIAdd=234;
       SpvOpAtomicSMin=236;
       SpvOpAtomicUMin=237;
@@ -496,6 +502,7 @@ type TGUSLSPIRVIDs=TGUSLUInt32DynamicArray;
        procedure AppendString(var aSection:TGUSLSPIRVSection;const aOpcode:TGUSLUInt32;const aBefore:array of TGUSLUInt32;const aText:TGUSLUTF8String;const aAfter:array of TGUSLUInt32);
        function Known(const aKey:TGUSLUTF8String;out aID:TGUSLUInt32):boolean;
        procedure Remember(const aKey:TGUSLUTF8String;const aID:TGUSLUInt32);
+       function InternSPIRVType(const aOpcode:TGUSLUInt32;const aOperands:array of TGUSLUInt32):TGUSLUInt32;
       public
        constructor Create(const aVersion:TGUSLSPIRVVersion;const aDebugNames:boolean); reintroduce;
        destructor Destroy; override;
@@ -519,6 +526,7 @@ type TGUSLSPIRVIDs=TGUSLUInt32DynamicArray;
        function TypeRuntimeArray(const aElement:TGUSLType;const aLayout:TGUSLBlockLayout=TGUSLBlockLayout.STD430):TGUSLUInt32;
        function TypeArray(const aElement:TGUSLUInt32;const aLength:TGUSLUInt32):TGUSLUInt32;
        function TypeCooperativeMatrix(const aComponent,aRows,aColumns,aUse:TGUSLUInt32):TGUSLUInt32;
+       function SpecifierWords(const aSpec:TGUSLSPIRVSpecifier;const aPrefix:TGUSLInt32=0):TGUSLWords;
        // Whether a type is a half or a vector of halves, and whether a value is an integer constant other than nought
        function IsHalfType(const aID:TGUSLUInt32):boolean;
        function IsNonZeroConstant(const aID:TGUSLUInt32):boolean;
@@ -541,6 +549,7 @@ type TGUSLSPIRVIDs=TGUSLUInt32DynamicArray;
        procedure Capability(const aCapability:TGUSLUInt32);
        procedure Extension(const aName:TGUSLUTF8String);
        procedure EntryPoint(const aModel:TGUSLUInt32;const aFunction:TGUSLUInt32;const aName:TGUSLUTF8String;const aInterface:TGUSLSPIRVIDs);
+       procedure AppendExecutionMode(const aOpcode:TGUSLUInt32;const aOperands:TGUSLWords);
        procedure ExecutionMode(const aFunction,aMode:TGUSLUInt32;const aOperands:array of TGUSLUInt32);
        // A function into the functions: its head, the variables at the start of its first block, its body, its end
        procedure AddFunction(const aHead,aVariables,aBody:TGUSLSPIRVSection);
@@ -777,6 +786,28 @@ begin
  result:=TypeScalar(TGUSLBase.UInt);
 end;
 
+// Native resources and spirv_type declarations can refer to an identical opaque type.
+function TGUSLSPIRVModule.InternSPIRVType(const aOpcode:TGUSLUInt32;const aOperands:array of TGUSLUInt32):TGUSLUInt32;
+var Key:TGUSLUTF8String;
+    Operand:TGUSLUInt32;
+    Words:TGUSLWords;
+begin
+ Key:='spirv type '+TGUSLUTF8String(IntToStr(aOpcode));
+ for Operand in aOperands do begin
+  Key:=Key+' '+TGUSLUTF8String(IntToStr(Operand));
+ end;
+ if not Known(Key,result) then begin
+  result:=NewID;
+  SetLength(Words,1+length(aOperands));
+  Words[0]:=result;
+  if length(aOperands)>0 then begin
+   Move(aOperands[0],Words[1],length(aOperands)*SizeOf(Operand));
+  end;
+  Append(fGlobals,aOpcode,Words);
+  Remember(Key,result);
+ end;
+end;
+
 // Interns the sampled or storage image type with its scalar, dimension, array and depth operands.
 function TGUSLSPIRVModule.TextureType(const aKind:TGUSLVariableKind;const aTexture:TGUSLTextureType;const aFormat:TGUSLImageFormat):TGUSLUInt32;
 const Dimensions:array[TGUSLTextureShape] of TGUSLUInt32=(1,2,3,1,3,1,1,5,6,6,0,0,4);
@@ -804,6 +835,10 @@ begin
  end;
  if aKind=TGUSLVariableKind.StorageImage then begin
   Key:=Key+' '+IntToStr(ord(aFormat));
+  if aFormat in [TGUSLImageFormat.R64UI,TGUSLImageFormat.R64I] then begin
+   Extension('SPV_EXT_shader_image_int64');
+   Capability(5016); // Int64ImageEXT
+  end;
   if GUSLImageFormatSPIRV[aFormat] in [6..20,25..29,34..39] then begin
    Capability(49); // StorageImageExtendedFormats
   end;
@@ -812,21 +847,24 @@ begin
   end;
  end;
  if not Known(Key,result) then begin
-  result:=NewID;
   case aKind of
    TGUSLVariableKind.StorageImage:begin
-    Scalar:=TypeScalar(GUSLImageFormatBase(aFormat));
-    Append(fGlobals,SpvOpTypeImage,[result,Scalar,Dimensions[aTexture.Shape],0,ord(aTexture.Arrayed),ord(aTexture.Multisampled),2,GUSLImageFormatSPIRV[aFormat]]);
+    if aFormat=TGUSLImageFormat.Unknown then begin
+     Scalar:=TypeScalar(aTexture.Base);
+    end else begin
+     Scalar:=TypeScalar(GUSLImageFormatBase(aFormat));
+    end;
+    result:=InternSPIRVType(SpvOpTypeImage,[Scalar,Dimensions[aTexture.Shape],0,ord(aTexture.Arrayed),ord(aTexture.Multisampled),2,GUSLImageFormatSPIRV[aFormat]]);
    end;
    TGUSLVariableKind.Texture:begin
-    Append(fGlobals,SpvOpTypeImage,[result,TypeScalar(aTexture.Base),Dimensions[aTexture.Shape],ord(aTexture.Shadow),
-                                    ord(aTexture.Arrayed),ord(aTexture.Multisampled),1+ord(aTexture.IsAttachment),0]);
+    result:=InternSPIRVType(SpvOpTypeImage,[TypeScalar(aTexture.Base),Dimensions[aTexture.Shape],ord(aTexture.Shadow),
+                                           ord(aTexture.Arrayed),ord(aTexture.Multisampled),1+ord(aTexture.IsAttachment),0]);
    end;
    TGUSLVariableKind.Sampler:begin
-    Append(fGlobals,SpvOpTypeSampler,[result]);
+    result:=InternSPIRVType(SpvOpTypeSampler,[]);
    end;
    else begin
-    Append(fGlobals,SpvOpTypeSampledImage,[result,TextureType(TGUSLVariableKind.Texture,aTexture,aFormat)]);
+    result:=InternSPIRVType(SpvOpTypeSampledImage,[TextureType(TGUSLVariableKind.Texture,aTexture,aFormat)]);
    end;
   end;
   Remember(Key,result);
@@ -916,6 +954,35 @@ begin
  end;
 end;
 
+function TGUSLSPIRVModule.SpecifierWords(const aSpec:TGUSLSPIRVSpecifier;const aPrefix:TGUSLInt32):TGUSLWords;
+var Index:TGUSLInt32;
+    Argument:TGUSLSPIRVArgument;
+begin
+ result:=nil;
+ SetLength(result,aPrefix+length(aSpec.Arguments));
+ for Index:=0 to high(aSpec.Arguments) do begin
+  Argument:=aSpec.Arguments[Index];
+  case Argument.Kind of
+   TGUSLSPIRVArgumentKind.Literal:begin
+    result[aPrefix+Index]:=Argument.WordValue;
+   end;
+   TGUSLSPIRVArgumentKind.ConstantID:begin
+    if Argument.ValueType.Base=TGUSLBase.Bool then begin
+     result[aPrefix+Index]:=ConstantBool(Argument.WordValue<>0);
+    end else begin
+     result[aPrefix+Index]:=ConstantUInt(Argument.WordValue);
+    end;
+   end;
+   TGUSLSPIRVArgumentKind.TypeID:begin
+    result[aPrefix+Index]:=TypeOf(Argument.ValueType);
+   end;
+   TGUSLSPIRVArgumentKind.StringLiteral:begin
+    // The decoration writer packs the string as a sequence of words.
+   end;
+  end;
+ end;
+end;
+
 function TGUSLSPIRVModule.TypeOf(const aType:TGUSLType;const aLaidOut:boolean;const aLayout:TGUSLBlockLayout):TGUSLUInt32;
 var Scalar,Column:TGUSLUInt32;
     Key:TGUSLUTF8String;
@@ -967,6 +1034,21 @@ begin
  end;
 
  if Known(Key,result) then begin
+  exit;
+ end;
+
+ if aType.IsStruct and (aType.Struct.SPIRVType.Name<>'') then begin
+  Members:=SpecifierWords(aType.Struct.SPIRVType,1);
+  Scalar:=GUSLRegistryOps[aType.Struct.SPIRVType.RegistryIndex].Code;
+  if Scalar=SpvOpTypePointer then begin
+   result:=TypePointer(Members[1],Members[2]);
+  end else if Scalar=SpvOpTypeArray then begin
+   result:=TypeArray(Members[1],Members[2]);
+  end else if (Scalar=SpvOpTypeCooperativeMatrixKHR) and (aType.Struct.SPIRVType.Arguments[1].WordValue=SpvScopeSubgroup) then begin
+   result:=TypeCooperativeMatrix(Members[1],Members[3],Members[4],aType.Struct.SPIRVType.Arguments[4].WordValue);
+  end else begin
+   result:=InternSPIRVType(Scalar,copy(Members,1,length(Members)-1));
+  end;
   exit;
  end;
 
@@ -1434,6 +1516,22 @@ begin
  AppendString(fEntries,SpvOpEntryPoint,[aModel,aFunction],aName,aInterface);
 end;
 
+// A mode such as OriginUpperLeft can be requested by both the entry point and the shader.
+procedure TGUSLSPIRVModule.AppendExecutionMode(const aOpcode:TGUSLUInt32;const aOperands:TGUSLWords);
+var Offset,Count:TGUSLInt32;
+begin
+ Offset:=0;
+ while Offset<fModes.Count do begin
+  Count:=fModes.Words[Offset] shr 16;
+  if (((fModes.Words[Offset] and $ffff)=aOpcode) and (Count=length(aOperands)+1)) and
+     CompareMem(@fModes.Words[Offset+1],@aOperands[0],length(aOperands)*SizeOf(TGUSLUInt32)) then begin
+   exit;
+  end;
+  inc(Offset,Count);
+ end;
+ Append(fModes,aOpcode,aOperands);
+end;
+
 procedure TGUSLSPIRVModule.ExecutionMode(const aFunction,aMode:TGUSLUInt32;const aOperands:array of TGUSLUInt32);
 var Operands:TGUSLWords;
     Index:TGUSLInt32;
@@ -1445,7 +1543,7 @@ begin
  for Index:=0 to length(aOperands)-1 do begin
   Operands[2+Index]:=aOperands[Index];
  end;
- Append(fModes,SpvOpExecutionMode,Operands);
+ AppendExecutionMode(SpvOpExecutionMode,Operands);
 end;
 
 procedure TGUSLSPIRVModule.AddFunction(const aHead,aVariables,aBody:TGUSLSPIRVSection);
@@ -1555,6 +1653,7 @@ type { TGUSLSPIRVPointer }
        fPushID:TGUSLUInt32;
        fSharedIDs:TGUSLSPIRVIDs;
        fStageIDs,fRayIDs,fParameterIDs:TGUSLSPIRVIDs;
+       fSPIRVGlobalIDs:TGUSLSPIRVIDs;
        fPositionID,fPayloadID:TGUSLUInt32;
        fSpecIDs:TGUSLSPIRVIDs;
        fBuiltinIDs:TGUSLSPIRVBuiltinIDs;
@@ -2177,7 +2276,7 @@ begin
    exit;
   end;
   result:=TGUSLNameExpression(aExpression).Variable.Kind in [TGUSLVariableKind.Buffer,TGUSLVariableKind.Shared,TGUSLVariableKind.UniformBuffer,TGUSLVariableKind.Local,TGUSLVariableKind.Parameter,
-                                                                      TGUSLVariableKind.Constant,TGUSLVariableKind.Push,
+                                                                      TGUSLVariableKind.Constant,TGUSLVariableKind.Push,TGUSLVariableKind.SPIRVGlobal,
                                                                       TGUSLVariableKind.Builtin,TGUSLVariableKind.Input,TGUSLVariableKind.Output,TGUSLVariableKind.Payload,TGUSLVariableKind.AccelerationStructure..TGUSLVariableKind.RayBuiltin];
  end else if aExpression is TGUSLIndex then begin
   Index:=TGUSLIndex(aExpression);
@@ -2386,6 +2485,12 @@ begin
   Variable:=TGUSLNameExpression(aExpression).Variable;
 
   case Variable.Kind of
+   TGUSLVariableKind.SPIRVGlobal:begin
+    result.PointerType:=Variable.VariableType;
+    result.Storage:=GUSLRegistryEnums[Variable.SPIRVStorage.RegistryIndex].Code;
+    result.ID:=fSPIRVGlobalIDs[Variable.Slot];
+    result.LaidOut:=false;
+   end;
    TGUSLVariableKind.Shared:begin
     result.PointerType:=Variable.VariableType;
     result.Storage:=SpvStorageWorkgroup;
@@ -3288,7 +3393,7 @@ end;
 // Lower the checked built-in call to SPIR-V instructions.
 function TGUSLSPIRVWriter.Builtin(const aCall:TGUSLCall;const aArguments:TGUSLSPIRVIDs):TGUSLUInt32;
 var Info:TGUSLBuiltin;
-    TypeID,Opcode,GroupOperation,PairID,WordID:TGUSLUInt32;
+    TypeID,Opcode,GroupOperation,PairID,WordID,SubgroupScope:TGUSLUInt32;
     ResultType:TGUSLType;
  function GLSL(const aInstruction:TGUSLUInt32):TGUSLUInt32;
  begin
@@ -3634,6 +3739,105 @@ begin
    fModule.Capability(SpvCapabilityGroupNonUniform);
    result:=Result_(SpvOpGroupNonUniformElect,TypeID,[fModule.ConstantUInt(SpvScopeSubgroup)]);
   end;
+  TGUSLBuiltinCode.SubgroupAll..TGUSLBuiltinCode.SubgroupAllEqual:begin
+   fModule.Capability(62); // GroupNonUniformVote
+   Opcode:=334+(ord(Info.Code)-ord(TGUSLBuiltinCode.SubgroupAll));
+   result:=Result_(Opcode,TypeID,[fModule.ConstantUInt(SpvScopeSubgroup),aArguments[0]]);
+  end;
+  TGUSLBuiltinCode.SubgroupInverseBallot..TGUSLBuiltinCode.SubgroupBallotFindMSB:begin
+   fModule.Capability(SpvCapabilityGroupNonUniformBallot);
+   SubgroupScope:=fModule.ConstantUInt(SpvScopeSubgroup);
+   case Info.Code of
+    TGUSLBuiltinCode.SubgroupInverseBallot:begin
+     result:=Result_(340,TypeID,[SubgroupScope,aArguments[0]]);
+    end;
+    TGUSLBuiltinCode.SubgroupBallotBitExtract:begin
+     result:=Result_(341,TypeID,[SubgroupScope,aArguments[0],aArguments[1]]);
+    end;
+    TGUSLBuiltinCode.SubgroupBallotBitCount..TGUSLBuiltinCode.SubgroupBallotExclusiveBitCount:begin
+     GroupOperation:=ord(Info.Code)-ord(TGUSLBuiltinCode.SubgroupBallotBitCount);
+     result:=Result_(342,TypeID,[SubgroupScope,GroupOperation,aArguments[0]]);
+    end;
+    else begin
+     Opcode:=343+ord(Info.Code=TGUSLBuiltinCode.SubgroupBallotFindMSB);
+     result:=Result_(Opcode,TypeID,[SubgroupScope,aArguments[0]]);
+    end;
+   end;
+  end;
+  TGUSLBuiltinCode.SubgroupShuffleUp,TGUSLBuiltinCode.SubgroupShuffleDown:begin
+   fModule.Capability(66); // GroupNonUniformShuffleRelative
+   Opcode:=347+ord(Info.Code=TGUSLBuiltinCode.SubgroupShuffleDown);
+   result:=Result_(Opcode,TypeID,[fModule.ConstantUInt(SpvScopeSubgroup),aArguments[0],aArguments[1]]);
+  end;
+  TGUSLBuiltinCode.SubgroupQuadBroadcast..TGUSLBuiltinCode.SubgroupQuadSwapDiagonal:begin
+   fModule.Capability(68); // GroupNonUniformQuad
+   SubgroupScope:=fModule.ConstantUInt(SpvScopeSubgroup);
+   if Info.Code=TGUSLBuiltinCode.SubgroupQuadBroadcast then begin
+    result:=Result_(365,TypeID,[SubgroupScope,aArguments[0],aArguments[1]]);
+   end else begin
+    WordID:=fModule.ConstantUInt(ord(Info.Code)-ord(TGUSLBuiltinCode.SubgroupQuadSwapHorizontal));
+    result:=Result_(366,TypeID,[SubgroupScope,aArguments[0],WordID]);
+   end;
+  end;
+  TGUSLBuiltinCode.SubgroupClusteredAdd..TGUSLBuiltinCode.SubgroupClusteredXor:begin
+   fModule.Capability(67); // GroupNonUniformClustered
+   case Info.Code of
+    TGUSLBuiltinCode.SubgroupClusteredAdd,TGUSLBuiltinCode.SubgroupClusteredMul:begin
+     Opcode:=SpvOpGroupNonUniformIAdd+(2*ord(Info.Code=TGUSLBuiltinCode.SubgroupClusteredMul));
+     if not ResultType.IsInteger then begin
+      inc(Opcode);
+     end;
+    end;
+    TGUSLBuiltinCode.SubgroupClusteredMin,TGUSLBuiltinCode.SubgroupClusteredMax:begin
+     Opcode:=SpvOpGroupNonUniformSMin+(3*ord(Info.Code=TGUSLBuiltinCode.SubgroupClusteredMax));
+     if not ResultType.IsInteger then begin
+      inc(Opcode,2);
+     end else if ResultType.Base in [TGUSLBase.UInt,TGUSLBase.UInt64_] then begin
+      inc(Opcode);
+     end;
+    end;
+    else begin
+     Opcode:=SpvOpGroupNonUniformBitwiseAnd+(ord(Info.Code)-ord(TGUSLBuiltinCode.SubgroupClusteredAnd));
+     if ResultType.Base=TGUSLBase.Bool then begin
+      inc(Opcode,3);
+     end;
+    end;
+   end;
+   result:=Result_(Opcode,TypeID,[fModule.ConstantUInt(SpvScopeSubgroup),3,aArguments[0],aArguments[1]]);
+  end;
+  TGUSLBuiltinCode.SubgroupRotate,TGUSLBuiltinCode.SubgroupClusteredRotate:begin
+   fModule.Extension('SPV_KHR_subgroup_rotate');
+   fModule.Capability(6026); // GroupNonUniformRotateKHR
+   SubgroupScope:=fModule.ConstantUInt(SpvScopeSubgroup);
+   if Info.Code=TGUSLBuiltinCode.SubgroupRotate then begin
+    result:=Result_(4431,TypeID,[SubgroupScope,aArguments[0],aArguments[1]]);
+   end else begin
+    result:=Result_(4431,TypeID,[SubgroupScope,aArguments[0],aArguments[1],aArguments[2]]);
+   end;
+  end;
+  TGUSLBuiltinCode.SubgroupBarrier..TGUSLBuiltinCode.SubgroupMemoryBarrierImage:begin
+   SubgroupScope:=fModule.ConstantUInt(SpvScopeSubgroup);
+   case Info.Code of
+    TGUSLBuiltinCode.SubgroupMemoryBarrierBuffer:begin
+     WordID:=fModule.ConstantUInt($48);
+    end;
+    TGUSLBuiltinCode.SubgroupMemoryBarrierShared:begin
+     WordID:=fModule.ConstantUInt($108);
+    end;
+    TGUSLBuiltinCode.SubgroupMemoryBarrierImage:begin
+     WordID:=fModule.ConstantUInt($808);
+    end;
+    else begin
+     WordID:=fModule.ConstantUInt($948);
+    end;
+   end;
+   if Info.Code=TGUSLBuiltinCode.SubgroupBarrier then begin
+    Code(SpvOpControlBarrier,[SubgroupScope,SubgroupScope,WordID]);
+   end else begin
+    Code(SpvOpMemoryBarrier,[SubgroupScope,WordID]);
+   end;
+   result:=0;
+  end;
   TGUSLBuiltinCode.SubgroupBallot:begin
    fModule.Capability(SpvCapabilityGroupNonUniform);
    fModule.Capability(SpvCapabilityGroupNonUniformBallot);
@@ -3852,13 +4056,15 @@ end;
 function TGUSLSPIRVWriter.Atomic(const aCall:TGUSLCall):TGUSLUInt32;
 var Target:TGUSLSPIRVPointer;
     Info:TGUSLBuiltin;
-    Scope,Semantics,TypeID,Value,Comparator,SampleIndex:TGUSLUInt32;
+    Scope,Semantics,TypeID,Value,Comparator,SampleIndex,Capability,Opcode:TGUSLUInt32;
+    Element:TGUSLType;
     ValueIndex:TGUSLInt32;
     Signed:boolean;
 begin
 
  Info:=GUSLBuiltinAt(aCall.Builtin);
  if aCall.Kind=TGUSLCallKind.ImageAtomic then begin
+  Element:=GUSLResourceVariable(aCall.Arguments[0]).VariableType.ScalarType;
   Target.Storage:=SpvStorageImage;
   Target.MemoryQualifiers:=GUSLResourceVariable(aCall.Arguments[0]).MemoryQualifiers;
   ValueIndex:=2;
@@ -3868,18 +4074,23 @@ begin
   end else begin
    SampleIndex:=fModule.ConstantInt(0);
   end;
-  Target.ID:=Result_(SpvOpImageTexelPointer,fModule.TypePointer(SpvStorageImage,fModule.TypeOf(aCall.ExpressionType)),
+  Target.ID:=Result_(SpvOpImageTexelPointer,fModule.TypePointer(SpvStorageImage,fModule.TypeOf(Element)),
                      [ResourceValue(aCall.Arguments[0],true),Expression(aCall.Arguments[1]),SampleIndex]);
   if aCall.Arguments[0] is TGUSLIndex then begin
    fModule.Decorate(Target.ID,SpvDecorationNonUniform,[]);
   end;
  end else begin
+  Element:=aCall.Arguments[0].ExpressionType;
   Target:=PointerOf(aCall.Arguments[0]);
   ValueIndex:=1;
  end;
- Value:=Expression(aCall.Arguments[ValueIndex]);
+ if Info.Code<>TGUSLBuiltinCode.AtomicLoad then begin
+  Value:=Expression(aCall.Arguments[ValueIndex]);
+ end else begin
+  Value:=0;
+ end;
 
- if Target.Storage=SpvStorageWorkgroup then begin
+ if (Target.Storage=SpvStorageWorkgroup) or (Target.Storage=SpvStorageTaskPayloadWorkgroupEXT) then begin
   Scope:=fModule.ConstantUInt(SpvScopeWorkgroup);
  end else begin
   fModule.fDeviceScope:=true;
@@ -3892,13 +4103,45 @@ begin
  end else begin
   Semantics:=fModule.ConstantUInt(0);
  end;
- TypeID:=fModule.TypeOf(aCall.ExpressionType);
- Signed:=aCall.ExpressionType.Base in [TGUSLBase.Int,TGUSLBase.Int64_];
- if aCall.ExpressionType.ScalarBytes=8 then begin
+ TypeID:=fModule.TypeOf(Element);
+ Signed:=Element.Base in [TGUSLBase.Int,TGUSLBase.Int64_];
+ if Element.IsInteger and (Element.ScalarBytes=8) then begin
   fModule.Capability(SpvCapabilityInt64Atomics);
  end;
 
+ // Floating-point arithmetic has width-specific SPIR-V capabilities.
+ if (not Element.IsInteger) and (Info.Code in [TGUSLBuiltinCode.AtomicAdd,TGUSLBuiltinCode.AtomicMin,TGUSLBuiltinCode.AtomicMax]) then begin
+  if Info.Code=TGUSLBuiltinCode.AtomicAdd then begin
+   Opcode:=SpvOpAtomicFAddEXT;
+   if Element.Base=TGUSLBase.Half then begin
+    fModule.Extension('SPV_EXT_shader_atomic_float16_add');
+    Capability:=6095;
+   end else begin
+    fModule.Extension('SPV_EXT_shader_atomic_float_add');
+    Capability:=6033+ord(Element.Base=TGUSLBase.Double_);
+   end;
+  end else begin
+   fModule.Extension('SPV_EXT_shader_atomic_float_min_max');
+   Opcode:=SpvOpAtomicFMinEXT+ord(Info.Code=TGUSLBuiltinCode.AtomicMax);
+   if Element.Base=TGUSLBase.Half then begin
+    Capability:=5616;
+   end else begin
+    Capability:=5612+ord(Element.Base=TGUSLBase.Double_);
+   end;
+  end;
+  fModule.Capability(Capability);
+  result:=Result_(Opcode,TypeID,[Target.ID,Scope,Semantics,Value]);
+  exit;
+ end;
+
  case Info.Code of
+  TGUSLBuiltinCode.AtomicLoad:begin
+   result:=Result_(SpvOpAtomicLoad,TypeID,[Target.ID,Scope,Semantics]);
+  end;
+  TGUSLBuiltinCode.AtomicStore:begin
+   Code(SpvOpAtomicStore,[Target.ID,Scope,Semantics,Value]);
+   result:=0;
+  end;
   TGUSLBuiltinCode.AtomicAdd:begin
    result:=Result_(SpvOpAtomicIAdd,TypeID,[Target.ID,Scope,Semantics,Value]);
   end;
@@ -4284,6 +4527,8 @@ end;
 
 function TGUSLSPIRVWriter.Call(const aCall:TGUSLCall):TGUSLUInt32;
 var Arguments:TGUSLSPIRVIDs;
+    Instruction:TGUSLInstructionInfo;
+    Extension:TGUSLUTF8String;
     Destinations:TGUSLSPIRVPointers;
     Bases:TGUSLExpressions;
     SavedTarget:TGUSLExpression;
@@ -4294,7 +4539,39 @@ var Arguments:TGUSLSPIRVIDs;
     Operands:TGUSLWords;
 begin
 
- if aCall.Kind=TGUSLCallKind.ArrayLength then begin
+ if aCall.Kind=TGUSLCallKind.SPIRVInstruction then begin
+  Instruction:=GUSLInstruction(aCall.Builtin);
+  if Instruction.Capability<>0 then begin
+   fModule.Capability(Instruction.Capability);
+  end;
+  Extension:=Instruction.Extension;
+  if assigned(aCall.Callee) and (aCall.Callee.InstructionExtension<>'') then begin
+   Extension:=aCall.Callee.InstructionExtension;
+  end;
+  if Extension<>'' then begin
+   fModule.Extension(Extension);
+  end;
+
+  SetLength(Operands,length(aCall.Arguments));
+  for Index:=0 to length(Operands)-1 do begin
+   if assigned(aCall.Callee) and aCall.Callee.Parameters[Index].SPIRVByReference then begin
+    Operands[Index]:=PointerOf(aCall.Arguments[Index]).ID;
+   end else if assigned(aCall.Callee) and aCall.Callee.Parameters[Index].SPIRVLiteral then begin
+    Operands[Index]:=TGUSLLiteral(aCall.Arguments[Index]).IntValue;
+   end else if (Index<length(aCall.SPIRVOperandKinds)) and (aCall.SPIRVOperandKinds[Index+1]='T') then begin
+    Operands[Index]:=fModule.TypeOf(aCall.Arguments[Index].ExpressionType);
+   end else begin
+    Operands[Index]:=Expression(aCall.Arguments[Index]);
+   end;
+  end;
+  if aCall.ExpressionType.IsVoid then begin
+   Code(Instruction.Opcode,Operands);
+   result:=0;
+  end else begin
+   result:=Result_(Instruction.Opcode,fModule.TypeOf(aCall.ExpressionType),Operands);
+  end;
+  exit;
+ end else if aCall.Kind=TGUSLCallKind.ArrayLength then begin
   BufferPointer:=fBufferIDs[aCall.LengthBuffer.Slot];
   Index:=0;
   if aCall.Arguments[0] is TGUSLMember then begin
@@ -4359,6 +4636,13 @@ begin
   result:=Atomic(aCall);
   exit;
  end else if aCall.Kind in [TGUSLCallKind.ImageLoad,TGUSLCallKind.ImageStore] then begin
+  if GUSLResourceVariable(aCall.Arguments[0]).ImageFormat=TGUSLImageFormat.Unknown then begin
+   if aCall.Kind=TGUSLCallKind.ImageStore then begin
+    fModule.Capability(56); // StorageImageWriteWithoutFormat
+   end else begin
+    fModule.Capability(55); // StorageImageReadWithoutFormat
+   end;
+  end;
   SetLength(Operands,length(aCall.Arguments));
   Operands[0]:=ResourceValue(aCall.Arguments[0]);
   for Index:=1 to length(Operands)-1 do begin
@@ -4407,7 +4691,8 @@ begin
  end;
 
  if (aCall.Kind=TGUSLCallKind.Builtin) and
-    (GUSLBuiltinAt(aCall.Builtin).Code in [TGUSLBuiltinCode.AtomicAdd..TGUSLBuiltinCode.AtomicCompareExchange]) then begin
+    (GUSLBuiltinAt(aCall.Builtin).Code in [TGUSLBuiltinCode.AtomicAdd..TGUSLBuiltinCode.AtomicCompareExchange,
+                                           TGUSLBuiltinCode.AtomicLoad,TGUSLBuiltinCode.AtomicStore]) then begin
   result:=Atomic(aCall);
   exit;
  end;
@@ -5115,6 +5400,9 @@ begin
  // Sampled resources use UniformConstant storage and the source descriptor coordinates.
  SetLength(fDescriptorIDs,fProgram.BindingCount);
  for Variable in fProgram.Descriptors do begin
+  if Variable.Kind=TGUSLVariableKind.SPIRVGlobal then begin
+   continue;
+  end;
   if Variable.Kind in [TGUSLVariableKind.Texture,TGUSLVariableKind.Sampler,TGUSLVariableKind.SampledImage,
                        TGUSLVariableKind.UniformBuffer,TGUSLVariableKind.StorageImage] then begin
    if (Variable.DescriptorLength<>0) and (fOptions.Version<TGUSLSPIRVVersion.SPIRV15) then begin
@@ -5292,6 +5580,10 @@ begin
  SetLength(fStageIDs,length(fProgram.StageVariables));
  for Index:=0 to length(fStageIDs)-1 do begin
   Variable:=fProgram.StageVariables[Index];
+  if (Variable.MeshBuiltin and not Variable.Referenced) and
+     ((Variable.MeshBuiltinID<>0) and not ((Variable.MeshBuiltinID>=5294) and (Variable.MeshBuiltinID<=5296))) then begin
+   continue;
+  end;
   if Variable.Kind=TGUSLVariableKind.Input then begin
    Storage:=SpvStorageInput;
   end else begin
@@ -5308,11 +5600,12 @@ begin
   end;
   ID:=fModule.GlobalVariable(TypeID,Storage);
   if Variable.MeshBuiltin then begin
-   if Variable.PerPrimitive then begin
-    fModule.Decorate(ID,SpvDecorationBuiltIn,[SpvBuiltInPrimitivePointIndicesEXT+ord(fProgram.EntryPoint.Topology)]);
-   end else begin
-    fModule.Decorate(ID,SpvDecorationBuiltIn,[SpvBuiltInPosition]);
+   if Variable.MeshBuiltinID=3 then begin
+    fModule.Capability(32); // ClipDistance
+   end else if Variable.MeshBuiltinID=4 then begin
+    fModule.Capability(33); // CullDistance
    end;
+   fModule.Decorate(ID,SpvDecorationBuiltIn,[Variable.MeshBuiltinID]);
   end else begin
    fModule.Decorate(ID,SpvDecorationLocation,[TGUSLUInt32(Variable.Location)]);
    if Variable.LocationComponent>=0 then begin
@@ -5374,8 +5667,10 @@ var Entry,First,PositionValue,Model:TGUSLUInt32;
     Pointer_:TGUSLSPIRVPointer;
     Interface_,Sizes:TGUSLSPIRVIDs;
     Kernel:TGUSLFunction;
-    HasSpec:boolean;
+    HasSpec,ExplicitSize:boolean;
     WorkgroupSize,Zero:TGUSLUInt32;
+    Mode:TGUSLSPIRVSpecifier;
+    ModeWords:TGUSLWords;
  function IsStageInterface(const aID:TGUSLUInt32):boolean;
  var Builtin:TGUSLBuiltinVariable;
      Slot:TGUSLInt32;
@@ -5383,6 +5678,12 @@ var Entry,First,PositionValue,Model:TGUSLUInt32;
   result:=true;
   if aID=fPositionID then begin
    exit;
+  end;
+  for Slot:=0 to high(fSPIRVGlobalIDs) do begin
+   if (fSPIRVGlobalIDs[Slot]=aID) and
+      (GUSLRegistryEnums[fProgram.SPIRVGlobals[Slot].SPIRVStorage.RegistryIndex].Code in [1,3]) then begin
+    exit;
+   end;
   end;
   for Slot:=0 to length(fStageIDs)-1 do begin
    if fStageIDs[Slot]=aID then begin
@@ -5504,6 +5805,11 @@ begin
    if Kernel.EarlyFragmentTests then begin
     fModule.ExecutionMode(Entry,9,[]);
    end;
+   if Kernel.PostDepthCoverage then begin
+    fModule.Extension('SPV_KHR_post_depth_coverage');
+    fModule.Capability(4447); // SampleMaskPostDepthCoverage
+    fModule.ExecutionMode(Entry,4446,[]); // PostDepthCoverage
+   end;
    if fBuiltinIDs[TGUSLBuiltinVariable.FragDepth]<>0 then begin
     fModule.ExecutionMode(Entry,12,[]);
     if Kernel.FragmentDepth in [TGUSLFragmentDepth.Greater..TGUSLFragmentDepth.Unchanged] then begin
@@ -5522,11 +5828,30 @@ begin
     fModule.ExecutionMode(Entry,SpvExecutionModeOutputVertices,[TGUSLUInt32(Kernel.MaxVertices)]);
     fModule.ExecutionMode(Entry,SpvExecutionModeOutputPrimitivesEXT,[TGUSLUInt32(Kernel.MaxPrimitives)]);
    end;
-   fModule.ExecutionMode(Entry,SpvExecutionModeLocalSize,[TGUSLUInt32(Kernel.KernelSizes[0].Value),TGUSLUInt32(Kernel.KernelSizes[1].Value),
-                                                         TGUSLUInt32(Kernel.KernelSizes[2].Value)]);
+   ExplicitSize:=false;
+   for Mode in fProgram.Modules[0].SPIRVModes do begin
+    if (Mode.Name='LocalSize') or (Mode.Name='LocalSizeId') or (Mode.Name='TileShadingRateQCOM') then begin
+     ExplicitSize:=true;
+     break;
+    end;
+   end;
+   if not ExplicitSize then begin
+    fModule.ExecutionMode(Entry,SpvExecutionModeLocalSize,[TGUSLUInt32(Kernel.KernelSizes[0].Value),TGUSLUInt32(Kernel.KernelSizes[1].Value),
+                                                          TGUSLUInt32(Kernel.KernelSizes[2].Value)]);
+   end;
   end;
  end;
  fModule.EntryPoint(Model,Entry,Kernel.Name,Interface_);
+ for Mode in fProgram.Modules[0].SPIRVModes do begin
+  ModeWords:=fModule.SpecifierWords(Mode,2);
+  ModeWords[0]:=Entry;
+  ModeWords[1]:=GUSLRegistryEnums[Mode.RegistryIndex].Code;
+  if (length(Mode.Arguments)>0) and (Mode.Arguments[0].Kind<>TGUSLSPIRVArgumentKind.Literal) then begin
+   fModule.AppendExecutionMode(331,ModeWords);
+  end else begin
+   fModule.AppendExecutionMode(SpvOpExecutionMode,ModeWords);
+  end;
+ end;
  fModule.Name(Entry,Kernel.Name);
 
 end;
@@ -5534,11 +5859,25 @@ end;
 // Emit the module declarations, functions and compute entry point.
 function TGUSLSPIRVWriter.Write:TGUSLWords;
 var Index:TGUSLInt32;
+    Capability,ID:TGUSLUInt32;
+    Extension:TGUSLUTF8String;
+    Variable:TGUSLVariable;
+    Decoration:TGUSLSPIRVSpecifier;
+    Words:TGUSLWords;
 begin
 
  GUSLNameFunctions(fProgram);
  GUSLLayoutProgram(fProgram);
  fModule.Capability(SpvCapabilityShader);
+ for Capability in fProgram.RequiredCapabilities do begin
+  fModule.Capability(Capability);
+  if Capability=SpvCapabilityVulkanMemoryModel then begin
+   fModule.fVulkanMemoryModel:=true;
+  end;
+ end;
+ for Extension in fProgram.RequiredExtensions do begin
+  fModule.Extension(Extension);
+ end;
  if fProgram.EntryPoint.Stage in [TGUSLStage.Task,TGUSLStage.Mesh] then begin
   fNode:=fProgram.EntryPoint;
   if fOptions.Version<TGUSLSPIRVVersion.SPIRV14 then begin
@@ -5573,6 +5912,25 @@ begin
   end;
  end;
  WriteResources;
+ SetLength(fSPIRVGlobalIDs,length(fProgram.SPIRVGlobals));
+ for Variable in fProgram.SPIRVGlobals do begin
+  ID:=fModule.GlobalVariable(fModule.TypeOf(Variable.VariableType),GUSLRegistryEnums[Variable.SPIRVStorage.RegistryIndex].Code);
+  fSPIRVGlobalIDs[Variable.Slot]:=ID;
+  fModule.Name(ID,Variable.Name);
+  for Decoration in Variable.SPIRVDecorations do begin
+   Words:=fModule.SpecifierWords(Decoration,2);
+   Words[0]:=ID;
+   Words[1]:=GUSLRegistryEnums[Decoration.RegistryIndex].Code;
+   if (length(Decoration.Arguments)=1) and (Decoration.Arguments[0].Kind=TGUSLSPIRVArgumentKind.StringLiteral) then begin
+    fModule.AppendString(fModule.fDecorations,5632,[ID,Words[1]],Decoration.Arguments[0].StringValue,[]);
+   end else if (length(Decoration.Arguments)>0) and (Decoration.Arguments[0].Kind in [TGUSLSPIRVArgumentKind.ConstantID,TGUSLSPIRVArgumentKind.TypeID]) then begin
+    fModule.Append(fModule.fDecorations,332,Words);
+   end else begin
+    fModule.Append(fModule.fDecorations,SpvOpDecorate,Words);
+   end;
+  end;
+  AddInterface(ID);
+ end;
  WriteRayResources;
  WriteStageInterface;
 
@@ -5622,8 +5980,15 @@ begin
 end;
 
 function GUSLSPIRVCapabilityName(const aCapability:TGUSLUInt32):TGUSLUTF8String;
+var Index:TGUSLInt32;
 begin
  case aCapability of
+  5055:begin
+   result:='ShaderClockKHR';
+  end;
+  5297:begin
+   result:='GroupNonUniformPartitionedEXT';
+  end;
   SpvCapabilityRayTraversalPrimitiveCullingKHR:begin
    result:='RayTraversalPrimitiveCullingKHR';
   end;
@@ -5691,7 +6056,12 @@ begin
    result:='CooperativeMatrixKHR';
   end;
   else begin
-   result:=TGUSLUTF8String(IntToStr(aCapability));
+   Index:=GUSLRegistryOperand('Capability','',aCapability);
+   if Index>=0 then begin
+    result:=GUSLRegistryEnums[Index].Name;
+   end else begin
+    result:=TGUSLUTF8String(IntToStr(aCapability));
+   end;
   end;
  end;
 end;

@@ -1,4 +1,7 @@
 (struct_declaration "struct" @context name: (identifier) @name) @item
+(spirv_type_declaration "spirv_type" @context name: (identifier) @name) @item
+(spirv_global type: (identifier) @context name: (identifier) @name) @item
+(instruction_declaration "spirv_instruction" @context name: (identifier) @name) @item
 (block_declaration type: (identifier) @context name: (identifier) @name) @item
 (block_declaration !type name: (identifier) @name) @item
 (block_declaration type: (identifier) @name !name) @item

@@ -31,6 +31,13 @@ for shader in functions.frag dimensions.frag projected.frag multisample.frag ms-
   glslangValidator "$work/$shader"
 done
 glslangValidator -l "$work/stage-arrays.vert" "$work/stage-arrays.frag"
+for shader in vulkan-outputs.mesh vulkan-payload.task vulkan-subgroups.comp vulkan-views.frag vulkan-atomics.comp vulkan-readback.comp vulkan-instructions.comp \
+              spirv-stencil.frag spirv-matrix.comp spirv-query.comp spirv-attribute.rchit spirv-memory.comp; do
+  spirv-val --target-env vulkan1.2 "$work/$shader.spv"
+done
+spirv-val --target-env vulkan1.3 "$work/spirv-modes.comp.spv"
+spirv-val --target-env vulkan1.3 "$work/spirv-tensor.comp.spv"
+spirv-val --target-env vulkan1.3 "$work/spirv-tile.frag.spv"
 spirv-val --target-env vulkan1.2 "$work/memory.comp.spv"
 glslangValidator "$work/memory.comp"
 spirv-val --target-env vulkan1.2 "$work/dual-source.frag.spv"
@@ -77,7 +84,7 @@ glslangValidator "$work/atomics64.comp"
 glslangValidator "$work/tables.comp"
 if [[ ${1:-} == --vulkan ]]; then
   "${CXX:-c++}" -std=c++17 -O2 "$graphics_dir/vulkan.cpp" -lvulkan -o "$work/vulkan"
-  "$work/vulkan" "$work/bda2.spv" "$work/bdawide2.spv" "$work/storage-instances2.spv" "$work/storage-runtime2.spv" "$work/storage-lanes2.spv"
+  "$work/vulkan" "$work/bda2.spv" "$work/bdawide2.spv" "$work/storage-instances2.spv" "$work/storage-runtime2.spv" "$work/storage-lanes2.spv" "$work/vulkan-readback.comp.spv" "$work/vulkan-instructions.comp.spv"
 fi
 metal_check='
   failed=0

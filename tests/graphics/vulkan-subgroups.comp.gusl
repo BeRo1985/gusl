@@ -1,0 +1,24 @@
+buffer uint results[];
+
+kernel(32) void main() {
+  uint lane = localIndex;
+  uvec4 ballot = subgroupBallot(lane != 0u);
+  bool vote = subgroupAll(lane > 0u) || subgroupAny(lane == 0u);
+  vote = vote && subgroupAllEqual(uvec2(lane)) && subgroupInverseBallot(ballot);
+  vote = vote || subgroupBallotBitExtract(ballot, lane);
+  uint value = subgroupBallotBitCount(ballot) + subgroupBallotInclusiveBitCount(ballot);
+  value += subgroupBallotExclusiveBitCount(ballot) + subgroupBallotFindLSB(ballot) + subgroupBallotFindMSB(ballot);
+  value ^= subgroupShuffleUp(lane, 1u) ^ subgroupShuffleDown(lane, 1u);
+  value += subgroupQuadBroadcast(lane, 2u) + subgroupQuadSwapHorizontal(lane);
+  value += subgroupQuadSwapVertical(lane) + subgroupQuadSwapDiagonal(lane);
+  value ^= subgroupRotate(lane, 1u) ^ subgroupClusteredRotate(lane, 1u, 4u);
+  value += subgroupClusteredAdd(value, 4u) + subgroupClusteredMul(value, 4u);
+  value += subgroupClusteredMin(value, 4u) + subgroupClusteredMax(value, 4u);
+  value ^= subgroupClusteredAnd(value, 4u) ^ subgroupClusteredOr(value, 4u) ^ subgroupClusteredXor(value, 4u);
+  subgroupBarrier();
+  subgroupMemoryBarrierBuffer();
+  subgroupMemoryBarrierShared();
+  subgroupMemoryBarrierImage();
+  subgroupMemoryBarrier();
+  results[lane] = vote ? value : 0u;
+}

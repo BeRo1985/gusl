@@ -67,6 +67,8 @@ function GUSLParseFunction(const aModule:TGUSLModule;const aFirstToken:TGUSLInt3
 
 implementation
 
+uses GUSL.SPIRV.Registry;
+
 type { TGUSLIntegerConstant }
 
      TGUSLIntegerConstant=record
@@ -131,6 +133,9 @@ type { TGUSLIntegerConstant }
                                  const aLoopCondition:boolean=false):TGUSLDeclaration;
        function ParseFunction(const aReturnTypeName:TGUSLUTF8String;const aPosition:TGUSLPosition;const aPrototype:boolean=false):TGUSLFunction;
        function ParseSubroutine(const aModule:TGUSLModule):TGUSLFunction;
+       function ParseInstruction:TGUSLFunction;
+       function ParseSPIRVSpecifier(const aGroup:TGUSLUTF8String):TGUSLSPIRVSpecifier;
+       procedure ParseSPIRVDeclaration(const aModule:TGUSLModule);
        function ParseBlock:TGUSLBlock;
        function ParseSwitch:TGUSLSwitch;
        function ParseStatement:TGUSLStatement;
@@ -235,7 +240,7 @@ var Token:TGUSLToken;
     TextureType:TGUSLTextureType;
     Family:TGUSLUTF8String;
     Stage:TGUSLStage;
-    EarlyTests,OriginUpperLeft,PixelCenterInteger:boolean;
+    EarlyTests,PostDepthCoverage,OriginUpperLeft,PixelCenterInteger:boolean;
     Depth,DepthMode:TGUSLFragmentDepth;
     ClipCount,CullCount,MaskWords:TGUSLInt32;
     Interlock,Mode:TGUSLInterlock;
@@ -417,8 +422,17 @@ begin
      ParseKernel(result);
      continue;
     end;
-    if Token.Text='subroutine' then begin
-     Function_:=ParseSubroutine(result);
+    if (Token.Text='spirv_type') or (Token.Text='spirv_execution_mode') or
+       (Token.Text='spirv_decorate') or (Token.Text='spirv_storage_class') then begin
+     ParseSPIRVDeclaration(result);
+     continue;
+    end;
+    if (Token.Text='subroutine') or (Token.Text='spirv_instruction') then begin
+     if Token.Text='spirv_instruction' then begin
+      Function_:=ParseInstruction;
+     end else begin
+      Function_:=ParseSubroutine(result);
+     end;
      if length(result.Functions)<=fFunctionCount then begin
       result.ResizeFunctions((fFunctionCount*2)+16);
      end;
@@ -449,6 +463,7 @@ begin
      end;
      inc(fIndex);
      EarlyTests:=false;
+     PostDepthCoverage:=false;
      OriginUpperLeft:=false;
      PixelCenterInteger:=false;
      Depth:=TGUSLFragmentDepth.Default_;
@@ -497,6 +512,9 @@ begin
       if (Stage=TGUSLStage.Fragment) and (Current.Text='early_fragment_tests') then begin
        inc(fIndex);
        EarlyTests:=true;
+      end else if (Stage=TGUSLStage.Fragment) and (Current.Text='post_depth_coverage') then begin
+       inc(fIndex);
+       PostDepthCoverage:=true;
       end else if (Stage in [TGUSLStage.Vertex,TGUSLStage.Fragment]) and (Current.Text='clip_distances') then begin
        inc(fIndex);
        Expect(TGUSLTokenKind.LeftParenthesis,'"(" before the clip distance count');
@@ -526,7 +544,8 @@ begin
       end;
      end;
      Function_:=ParseFunctionAt(fIndex);
-     Function_.EarlyFragmentTests:=EarlyTests;
+     Function_.EarlyFragmentTests:=EarlyTests or PostDepthCoverage;
+     Function_.PostDepthCoverage:=PostDepthCoverage;
      Function_.OriginUpperLeft:=OriginUpperLeft;
      Function_.PixelCenterInteger:=PixelCenterInteger;
      Function_.FragmentDepth:=Depth;
@@ -1499,16 +1518,14 @@ begin
  Block:=nil;
  TypeToken:=default(TGUSLToken);
  if aKind=TGUSLVariableKind.StorageImage then begin
-  for ImageFormat:=low(ImageFormat) to high(ImageFormat) do begin
+  Variable.ImageFormat:=TGUSLImageFormat.Unknown;
+  for ImageFormat:=low(ImageFormat) to pred(TGUSLImageFormat.Unknown) do begin
    if Current.Text=GUSLImageFormatNames[ImageFormat] then begin
+    Variable.ImageFormat:=ImageFormat;
+    inc(fIndex);
     break;
    end;
   end;
-  if Current.Text<>GUSLImageFormatNames[ImageFormat] then begin
-   Fail('Expected a storage image format');
-  end;
-  Variable.ImageFormat:=ImageFormat;
-  inc(fIndex);
   Global.TypeName:=Token.Text;
  end else if aKind in [TGUSLVariableKind.AccelerationStructure,TGUSLVariableKind.SampledImage,TGUSLVariableKind.Texture,TGUSLVariableKind.Sampler] then begin
   Global.TypeName:=Token.Text;
@@ -1670,7 +1687,8 @@ var Token:TGUSLToken;
     Sizes:TGUSLKernelSizes;
     Stage:TGUSLStage;
     Topology:TGUSLTopology;
-    MaxVertices,MaxPrimitives:TGUSLInt32;
+    MaxVertices,MaxPrimitives,ClipCount,CullCount,DistanceCount:TGUSLInt32;
+    Clip:boolean;
     Index,Count:TGUSLInt32;
     Function_:TGUSLFunction;
  function Limit(const aName:TGUSLUTF8String):TGUSLInt32;
@@ -1688,6 +1706,8 @@ begin
  inc(fIndex);
  MaxVertices:=0;
  MaxPrimitives:=0;
+ ClipCount:=0;
+ CullCount:=0;
  Topology:=TGUSLTopology.Points;
  Stage:=TGUSLStage.Compute;
  if Token.Text='mesh' then begin
@@ -1739,6 +1759,27 @@ begin
   Expect(TGUSLTokenKind.Comma,'"," between the mesh limits');
   MaxPrimitives:=Limit('maxPrimitives');
   Expect(TGUSLTokenKind.RightParenthesis,'")" after the mesh limits');
+  while (Current.Text='clip_distances') or (Current.Text='cull_distances') do begin
+   Clip:=Current.Text='clip_distances';
+   inc(fIndex);
+   Expect(TGUSLTokenKind.LeftParenthesis,'"(" before the distance count');
+   DistanceCount:=PositiveLiteral;
+   Expect(TGUSLTokenKind.RightParenthesis,'")" after the distance count');
+   if Clip then begin
+    if ClipCount<>0 then begin
+     Fail('Duplicate clip distance count');
+    end;
+    ClipCount:=DistanceCount;
+   end else begin
+    if CullCount<>0 then begin
+     Fail('Duplicate cull distance count');
+    end;
+    CullCount:=DistanceCount;
+   end;
+   if (ClipCount>8) or (CullCount>8) then begin
+    Fail('A distance count must be between one and eight');
+   end;
+  end;
  end;
 
  // The function itself
@@ -1749,6 +1790,8 @@ begin
   Function_.Topology:=Topology;
   Function_.MaxVertices:=MaxVertices;
   Function_.MaxPrimitives:=MaxPrimitives;
+  Function_.ClipDistanceCount:=ClipCount;
+  Function_.CullDistanceCount:=CullCount;
  end;
  Function_.KernelSizes:=Sizes;
 
@@ -1984,6 +2027,11 @@ begin
    TypeQualifiers;
    Token:=Expect(TGUSLTokenKind.Identifier,'The type of a parameter');
    Parameter:=TGUSLParameter(Node(TGUSLParameter.Create,Token.Position));
+   if (Token.Text='spirv_by_reference') or (Token.Text='spirv_literal') then begin
+    Parameter.SPIRVByReference:=Token.Text='spirv_by_reference';
+    Parameter.SPIRVLiteral:=Token.Text='spirv_literal';
+    Token:=Expect(TGUSLTokenKind.Identifier,'The SPIR-V operand type');
+   end;
    if ((Token.Text='in') or (Token.Text='out')) or (Token.Text='inout') then begin
     if Token.Text='out' then begin
      Parameter.Mode:=TGUSLParameterMode.Output;
@@ -2049,6 +2097,321 @@ begin
   result.Body:=ParseBlock;
  end;
  fConstantCount:=ScopeStart;
+
+end;
+
+// Resolve the opcode before registering the declaration as a callable overload.
+function TGUSLParser.ParseSPIRVSpecifier(const aGroup:TGUSLUTF8String):TGUSLSPIRVSpecifier;
+var Token:TGUSLToken;
+    Name,Operands,Kind,EnumGroup:TGUSLUTF8String;
+    Code:TGUSLInt64;
+    Index,Count:TGUSLInt32;
+    ExplicitID:boolean;
+    Argument:TGUSLSPIRVArgument;
+begin
+
+ inc(fIndex);
+ Expect(TGUSLTokenKind.LeftParenthesis,'"(" before the SPIR-V operand');
+ Token:=Current;
+ Code:=-1;
+ Name:='';
+ if Token.Kind in [TGUSLTokenKind.IntLiteral,TGUSLTokenKind.UIntLiteral] then begin
+  Code:=Token.IntValue;
+  inc(fIndex);
+ end else begin
+  Name:=Expect(TGUSLTokenKind.Identifier,'A SPIR-V name or number').Text;
+ end;
+
+ if aGroup='Type' then begin
+  Index:=GUSLRegistryOpcode(Name,Code);
+  if (Index<0) or (TGUSLUTF8String(GUSLRegistryOps[Index].Group)<>'Type-Declaration') then begin
+   Fail(Token.Position,'Expected a registered SPIR-V type declaration');
+  end;
+  result.Name:=GUSLRegistryOps[Index].Name;
+  Operands:=GUSLRegistryOps[Index].Operands;
+  if GUSLRegistryNext(Operands)<>'IdResult' then begin
+   Fail(Token.Position,'A type declaration must define a result ID');
+  end;
+ end else begin
+  Index:=GUSLRegistryOperand(aGroup,Name,Code);
+  if Index<0 then begin
+   Fail(Token.Position,'Unknown SPIR-V '+string(aGroup)+' "'+string(Token.Text)+'"');
+  end;
+  result.Name:=GUSLRegistryEnums[Index].Name;
+  Operands:=GUSLRegistryEnums[Index].Operands;
+ end;
+ result.RegistryIndex:=Index;
+ result.Arguments:=nil;
+
+ // The grammar distinguishes inline words from IDs. A named type supplies a type ID,
+ // while integer constants, scopes and matrix roles supply constant IDs.
+ while Accept(TGUSLTokenKind.Comma) do begin
+  Count:=length(result.Arguments);
+  Kind:=GUSLRegistryTakeOperand(Operands);
+  if Kind='' then begin
+   Fail('Too many operands for '+string(result.Name));
+  end;
+  Token:=Current;
+  ExplicitID:=Token.Text='spirv_id';
+  if ExplicitID then begin
+   inc(fIndex);
+   Expect(TGUSLTokenKind.LeftParenthesis,'"(" after spirv_id');
+   Token:=Current;
+  end;
+  Argument:=default(TGUSLSPIRVArgument);
+  Argument.EnumIndex:=-1;
+  EnumGroup:=Kind;
+  if copy(Kind,1,2)='Id' then begin
+   Argument.Kind:=TGUSLSPIRVArgumentKind.ConstantID;
+   if Kind='IdScope' then begin
+    EnumGroup:='Scope';
+   end else if (result.Name='OpTypeCooperativeMatrixKHR') and (Count=4) then begin
+    EnumGroup:='CooperativeMatrixUse';
+   end else begin
+    EnumGroup:='';
+   end;
+  end else if ExplicitID then begin
+   Fail(Token.Position,'This operand requires a literal word');
+  end;
+
+  if Kind='LiteralString' then begin
+   Token:=Expect(TGUSLTokenKind.StringLiteral,'A quoted SPIR-V string');
+   Argument.Kind:=TGUSLSPIRVArgumentKind.StringLiteral;
+   Argument.StringValue:=copy(Token.Text,2,length(Token.Text)-2);
+  end else if (Token.Kind=TGUSLTokenKind.StringLiteral) and (EnumGroup<>'') then begin
+   // Some registered names start with a digit, for example the image dimension "2D".
+   inc(fIndex);
+   Name:=copy(Token.Text,2,length(Token.Text)-2);
+   Argument.EnumIndex:=GUSLRegistryOperand(EnumGroup,Name);
+   if Argument.EnumIndex<0 then begin
+    Fail(Token.Position,'Unknown '+string(EnumGroup)+' operand "'+string(Name)+'"');
+   end;
+   Argument.WordValue:=GUSLRegistryEnums[Argument.EnumIndex].Code;
+  end else if Kind='IdType' then begin
+   Argument.Kind:=TGUSLSPIRVArgumentKind.TypeID;
+   Argument.TypeName:=Expect(TGUSLTokenKind.Identifier,'A type name for the SPIR-V type ID').Text;
+  end else if (Token.Kind in [TGUSLTokenKind.KeywordTrue,TGUSLTokenKind.KeywordFalse]) and
+              (Argument.Kind=TGUSLSPIRVArgumentKind.ConstantID) then begin
+   inc(fIndex);
+   Argument.ValueType:=TGUSLType.BoolType;
+   Argument.WordValue:=ord(Token.Kind=TGUSLTokenKind.KeywordTrue);
+  end else if (Token.Kind=TGUSLTokenKind.Identifier) and
+              ((EnumGroup<>'') or (GUSLRegistryOperand('',Token.Text)>=0)) then begin
+   inc(fIndex);
+   Argument.EnumIndex:=GUSLRegistryOperand(EnumGroup,Token.Text);
+   if Argument.EnumIndex>=0 then begin
+    Argument.WordValue:=GUSLRegistryEnums[Argument.EnumIndex].Code;
+   end else begin
+    Fail(Token.Position,'Unknown '+string(Kind)+' operand "'+string(Token.Text)+'"');
+   end;
+  end else begin
+   Code:=IntegerExpression;
+   if (Code<low(TGUSLInt32)) or (Code>high(TGUSLUInt32)) then begin
+    Fail(Token.Position,'SPIR-V operand exceeds one word');
+   end;
+   Argument.WordValue:=TGUSLUInt32(Code);
+   if (EnumGroup<>'') and (Kind<>'LiteralInteger') then begin
+    Argument.EnumIndex:=GUSLRegistryOperand(EnumGroup,'',Argument.WordValue);
+    if Argument.EnumIndex<0 then begin
+     Fail(Token.Position,'Unknown numeric '+string(EnumGroup)+' operand');
+    end;
+   end;
+  end;
+  if ExplicitID then begin
+   Expect(TGUSLTokenKind.RightParenthesis,'")" after spirv_id');
+  end;
+  SetLength(result.Arguments,Count+1);
+  result.Arguments[Count]:=Argument;
+ end;
+ if GUSLRegistryNeedsOperand(Operands) then begin
+  Fail('Missing operand for '+string(result.Name));
+ end;
+ Expect(TGUSLTokenKind.RightParenthesis,'")" after the SPIR-V operands');
+
+end;
+
+procedure TGUSLParser.ParseSPIRVDeclaration(const aModule:TGUSLModule);
+var First,Token:TGUSLToken;
+    Struct:TGUSLStructDeclaration;
+    Global:TGUSLGlobalDeclaration;
+    Variable:TGUSLVariable;
+    Storage:TGUSLSPIRVSpecifier;
+    Specifiers:TGUSLSPIRVSpecifiers;
+    Count:TGUSLInt32;
+begin
+
+ First:=Current;
+ if First.Text='spirv_type' then begin
+  Struct:=TGUSLStructDeclaration(Node(TGUSLStructDeclaration.Create,First.Position));
+  Struct.SPIRVType:=ParseSPIRVSpecifier('Type');
+  Token:=Expect(TGUSLTokenKind.Identifier,'The name of the SPIR-V type');
+  Struct.Name:=Token.Text;
+  Struct.Position:=Token.Position;
+  if fStructCount=length(aModule.Structs) then begin
+   aModule.ResizeStructs((fStructCount*2)+16);
+  end;
+  aModule.Structs[fStructCount]:=Struct;
+  inc(fStructCount);
+ end else if First.Text='spirv_execution_mode' then begin
+  Specifiers:=aModule.SPIRVModes;
+  Count:=length(Specifiers);
+  SetLength(Specifiers,Count+1);
+  Specifiers[Count]:=ParseSPIRVSpecifier('ExecutionMode');
+  aModule.SPIRVModes:=Specifiers;
+ end else begin
+  Specifiers:=nil;
+  Storage:=default(TGUSLSPIRVSpecifier);
+  while (Current.Text='spirv_storage_class') or (Current.Text='spirv_decorate') do begin
+   if Current.Text='spirv_storage_class' then begin
+    if Storage.Name<>'' then begin
+     Fail('A variable has only one storage class');
+    end;
+    Storage:=ParseSPIRVSpecifier('StorageClass');
+   end else begin
+    Count:=length(Specifiers);
+    SetLength(Specifiers,Count+1);
+    Specifiers[Count]:=ParseSPIRVSpecifier('Decoration');
+   end;
+  end;
+  if Storage.Name='' then begin
+   Token:=Expect(TGUSLTokenKind.Identifier,'in, out or spirv_storage_class');
+   if Token.Text='in' then begin
+    Storage.Name:='Input';
+   end else if Token.Text='out' then begin
+    Storage.Name:='Output';
+   end else begin
+    Fail(Token.Position,'A decorated variable needs in, out or spirv_storage_class');
+   end;
+   Storage.RegistryIndex:=GUSLRegistryOperand('StorageClass',Storage.Name);
+  end;
+  Global:=TGUSLGlobalDeclaration(Node(TGUSLGlobalDeclaration.Create,First.Position));
+  Global.TypeName:=Expect(TGUSLTokenKind.Identifier,'The SPIR-V variable type').Text;
+  Variable:=TGUSLVariable(Node(TGUSLVariable.Create,First.Position));
+  Variable.Kind:=TGUSLVariableKind.SPIRVGlobal;
+  Variable.DescriptorBinding:=-1;
+  Variable.DescriptorSet:=-1;
+  Token:=Expect(TGUSLTokenKind.Identifier,'The SPIR-V variable name');
+  Variable.Name:=Token.Text;
+  Variable.Position:=Token.Position;
+  Variable.InnerLengths:=ParseInnerLengths;
+  Variable.SPIRVStorage:=Storage;
+  Variable.SPIRVDecorations:=Specifiers;
+  for Storage in Specifiers do begin
+   if (Storage.Name='DescriptorSet') or (Storage.Name='Binding') then begin
+    if Storage.Arguments[0].WordValue>high(TGUSLInt32) then begin
+     Fail(Token.Position,'Descriptor number exceeds the supported range');
+    end;
+    if Storage.Name='DescriptorSet' then begin
+     if Variable.DescriptorSet>=0 then begin
+      Fail(Token.Position,'Repeated descriptor set');
+     end;
+     Variable.DescriptorSet:=Storage.Arguments[0].WordValue;
+    end else begin
+     if Variable.DescriptorBinding>=0 then begin
+      Fail(Token.Position,'Repeated descriptor binding');
+     end;
+     Variable.DescriptorBinding:=Storage.Arguments[0].WordValue;
+    end;
+   end;
+  end;
+  if (Variable.DescriptorBinding>=0)<>(Variable.DescriptorSet>=0) then begin
+   Fail(Token.Position,'A SPIR-V descriptor requires both DescriptorSet and Binding');
+  end;
+  Global.Variable:=Variable;
+  if fGlobalCount=length(aModule.Globals) then begin
+   aModule.ResizeGlobals((fGlobalCount*2)+16);
+  end;
+  aModule.Globals[fGlobalCount]:=Global;
+  inc(fGlobalCount);
+ end;
+ Expect(TGUSLTokenKind.Semicolon,'";" after the SPIR-V declaration');
+
+end;
+
+function TGUSLParser.ParseInstruction:TGUSLFunction;
+var Token,First:TGUSLToken;
+    Instruction,Opcode,Capability,Index:TGUSLInt32;
+    Extension,CapabilityName,Allowed,Name,Extensions:TGUSLUTF8String;
+begin
+
+ inc(fIndex);
+ Expect(TGUSLTokenKind.LeftParenthesis,'"(" after spirv_instruction');
+ First:=Current;
+ Extension:='';
+ CapabilityName:='';
+
+ if PeekKind(1)=TGUSLTokenKind.Assign then begin
+  Opcode:=-1;
+  Capability:=-1;
+  repeat
+   Token:=Expect(TGUSLTokenKind.Identifier,'An instruction attribute');
+   Expect(TGUSLTokenKind.Assign,'"=" after the instruction attribute');
+   if (Token.Text='opcode') and (Opcode<0) then begin
+    Opcode:=LayoutNumber('opcode');
+   end else if (Token.Text='capability') and (Capability<0) then begin
+    Capability:=LayoutNumber('capability');
+   end else if (Token.Text='extension') and (Extension='') then begin
+    Token:=Expect(TGUSLTokenKind.StringLiteral,'A quoted SPIR-V extension name');
+    Extension:=copy(Token.Text,2,length(Token.Text)-2);
+    if Extension='' then begin
+     Fail(Token.Position,'An extension name cannot be empty');
+    end;
+   end else begin
+    Fail(Token.Position,'Unknown or repeated instruction attribute "'+string(Token.Text)+'"');
+   end;
+  until not Accept(TGUSLTokenKind.Comma);
+
+  Instruction:=GUSLFindInstruction('',Opcode);
+  if Instruction<0 then begin
+   Fail(First.Position,'Expected a registered SPIR-V value opcode');
+  end;
+  if Instruction>=length(GUSLInstructions) then begin
+   Index:=Instruction-length(GUSLInstructions);
+   Allowed:=GUSLRegistryOps[Index].Capabilities;
+   Extensions:=GUSLRegistryOps[Index].Extensions;
+   while Allowed<>'' do begin
+    Name:=GUSLRegistryNext(Allowed);
+    Index:=GUSLRegistryOperand('Capability',Name);
+    if Index>=0 then begin
+     if (Capability<0) or (Capability=GUSLRegistryEnums[Index].Code) then begin
+      Extensions:=Extensions+','+TGUSLUTF8String(GUSLRegistryEnums[Index].Extensions);
+      if Capability>=0 then begin
+       CapabilityName:=Name;
+      end;
+     end;
+    end;
+   end;
+   if (Capability>=0) and (CapabilityName='') then begin
+    Fail(First.Position,'The capability does not match the SPIR-V instruction');
+   end;
+   if (Extension<>'') and (pos(','+Extension+',',','+Extensions+',')=0) then begin
+    Fail(First.Position,'The extension does not match the SPIR-V instruction');
+   end;
+  end;
+  if ((Capability>=0) and (Instruction<length(GUSLInstructions))) and (TGUSLUInt32(Capability)<>GUSLInstruction(Instruction).Capability) then begin
+   Fail(First.Position,'The capability does not match the SPIR-V instruction');
+  end;
+  if (((Extension<>'') and (Instruction<length(GUSLInstructions))) and (Extension<>GUSLInstruction(Instruction).Extension)) and
+     not ((Opcode=5296) and (Extension='SPV_EXT_shader_subgroup_partitioned')) then begin
+   Fail(First.Position,'The extension does not match the SPIR-V instruction');
+  end;
+ end else begin
+  Token:=Expect(TGUSLTokenKind.Identifier,'A symbolic SPIR-V opcode');
+  Instruction:=GUSLFindInstruction(Token.Text);
+  if Instruction<0 then begin
+   Fail(Token.Position,'Unknown SPIR-V value instruction "'+string(Token.Text)+'"');
+  end;
+ end;
+ Expect(TGUSLTokenKind.RightParenthesis,'")" after the instruction');
+
+ result:=ParseFunctionAt(fIndex);
+ if (not result.Prototype) or result.Generic then begin
+  Fail(result.Position,'An instruction requires a concrete function signature ending in ";"');
+ end;
+ result.Prototype:=false;
+ result.Instruction:=Instruction;
+ result.InstructionCapability:=CapabilityName;
+ result.InstructionExtension:=Extension;
 
 end;
 

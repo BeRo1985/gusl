@@ -13,7 +13,7 @@
 (layout ["row_major" "column_major"] @attribute)
 (member_layout ["row_major" "column_major" "offset" "align"] @attribute)
 (block_declaration name: (identifier) @variable)
-[(interpolation) "inout" "early_fragment_tests" "pixel_interlock_ordered" "pixel_interlock_unordered"
+[(interpolation) "inout" "early_fragment_tests" "post_depth_coverage" "pixel_interlock_ordered" "pixel_interlock_unordered"
  "origin_upper_left" "pixel_center_integer" "depth_any" "depth_greater" "depth_less" "depth_unchanged"
  "sample_interlock_ordered" "sample_interlock_unordered" "clip_distances" "cull_distances" "sample_mask_words" "demote"] @keyword
 (global_declaration format: (identifier) @type)
@@ -25,7 +25,8 @@
    "fragCoord" "frontFacing" "sampleID" "samplePosition" "helperInvocation" "fragDepth"
    "pointSize" "pointCoord" "clipDistance" "cullDistance" "sampleMaskIn" "sampleMask"
    "baryCoord" "baryCoordNoPersp" "primitiveID" "layer" "viewportIndex" "numSamples"
-   "meshPosition" "primitiveIndices" "launchID" "launchSize" "instanceID" "instanceCustomIndex"
+   "meshPosition" "meshPointSize" "meshClipDistance" "meshCullDistance" "primitiveLayer" "primitiveViewportIndex"
+   "primitiveCull" "primitiveIndices" "launchID" "launchSize" "instanceID" "instanceCustomIndex"
    "geometryIndex" "worldRayOrigin" "worldRayDirection" "objectRayOrigin" "objectRayDirection"
    "rayTMin" "rayTMax" "incomingRayFlags" "objectToWorld" "worldToObject" "hitKind"))
 
@@ -34,6 +35,15 @@
 (buffer_reference_declaration ["buffer_reference" "align"] @keyword)
 (buffer_reference_declaration name: (identifier) @type)
 (function_definition name: (identifier) @function)
+(instruction_declaration "spirv_instruction" @keyword)
+["spirv_type" "spirv_execution_mode" "spirv_storage_class" "spirv_decorate" "spirv_by_reference" "spirv_literal"] @keyword
+(spirv_type_declaration name: (identifier) @type)
+(spirv_arguments (identifier) @constant)
+(call_expression function: (identifier) @function.builtin (#eq? @function.builtin "spirv_id"))
+(instruction_declaration opcode: (identifier) @constant)
+(instruction_declaration name: (identifier) @function)
+(instruction_attribute ["opcode" "capability" "extension"] @attribute)
+(extension_name) @string
 (subroutine_declaration name: (identifier) @type)
 (binary_expression ["==" "!="] @operator)
 (call_expression function: (identifier) @function)

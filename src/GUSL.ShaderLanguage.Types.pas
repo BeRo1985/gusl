@@ -41,7 +41,8 @@ interface
 uses SysUtils,
      Classes,
      Math,
-     GUSL.Types;
+     GUSL.Types,
+     GUSL.SPIRV.Registry;
 
 type TGUSLTarget=(SPIRV,Metal,GLSL);
      TGUSLStage=(None,Compute,Vertex,Fragment,Task,Mesh,RayGen,Intersection,AnyHit,ClosestHit,Miss,Callable);
@@ -62,7 +63,8 @@ type TGUSLTarget=(SPIRV,Metal,GLSL);
       RGBA16,RGB10A2,RG16,RG8,R16,R8,
       RGBA16Snorm,RG16Snorm,RG8Snorm,R16Snorm,R8Snorm,
       RGBA16I,RGBA8I,RG32I,RG16I,RG8I,R16I,R8I,
-      RGBA16UI,RGBA8UI,RGB10A2UI,RG32UI,RG16UI,RG8UI,R16UI,R8UI
+      RGBA16UI,RGBA8UI,RGB10A2UI,RG32UI,RG16UI,RG8UI,R16UI,R8UI,
+      R64UI,R64I,Unknown
      );
 
      TGUSLMemoryQualifier=(Coherent,Volatile_,Restrict_);
@@ -86,12 +88,12 @@ const GUSLRayStages:TGUSLStages=[TGUSLStage.RayGen..TGUSLStage.Callable];
         'rg32f','rg16f','r11f_g11f_b10f','r16f','rgba16','rgb10_a2','rg16','rg8','r16','r8',
         'rgba16_snorm','rg16_snorm','rg8_snorm','r16_snorm','r8_snorm',
         'rgba16i','rgba8i','rg32i','rg16i','rg8i','r16i','r8i',
-        'rgba16ui','rgba8ui','rgb10_a2ui','rg32ui','rg16ui','rg8ui','r16ui','r8ui'
+        'rgba16ui','rgba8ui','rgb10_a2ui','rg32ui','rg16ui','rg8ui','r16ui','r8ui','r64ui','r64i',''
        );
       GUSLImageFormatSPIRV:array[TGUSLImageFormat] of TGUSLUInt32=
        (
         4,2,1,3,21,24,30,33,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,
-        22,23,25,26,27,28,29,31,32,34,35,36,37,38,39
+        22,23,25,26,27,28,29,31,32,34,35,36,37,38,39,40,41,0
        );
       GUSLBlockLayoutNames:array[TGUSLBlockLayout] of shortstring=('','std140','std430','scalar','shared','packed');
       GUSLStageNames:array[TGUSLStage] of shortstring=(
@@ -272,6 +274,31 @@ type
 
      TGUSLMemberLayouts=array of TGUSLMemberLayout;
 
+     TGUSLSPIRVArgumentKind=(Literal,ConstantID,TypeID,StringLiteral);
+
+     { TGUSLSPIRVArgument }
+
+     TGUSLSPIRVArgument=record
+      Kind:TGUSLSPIRVArgumentKind;
+      WordValue:TGUSLUInt32;
+      StringValue:TGUSLUTF8String;
+      TypeName:TGUSLUTF8String;
+      ValueType:TGUSLType;
+      EnumIndex:TGUSLInt32;
+     end;
+
+     TGUSLSPIRVArguments=array of TGUSLSPIRVArgument;
+
+     { TGUSLSPIRVSpecifier }
+
+     TGUSLSPIRVSpecifier=record
+      Name:TGUSLUTF8String;
+      RegistryIndex:TGUSLInt32;
+      Arguments:TGUSLSPIRVArguments;
+     end;
+
+     TGUSLSPIRVSpecifiers=array of TGUSLSPIRVSpecifier;
+
      { TGUSLStructMember }
 
      TGUSLStructMember=record
@@ -309,6 +336,9 @@ type
        fModule:TGUSLUTF8String;
        fMembers:TGUSLStructMembers;
        fGLSLBuiltin:boolean;
+       fSPIRVType:TGUSLSPIRVSpecifier;
+       fNativeType:TGUSLType;
+       fHasNativeType:boolean;
        fInterfaceBlock:boolean;
        fBlockSize:TGUSLInt32;
        fBlockAlignment:TGUSLInt32;
@@ -331,6 +361,9 @@ type
        property Name:TGUSLUTF8String read fName;
        property Module:TGUSLUTF8String read fModule;
        property GLSLBuiltin:boolean read fGLSLBuiltin write fGLSLBuiltin;
+       property SPIRVType:TGUSLSPIRVSpecifier read fSPIRVType write fSPIRVType;
+       property NativeType:TGUSLType read fNativeType write fNativeType;
+       property HasNativeType:boolean read fHasNativeType write fHasNativeType;
        property InterfaceBlock:boolean read fInterfaceBlock write fInterfaceBlock;
        property BlockSize:TGUSLInt32 read fBlockSize write fBlockSize;
        property BlockAlignment:TGUSLInt32 read fBlockAlignment write fBlockAlignment;
@@ -403,7 +436,26 @@ type
        ShaderOutputLayer,
        ShaderOutputViewportIndex,
        Geometry,
-       CullDistance
+       CullDistance,
+       SampleMaskPostDepthCoverage,
+       SubgroupVote,
+       SubgroupQuad,
+       SubgroupShuffleRelative,
+       SubgroupClustered,
+       StorageImageReadWithoutFormat,
+       StorageImageWriteWithoutFormat,
+       SubgroupRotate,
+       ShaderImageInt64Atomics,
+       ShaderBufferFloat16Atomics,ShaderBufferFloat16AtomicAdd,ShaderBufferFloat16AtomicMinMax,
+       ShaderBufferFloat32Atomics,ShaderBufferFloat32AtomicAdd,ShaderBufferFloat32AtomicMinMax,
+       ShaderBufferFloat64Atomics,ShaderBufferFloat64AtomicAdd,ShaderBufferFloat64AtomicMinMax,
+       ShaderSharedFloat16Atomics,ShaderSharedFloat16AtomicAdd,ShaderSharedFloat16AtomicMinMax,
+       ShaderSharedFloat32Atomics,ShaderSharedFloat32AtomicAdd,ShaderSharedFloat32AtomicMinMax,
+       ShaderSharedFloat64Atomics,ShaderSharedFloat64AtomicAdd,ShaderSharedFloat64AtomicMinMax,
+       ShaderImageFloat32Atomics,ShaderImageFloat32AtomicAdd,ShaderImageFloat32AtomicMinMax,
+       SubgroupPartitioned,
+       ShaderSubgroupClock,
+       ShaderDeviceClock
       );
 
      TGUSLCapabilities=set of TGUSLCapability;
@@ -430,6 +482,7 @@ type
        GLSLVersion:TGUSLGLSLVersion;
        GLSLCompatibility:boolean;
        Capabilities:TGUSLCapabilities;
+       SPIRVCapabilities:TGUSLUInt32DynamicArray;
        ModuleSource:TGUSLModuleSource;
 
        // Whether the names of functions and variables go into the SPIR-V
@@ -443,6 +496,45 @@ type
        class function Default:TGUSLOptions; static;
      end;
 
+type TGUSLInstructionSignature=(IntegerUnary,IntegerBinary,FloatUnary,FloatBinary,Partition,Clock,Registry);
+
+     { TGUSLInstructionInfo }
+
+     TGUSLInstructionInfo=record
+      Name:shortstring;
+      Opcode:TGUSLInt32;
+      Signature:TGUSLInstructionSignature;
+      Capability:TGUSLUInt32;
+      Extension:shortstring;
+     end;
+
+// Value instructions whose operand types the checker can verify at declaration time.
+const GUSLInstructions:array[0..17] of TGUSLInstructionInfo=(
+       (Name:'OpBitReverse';Opcode:204;Signature:TGUSLInstructionSignature.IntegerUnary;Capability:0;Extension:''),
+       (Name:'OpBitCount';Opcode:205;Signature:TGUSLInstructionSignature.IntegerUnary;Capability:0;Extension:''),
+       (Name:'OpNot';Opcode:200;Signature:TGUSLInstructionSignature.IntegerUnary;Capability:0;Extension:''),
+       (Name:'OpIAdd';Opcode:128;Signature:TGUSLInstructionSignature.IntegerBinary;Capability:0;Extension:''),
+       (Name:'OpISub';Opcode:130;Signature:TGUSLInstructionSignature.IntegerBinary;Capability:0;Extension:''),
+       (Name:'OpIMul';Opcode:132;Signature:TGUSLInstructionSignature.IntegerBinary;Capability:0;Extension:''),
+       (Name:'OpBitwiseOr';Opcode:197;Signature:TGUSLInstructionSignature.IntegerBinary;Capability:0;Extension:''),
+       (Name:'OpBitwiseXor';Opcode:198;Signature:TGUSLInstructionSignature.IntegerBinary;Capability:0;Extension:''),
+       (Name:'OpBitwiseAnd';Opcode:199;Signature:TGUSLInstructionSignature.IntegerBinary;Capability:0;Extension:''),
+       (Name:'OpFNegate';Opcode:127;Signature:TGUSLInstructionSignature.FloatUnary;Capability:0;Extension:''),
+       (Name:'OpFAdd';Opcode:129;Signature:TGUSLInstructionSignature.FloatBinary;Capability:0;Extension:''),
+       (Name:'OpFSub';Opcode:131;Signature:TGUSLInstructionSignature.FloatBinary;Capability:0;Extension:''),
+       (Name:'OpFMul';Opcode:133;Signature:TGUSLInstructionSignature.FloatBinary;Capability:0;Extension:''),
+       (Name:'OpFDiv';Opcode:136;Signature:TGUSLInstructionSignature.FloatBinary;Capability:0;Extension:''),
+       (Name:'OpFRem';Opcode:140;Signature:TGUSLInstructionSignature.FloatBinary;Capability:0;Extension:''),
+       (Name:'OpFMod';Opcode:141;Signature:TGUSLInstructionSignature.FloatBinary;Capability:0;Extension:''),
+       (Name:'OpGroupNonUniformPartitionEXT';Opcode:5296;Signature:TGUSLInstructionSignature.Partition;Capability:5297;Extension:'SPV_NV_shader_subgroup_partitioned'),
+       (Name:'OpReadClockKHR';Opcode:5056;Signature:TGUSLInstructionSignature.Clock;Capability:5055;Extension:'SPV_KHR_shader_clock')
+      );
+
+function GUSLFindInstruction(const aName:TGUSLUTF8String;const aOpcode:TGUSLInt32=-1):TGUSLInt32;
+function GUSLInstruction(const aIndex:TGUSLInt32):TGUSLInstructionInfo;
+function GUSLEnableSPIRVCapability(var aOptions:TGUSLOptions;const aName:TGUSLUTF8String):boolean;
+function GUSLHasSPIRVCapability(const aOptions:TGUSLOptions;const aIndex:TGUSLInt32):boolean;
+
 // How a version and a capability are called in messages
 function GUSLVersionText(const aVersion:TGUSLSPIRVVersion):TGUSLUTF8String;
 function GUSLCapabilityText(const aCapability:TGUSLCapability):TGUSLUTF8String;
@@ -451,6 +543,109 @@ function GUSLCapabilityText(const aCapability:TGUSLCapability):TGUSLUTF8String;
 function GUSLImageFormatBase(const aFormat:TGUSLImageFormat):TGUSLBase;
 
 implementation
+
+// The EXT and NV spellings identify the same binary instruction.
+function GUSLFindInstruction(const aName:TGUSLUTF8String;const aOpcode:TGUSLInt32):TGUSLInt32;
+var Index:TGUSLInt32;
+begin
+ for Index:=low(GUSLInstructions) to high(GUSLInstructions) do begin
+  if ((aOpcode=GUSLInstructions[Index].Opcode) or (aName=GUSLInstructions[Index].Name)) or
+     ((aName='OpGroupNonUniformPartitionNV') and (GUSLInstructions[Index].Signature=TGUSLInstructionSignature.Partition)) then begin
+   result:=Index;
+   exit;
+  end;
+ end;
+ Index:=GUSLRegistryOpcode(aName,aOpcode);
+ if GUSLRegistryCallable(Index) then begin
+  result:=length(GUSLInstructions)+Index;
+ end else begin
+  result:=-1;
+ end;
+end;
+
+function GUSLInstruction(const aIndex:TGUSLInt32):TGUSLInstructionInfo;
+var Index:TGUSLInt32;
+begin
+ if aIndex<length(GUSLInstructions) then begin
+  result:=GUSLInstructions[aIndex];
+ end else begin
+  Index:=aIndex-length(GUSLInstructions);
+  result:=default(TGUSLInstructionInfo);
+  result.Name:=TGUSLUTF8String(GUSLRegistryOps[Index].Name);
+  result.Opcode:=GUSLRegistryOps[Index].Code;
+  result.Signature:=TGUSLInstructionSignature.Registry;
+ end;
+end;
+
+// Device features with public GUSL names different from their SPIR-V capability.
+function RegistryFeature(const aIndex:TGUSLInt32;out aFeature:TGUSLCapability):boolean;
+const Subgroups:array[61..68] of TGUSLCapability=
+       (
+        TGUSLCapability.SubgroupBasic,TGUSLCapability.SubgroupVote,TGUSLCapability.SubgroupArithmetic,
+        TGUSLCapability.SubgroupBallot,TGUSLCapability.SubgroupShuffle,TGUSLCapability.SubgroupShuffleRelative,
+        TGUSLCapability.SubgroupClustered,TGUSLCapability.SubgroupQuad
+       );
+var Name:TGUSLUTF8String;
+    Feature:TGUSLCapability;
+begin
+ result:=true;
+ case GUSLRegistryEnums[aIndex].Code of
+  61..68:begin
+   aFeature:=Subgroups[GUSLRegistryEnums[aIndex].Code];
+  end;
+  4479:begin
+   aFeature:=TGUSLCapability.RayTracingPipeline;
+  end;
+  else begin
+   Name:=GUSLRegistryEnums[aIndex].Name;
+   for Feature:=low(TGUSLCapability) to high(TGUSLCapability) do begin
+    if (Name=GUSLCapabilityText(Feature)) or (Name=GUSLCapabilityText(Feature)+'KHR') then begin
+     aFeature:=Feature;
+     exit;
+    end;
+   end;
+   result:=false;
+  end;
+ end;
+end;
+
+function GUSLEnableSPIRVCapability(var aOptions:TGUSLOptions;const aName:TGUSLUTF8String):boolean;
+var Index,Count:TGUSLInt32;
+    Code:TGUSLUInt32;
+    Feature:TGUSLCapability;
+begin
+ Index:=GUSLRegistryOperand('Capability',aName);
+ result:=Index>=0;
+ if result then begin
+  if RegistryFeature(Index,Feature) then begin
+   Include(aOptions.Capabilities,Feature);
+  end;
+  for Code in aOptions.SPIRVCapabilities do begin
+   if Code=GUSLRegistryEnums[Index].Code then begin
+    exit;
+   end;
+  end;
+  Count:=length(aOptions.SPIRVCapabilities);
+  SetLength(aOptions.SPIRVCapabilities,Count+1);
+  aOptions.SPIRVCapabilities[Count]:=GUSLRegistryEnums[Index].Code;
+ end;
+end;
+
+function GUSLHasSPIRVCapability(const aOptions:TGUSLOptions;const aIndex:TGUSLInt32):boolean;
+var Code:TGUSLUInt32;
+    Feature:TGUSLCapability;
+begin
+ result:=true;
+ if GUSLRegistryEnums[aIndex].Baseline then begin
+  exit;
+ end;
+ for Code in aOptions.SPIRVCapabilities do begin
+  if Code=GUSLRegistryEnums[aIndex].Code then begin
+   exit;
+  end;
+ end;
+ result:=RegistryFeature(aIndex,Feature) and (Feature in aOptions.Capabilities);
+end;
 
 { TGUSLType }
 
@@ -672,6 +867,10 @@ begin
   result:='i'+result;
  end else if Base=TGUSLBase.UInt then begin
   result:='u'+result;
+ end else if Base=TGUSLBase.Int64_ then begin
+  result:='i64'+result;
+ end else if Base=TGUSLBase.UInt64_ then begin
+  result:='u64'+result;
  end;
 end;
 
@@ -682,7 +881,13 @@ begin
  result:=false;
  Name:=aName;
  aType.Base:=TGUSLBase.Float;
- if (copy(Name,1,1)='i') and (copy(Name,1,5)<>'image') then begin
+ if copy(Name,1,8)='i64image' then begin
+  aType.Base:=TGUSLBase.Int64_;
+  delete(Name,1,3);
+ end else if copy(Name,1,8)='u64image' then begin
+  aType.Base:=TGUSLBase.UInt64_;
+  delete(Name,1,3);
+ end else if (copy(Name,1,1)='i') and (copy(Name,1,5)<>'image') then begin
   aType.Base:=TGUSLBase.Int;
   delete(Name,1,1);
  end else if copy(Name,1,1)='u' then begin
@@ -727,6 +932,12 @@ begin
   end;
   30..39:begin
    result:=TGUSLBase.UInt;
+  end;
+  40:begin
+   result:=TGUSLBase.UInt64_;
+  end;
+  41:begin
+   result:=TGUSLBase.Int64_;
   end;
   else begin
    result:=TGUSLBase.Float;
@@ -1323,6 +1534,7 @@ begin
  result.GLSLVersion:=TGUSLGLSLVersion.GLSL140;
  result.GLSLCompatibility:=false;
  result.Capabilities:=[];
+ result.SPIRVCapabilities:=nil;
  result.ModuleSource:=nil;
  result.DebugNames:=true;
  result.MSLArgumentBuffers:=false;
@@ -1350,8 +1562,24 @@ begin
 end;
 
 function GUSLCapabilityText(const aCapability:TGUSLCapability):TGUSLUTF8String;
+const FloatAtomics:array[TGUSLCapability.ShaderBufferFloat16Atomics..TGUSLCapability.ShaderImageFloat32AtomicMinMax] of shortstring=
+       (
+        'ShaderBufferFloat16Atomics','ShaderBufferFloat16AtomicAdd','ShaderBufferFloat16AtomicMinMax',
+        'ShaderBufferFloat32Atomics','ShaderBufferFloat32AtomicAdd','ShaderBufferFloat32AtomicMinMax',
+        'ShaderBufferFloat64Atomics','ShaderBufferFloat64AtomicAdd','ShaderBufferFloat64AtomicMinMax',
+        'ShaderSharedFloat16Atomics','ShaderSharedFloat16AtomicAdd','ShaderSharedFloat16AtomicMinMax',
+        'ShaderSharedFloat32Atomics','ShaderSharedFloat32AtomicAdd','ShaderSharedFloat32AtomicMinMax',
+        'ShaderSharedFloat64Atomics','ShaderSharedFloat64AtomicAdd','ShaderSharedFloat64AtomicMinMax',
+        'ShaderImageFloat32Atomics','ShaderImageFloat32AtomicAdd','ShaderImageFloat32AtomicMinMax'
+       );
 begin
  case aCapability of
+  TGUSLCapability.ShaderBufferFloat16Atomics..TGUSLCapability.ShaderImageFloat32AtomicMinMax:begin
+   result:=FloatAtomics[aCapability];
+  end;
+  TGUSLCapability.ShaderImageInt64Atomics:begin
+   result:='ShaderImageInt64Atomics';
+  end;
   TGUSLCapability.DrawParameters:begin
    result:='DrawParameters';
   end;
@@ -1444,6 +1672,39 @@ begin
   end;
   TGUSLCapability.SubgroupBallot:begin
    result:='SubgroupBallot';
+  end;
+  TGUSLCapability.SampleMaskPostDepthCoverage:begin
+   result:='SampleMaskPostDepthCoverage';
+  end;
+  TGUSLCapability.SubgroupVote:begin
+   result:='SubgroupVote';
+  end;
+  TGUSLCapability.SubgroupQuad:begin
+   result:='SubgroupQuad';
+  end;
+  TGUSLCapability.SubgroupRotate:begin
+   result:='SubgroupRotate';
+  end;
+  TGUSLCapability.SubgroupPartitioned:begin
+   result:='SubgroupPartitioned';
+  end;
+  TGUSLCapability.ShaderSubgroupClock:begin
+   result:='ShaderSubgroupClock';
+  end;
+  TGUSLCapability.ShaderDeviceClock:begin
+   result:='ShaderDeviceClock';
+  end;
+  TGUSLCapability.SubgroupShuffleRelative:begin
+   result:='SubgroupShuffleRelative';
+  end;
+  TGUSLCapability.SubgroupClustered:begin
+   result:='SubgroupClustered';
+  end;
+  TGUSLCapability.StorageImageReadWithoutFormat:begin
+   result:='StorageImageReadWithoutFormat';
+  end;
+  TGUSLCapability.StorageImageWriteWithoutFormat:begin
+   result:='StorageImageWriteWithoutFormat';
   end;
   TGUSLCapability.IntegerDotProduct:begin
    result:='IntegerDotProduct';

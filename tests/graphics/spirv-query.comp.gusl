@@ -1,0 +1,17 @@
+spirv_type(OpTypeRayQueryKHR) Query;
+spirv_instruction(OpRayQueryProceedKHR) bool proceed(spirv_by_reference Query query);
+
+accelerationStructure scene;
+buffer writeonly uint hits[];
+
+kernel(1) void main() {
+  Query query;
+  ray beam;
+  beam.origin = vec3(0.0);
+  beam.direction = vec3(0.0, 0.0, 1.0);
+  beam.tMin = 0.0;
+  beam.tMax = 10.0;
+  rayQueryInit(query, scene, beam, mask: 255u, flags: rayFlagsOpaque);
+  while (proceed(query)) {}
+  hits[globalID.x] = rayQueryCommittedType(query);
+}

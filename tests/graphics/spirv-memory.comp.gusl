@@ -1,0 +1,12 @@
+spirv_type(OpTypeInt, 32, 0) Word;
+spirv_type(OpTypeVector, Word, 2) Pair;
+spirv_instruction(OpLoad) Word readWord(spirv_by_reference Word p, spirv_literal uint mask, spirv_literal uint alignment);
+spirv_instruction(OpStore) void writeWord(spirv_by_reference Word p, Word value, spirv_literal uint mask, spirv_literal uint alignment);
+
+buffer uint words[];
+
+kernel(1) void main() {
+  Pair values = uvec2(4u, 5u);
+  Word temp = values.x;
+  writeWord(words[globalID.x], readWord(temp, 2u, 4u) + values.y, 2u, 4u);
+}

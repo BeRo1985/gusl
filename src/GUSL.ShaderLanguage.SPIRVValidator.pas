@@ -66,8 +66,11 @@ function GUSLValidateSPIRV(const aWords:TGUSLWords;out aMessage:string):boolean;
 
 // Operand kinds used by the validator and by transformations of generated instructions.
 function GUSLSPIRVOperandShape(const aOpcode:TGUSLUInt32;out aShape:string):boolean;
+function GUSLSPIRVInstructionShape(const aWords:TGUSLWords;const aOffset,aCount:TGUSLInt32;out aShape:string):boolean;
 
 implementation
+
+uses GUSL.SPIRV.Registry;
 
 const // What decorations an ID has
       DecorationBlock=1;
@@ -85,6 +88,7 @@ const // What decorations an ID has
 // result ID, I an ID, L a literal word, S a string, and after the last a * repeating it to the end and a ? for one
 // that may be missing
 function GUSLSPIRVOperandShape(const aOpcode:TGUSLUInt32;out aShape:string):boolean;
+var Index:TGUSLInt32;
 begin
  result:=true;
  case aOpcode of
@@ -136,11 +140,20 @@ begin
   4474,4476:begin
    aShape:='I';
   end;
-  4477,6017,SpvOpGroupNonUniformElect:begin
+  4477,5056,5296,6017,SpvOpGroupNonUniformElect:begin
    aShape:='TRI';
   end;
-  4479,5334,6018..6020,6022..6025,6031,6032,SpvOpGroupNonUniformBallot:begin
+  334..336,340,343,344,4479,5334,6018..6020,6022..6025,6031,6032,SpvOpGroupNonUniformBallot:begin
    aShape:='TRII';
+  end;
+  341,347,348,365,366:begin
+   aShape:='TRIII';
+  end;
+  342:begin
+   aShape:='TRILI';
+  end;
+  4431:begin
+   aShape:='TRIIII?';
   end;
   SpvOpName:begin
    aShape:='IS';
@@ -162,6 +175,9 @@ begin
   end;
   SpvOpEntryPoint:begin
    aShape:='LISI*';
+  end;
+  331,332:begin
+   aShape:='ILI*';
   end;
   SpvOpExecutionMode:begin
    aShape:='IL*';
@@ -258,7 +274,7 @@ begin
   SpvOpIsNan,SpvOpIsInf,SpvOpBitReverse,SpvOpBitCount:begin
    aShape:='TRI';
   end;
-  SpvOpIAddCarry,SpvOpISubBorrow,SpvOpUMulExtended,SpvOpSMulExtended,
+  140,SpvOpIAddCarry,SpvOpISubBorrow,SpvOpUMulExtended,SpvOpSMulExtended,
   SpvOpVectorExtractDynamic,SpvOpIAdd,SpvOpFAdd,SpvOpISub,SpvOpFSub,SpvOpIMul,SpvOpFMul,SpvOpUDiv,SpvOpSDiv,SpvOpFDiv,SpvOpUMod,SpvOpSRem,SpvOpFMod,
   SpvOpVectorTimesScalar,SpvOpMatrixTimesScalar,SpvOpVectorTimesMatrix,SpvOpMatrixTimesVector,SpvOpMatrixTimesMatrix,SpvOpOuterProduct,SpvOpDot,SpvOpLogicalEqual,
   SpvOpLogicalNotEqual,SpvOpLogicalOr,SpvOpLogicalAnd,SpvOpIEqual,SpvOpINotEqual,SpvOpUGreaterThan,SpvOpSGreaterThan,SpvOpUGreaterThanEqual,
@@ -285,7 +301,13 @@ begin
   SpvOpMemoryBarrier:begin
    aShape:='II';
   end;
-  SpvOpAtomicExchange,SpvOpAtomicIAdd,SpvOpAtomicSMin..SpvOpAtomicXor:begin
+  SpvOpAtomicLoad:begin
+   aShape:='TRIII';
+  end;
+  SpvOpAtomicStore:begin
+   aShape:='IIII';
+  end;
+  SpvOpAtomicFAddEXT,SpvOpAtomicFMinEXT,SpvOpAtomicFMaxEXT,SpvOpAtomicExchange,SpvOpAtomicIAdd,SpvOpAtomicSMin..SpvOpAtomicXor:begin
    aShape:='TRIIII';
   end;
   SpvOpAtomicCompareExchange:begin
@@ -293,7 +315,10 @@ begin
   end;
   SpvOpGroupNonUniformIMul,SpvOpGroupNonUniformFMul,SpvOpGroupNonUniformIAdd,SpvOpGroupNonUniformFAdd,SpvOpGroupNonUniformSMin,SpvOpGroupNonUniformUMin,SpvOpGroupNonUniformFMin,
   SpvOpGroupNonUniformSMax,SpvOpGroupNonUniformUMax,SpvOpGroupNonUniformFMax,SpvOpGroupNonUniformBitwiseAnd..SpvOpGroupNonUniformBitwiseXor:begin
-   aShape:='TRILI?';
+   aShape:='TRILII?';
+  end;
+  362..364:begin
+   aShape:='TRILII?';
   end;
   SpvOpSDot,SpvOpUDot:begin
    aShape:='TRIIL?';
@@ -314,13 +339,87 @@ begin
    aShape:='IIL*';
   end;
   else begin
-   aShape:='';
-   result:=false;
+   Index:=GUSLRegistryOpcode('',aOpcode);
+   result:=Index>=0;
+   if result then begin
+    aShape:=string(GUSLRegistryOps[Index].Shape);
+    result:=pos('X',aShape)=0;
+   end else begin
+    aShape:='';
+   end;
   end;
  end;
 end;
 
-// The section an instruction belongs to
+// Masks and enumerants can introduce further operands, including IDs after literal words.
+// The validator and SSA renamer must agree on exactly which words name values.
+function GUSLSPIRVInstructionShape(const aWords:TGUSLWords;const aOffset,aCount:TGUSLInt32;out aShape:string):boolean;
+var Opcode:TGUSLUInt32;
+    Index,Offset,Limit:TGUSLInt32;
+    Operands,Kind,Additional:TGUSLUTF8String;
+    Indices:TGUSLInt32DynamicArray;
+begin
+
+ Opcode:=aWords[aOffset] and $ffff;
+ Index:=GUSLRegistryOpcode('',Opcode);
+ if (Index<0) or not GUSLRegistryOps[Index].ExtendedOperands then begin
+  result:=GUSLSPIRVOperandShape(Opcode,aShape);
+  exit;
+ end;
+
+ result:=false;
+ Operands:=GUSLRegistryOps[Index].Operands;
+ aShape:='';
+ Offset:=aOffset+1;
+ Limit:=aOffset+aCount;
+ while Offset<Limit do begin
+  Kind:=GUSLRegistryTakeOperand(Operands);
+  if Kind='' then begin
+   exit;
+  end else if Kind='IdResultType' then begin
+   aShape:=aShape+'T';
+  end else if Kind='IdResult' then begin
+   aShape:=aShape+'R';
+  end else if copy(Kind,1,2)='Id' then begin
+   aShape:=aShape+'I';
+  end else if Kind='LiteralString' then begin
+   aShape:=aShape+'S';
+   while (Offset<Limit) and ((aWords[Offset] shr 24)<>0) do begin
+    inc(Offset);
+   end;
+   if Offset=Limit then begin
+    exit;
+   end;
+  end else begin
+   aShape:=aShape+'L';
+   if pos(','+Kind+',',GUSLRegistryExtendedGroups)>0 then begin
+    if not GUSLRegistryEnumerants(Kind,aWords[Offset],Indices,Additional) then begin
+     exit;
+    end;
+    if Additional<>'' then begin
+     if Operands<>'' then begin
+      Additional:=Additional+',';
+     end;
+     Operands:=Additional+Operands;
+    end;
+   end;
+  end;
+  inc(Offset);
+ end;
+ result:=not GUSLRegistryNeedsOperand(Operands);
+
+end;
+
+function RegistryType(const aOpcode:TGUSLUInt32):boolean;
+var Index:TGUSLInt32;
+begin
+ result:=false;
+ if aOpcode>=4096 then begin
+  Index:=GUSLRegistryOpcode('',aOpcode);
+  result:=(Index>=0) and (copy(TGUSLUTF8String(GUSLRegistryOps[Index].Name),1,6)='OpType');
+ end;
+end;
+
 function SectionOf(const aOpcode:TGUSLUInt32;const aStorage:TGUSLUInt32):TGUSLInt32;
 begin
  case aOpcode of
@@ -339,13 +438,13 @@ begin
   SpvOpEntryPoint:begin
    result:=4;
   end;
-  SpvOpExecutionMode:begin
+  SpvOpExecutionMode,331:begin
    result:=5;
   end;
   SpvOpName,SpvOpMemberName:begin
    result:=6;
   end;
-  SpvOpDecorate,SpvOpMemberDecorate:begin
+  SpvOpDecorate,SpvOpMemberDecorate,332,5632,5633:begin
    result:=7;
   end;
   SpvOpTypeAccelerationStructureKHR,SpvOpTypeRayQueryKHR,SpvOpTypeVoid..SpvOpTypeFunction,SpvOpTypeCooperativeMatrixKHR,
@@ -360,7 +459,11 @@ begin
    end;
   end;
   else begin
-   result:=9;
+   if RegistryType(aOpcode) then begin
+    result:=8;
+   end else begin
+    result:=9;
+   end;
   end;
  end;
 end;
@@ -396,8 +499,8 @@ var Bound,Opcode,Count,Position,Section,LastSection,Operand,ShapeIndex,FunctionN
     Repeating,InFunction,InBlock,FirstBlock,AfterParameters,SeenMemoryModel,Found:boolean;
     PendingMerge,CurrentLabel:TGUSLUInt32;
     HasPhi,PhiAllowed:boolean;
-    RayStage,WorkgroupStage,MeshStage,SeenTopology,SeenVertices,SeenPrimitives,OutputBuiltin:boolean;
-    HasFragmentOperations:boolean;
+    RayStage,WorkgroupStage,MeshStage,SeenTopology,SeenVertices,SeenPrimitives:boolean;
+    HasFragmentOperations,EarlyTests,PostDepthCoverage:boolean;
     ReferenceIDs:TGUSLInt32DynamicArray;
     ReferenceInstructions:TGUSLInt32DynamicArray;
     CountReferences:TGUSLInt32;
@@ -439,8 +542,7 @@ var Bound,Opcode,Count,Position,Section,LastSection,Operand,ShapeIndex,FunctionN
    Declared:=TGUSLUInt32(Capabilities[CapabilityIndex]);
 
    if (Declared=aCapability) or
-      ((aCapability=SpvCapabilityGroupNonUniform) and (Declared in [SpvCapabilityGroupNonUniformArithmetic,SpvCapabilityGroupNonUniformBallot,
-                                                                    SpvCapabilityGroupNonUniformShuffle])) then begin
+      ((aCapability=SpvCapabilityGroupNonUniform) and ((Declared in [62..68]) or (Declared=6026))) then begin
     result:=true;
     exit;
    end;
@@ -725,8 +827,8 @@ begin
     exit;
    end;
 
-   if not GUSLSPIRVOperandShape(Opcode,Shape) then begin
-    Fail('Instruction '+IntToStr(InstructionCount)+' has the unknown opcode '+IntToStr(Opcode));
+   if not GUSLSPIRVInstructionShape(aWords,Position,Count,Shape) then begin
+    Fail('Instruction '+IntToStr(InstructionCount)+' has an unknown opcode or invalid operand layout for opcode '+IntToStr(Opcode));
     exit;
    end;
 
@@ -796,7 +898,8 @@ begin
 
       if (((ID=0) or (ID>=Bound)) or (Definitions[ID].Position<0)) or
          ((Definitions[ID].Opcode<>SpvOpTypeCooperativeMatrixKHR) and (Definitions[ID].Opcode<>SpvOpTypeAccelerationStructureKHR) and
-          (Definitions[ID].Opcode<>SpvOpTypeRayQueryKHR) and not (Definitions[ID].Opcode in [SpvOpTypeVoid..SpvOpTypeFunction])) then begin
+          (Definitions[ID].Opcode<>SpvOpTypeRayQueryKHR) and (not (Definitions[ID].Opcode in [SpvOpTypeVoid..SpvOpTypeFunction])) and
+          not RegistryType(Definitions[ID].Opcode)) then begin
        Fail('Instruction '+IntToStr(InstructionCount)+' (opcode '+IntToStr(Opcode)+') names a result type that is no type given before');
        exit;
       end;
@@ -1052,11 +1155,12 @@ begin
      end;
     end;
 
-    SpvOpStore,SpvOpLoad,SpvOpAtomicExchange,SpvOpAtomicCompareExchange,SpvOpAtomicIAdd,SpvOpAtomicSMin..SpvOpAtomicXor:begin
+    SpvOpStore,SpvOpLoad,SpvOpAtomicLoad,SpvOpAtomicStore,SpvOpAtomicFAddEXT,SpvOpAtomicFMinEXT,SpvOpAtomicFMaxEXT,
+    SpvOpAtomicExchange,SpvOpAtomicCompareExchange,SpvOpAtomicIAdd,SpvOpAtomicSMin..SpvOpAtomicXor:begin
 
      // No store to a buffer that is not written, no load from one that is not read, atomic operations on buffers and
      // shared arrays, their scope and semantics constants
-     if Opcode=SpvOpStore then begin
+     if Opcode in [SpvOpStore,SpvOpAtomicStore] then begin
       ID:=aWords[Position+1];
      end else begin
       ID:=aWords[Position+3];
@@ -1094,12 +1198,12 @@ begin
        Pointee:=aWords[Definitions[Pointee].Word+2];
       end;
 
-      if (Opcode<>SpvOpLoad) and ((Definitions[Pointee].Decorations and DecorationNonWritable)<>0) then begin
+      if (not (Opcode in [SpvOpLoad,SpvOpAtomicLoad])) and ((Definitions[Pointee].Decorations and DecorationNonWritable)<>0) then begin
        Fail('Instruction '+IntToStr(InstructionCount)+' writes to a buffer that is not written');
        exit;
       end;
 
-      if (Opcode<>SpvOpStore) and ((Definitions[Pointee].Decorations and DecorationNonReadable)<>0) then begin
+      if (not (Opcode in [SpvOpStore,SpvOpAtomicStore])) and ((Definitions[Pointee].Decorations and DecorationNonReadable)<>0) then begin
        Fail('Instruction '+IntToStr(InstructionCount)+' reads from a buffer that is not read');
        exit;
       end;
@@ -1110,25 +1214,44 @@ begin
 
       if ((Definitions[Target].Opcode<>SpvOpTypePointer) or
           ((aWords[Definitions[Target].Word+2]<>SpvStoragePhysicalStorageBuffer) and (aWords[Definitions[Target].Word+2]<>SpvStorageImage))) and
-         ((ID=0) or not (Definitions[ID].Storage in [SpvStorageStorageBuffer,SpvStorageWorkgroup])) then begin
+         ((ID=0) or ((Definitions[ID].Storage<>SpvStorageTaskPayloadWorkgroupEXT) and
+          not (Definitions[ID].Storage in [SpvStorageStorageBuffer,SpvStorageWorkgroup]))) then begin
        Fail('Instruction '+IntToStr(InstructionCount)+' is an atomic operation outside buffers and shared arrays');
        exit;
       end;
 
       // Validate the scope and memory semantics operands of the atomic instruction.
-      Target:=aWords[Position+1];
+      Target:=aWords[Definitions[Target].Word+3];
       if (Definitions[Target].Opcode=SpvOpTypeInt) and (aWords[Definitions[Target].Word+2]=64) and
           not HasCapability(SpvCapabilityInt64Atomics) then begin
        Fail('A 64-bit atomic operation requires Int64Atomics');
        exit;
       end;
-      for Other:=4 to (5+Ord(Opcode=SpvOpAtomicCompareExchange)) do begin
+      for Other:=4-(2*ord(Opcode=SpvOpAtomicStore)) to (5+ord(Opcode=SpvOpAtomicCompareExchange))-(2*ord(Opcode=SpvOpAtomicStore)) do begin
        if Definitions[aWords[Position+Other]].Opcode<>SpvOpConstant then begin
         Fail('Instruction '+IntToStr(InstructionCount)+' has a scope or semantics that is no constant');
         exit;
        end;
       end;
 
+     end;
+    end;
+    5056:begin
+     if (not HasCapability(5055)) or (Extensions.IndexOf('SPV_KHR_shader_clock')<0) then begin
+      Fail('OpReadClockKHR requires ShaderClockKHR and SPV_KHR_shader_clock');
+      exit;
+     end;
+     Definition:=@Definitions[aWords[Position+3]];
+     if (Definition^.Opcode<>SpvOpConstant) or not (aWords[Definition^.Word+3] in [1,3]) then begin
+      Fail('OpReadClockKHR requires a constant Device or Subgroup scope');
+      exit;
+     end;
+    end;
+    5296:begin
+     if (not HasCapability(5297)) or ((Extensions.IndexOf('SPV_NV_shader_subgroup_partitioned')<0) and
+                                     (Extensions.IndexOf('SPV_EXT_shader_subgroup_partitioned')<0)) then begin
+      Fail('OpGroupNonUniformPartitionEXT requires the subgroup partition extension and capability');
+      exit;
      end;
     end;
     SpvOpControlBarrier,SpvOpMemoryBarrier:begin
@@ -1140,6 +1263,7 @@ begin
      end;
     end;
 
+    334..336,340..344,347,348,362..366,4431,
     SpvOpGroupNonUniformElect,SpvOpGroupNonUniformBallot,SpvOpGroupNonUniformIMul,SpvOpGroupNonUniformFMul,
     SpvOpGroupNonUniformBroadcast,SpvOpGroupNonUniformBroadcastFirst,SpvOpGroupNonUniformShuffle,SpvOpGroupNonUniformShuffleXor,
     SpvOpGroupNonUniformIAdd,SpvOpGroupNonUniformFAdd,SpvOpGroupNonUniformSMin,SpvOpGroupNonUniformUMin,SpvOpGroupNonUniformFMin,
@@ -1147,17 +1271,33 @@ begin
 
      // The operations of subgroups with their capabilities, the scope a constant
      case Opcode of
+      334..336:begin
+       Target:=62;
+      end;
+      347,348:begin
+       Target:=66;
+      end;
+      365,366:begin
+       Target:=68;
+      end;
+      4431:begin
+       Target:=6026;
+      end;
       SpvOpGroupNonUniformElect:begin
        Target:=SpvCapabilityGroupNonUniform;
       end;
-      SpvOpGroupNonUniformBallot,SpvOpGroupNonUniformBroadcast,SpvOpGroupNonUniformBroadcastFirst:begin
+      340..344,SpvOpGroupNonUniformBallot,SpvOpGroupNonUniformBroadcast,SpvOpGroupNonUniformBroadcastFirst:begin
        Target:=SpvCapabilityGroupNonUniformBallot;
       end;
       SpvOpGroupNonUniformShuffle,SpvOpGroupNonUniformShuffleXor:begin
        Target:=SpvCapabilityGroupNonUniformShuffle;
       end;
       else begin
-       Target:=SpvCapabilityGroupNonUniformArithmetic;
+       if aWords[Position+4]=3 then begin
+        Target:=67;
+       end else begin
+        Target:=SpvCapabilityGroupNonUniformArithmetic;
+       end;
       end;
      end;
 
@@ -1432,10 +1572,17 @@ begin
        end;
       end;
       SpvStorageUniformConstant:begin
-       if ((Definitions[Pointee].Opcode<>SpvOpTypeAccelerationStructureKHR) and
-      not (Definitions[Pointee].Opcode in [SpvOpTypeImage,SpvOpTypeSampler,SpvOpTypeSampledImage])) or
+       if (((Definitions[Pointee].Opcode<>SpvOpTypeAccelerationStructureKHR) and (Definitions[Pointee].Opcode<>4163)) and
+           not (Definitions[Pointee].Opcode in [SpvOpTypeImage,SpvOpTypeSampler,SpvOpTypeSampledImage])) or
           ((Definition^.Decorations and (DecorationBinding or DecorationDescriptorSet))<>(DecorationBinding or DecorationDescriptorSet)) then begin
         Fail('Invalid UniformConstant descriptor');
+        exit;
+       end;
+      end;
+      4172,4491:begin
+       if (Definitions[Pointee].Opcode<>SpvOpTypeImage) or
+          ((Definition^.Storage=4172) and ((aWords[Definitions[Pointee].Word+3]<>4173) or ((Definition^.Decorations and DecorationLocation)=0))) then begin
+        Fail('Invalid tile image declaration');
         exit;
        end;
       end;
@@ -1446,7 +1593,7 @@ begin
        end;
       end;
       SpvStorageCallableDataKHR,SpvStorageIncomingCallableDataKHR,SpvStorageRayPayloadKHR,SpvStorageIncomingRayPayloadKHR,SpvStorageHitAttributeKHR,
-      SpvStorageTaskPayloadWorkgroupEXT,SpvStorageWorkgroup,SpvStoragePrivate,SpvStorageFunction:begin
+      SpvStorageTaskPayloadWorkgroupEXT,SpvStorageWorkgroup,SpvStoragePrivate,SpvStorageFunction,5385,5411:begin
        if HasLayout(Pointee) then begin
         Fail('The variable '+IntToStr(Index)+' of shared, private or function storage has an explicit layout');
         exit;
@@ -1464,19 +1611,11 @@ begin
       end;
      end;
 
-     OutputBuiltin:=(Definition^.BuiltIn in [SpvBuiltInPosition,1,22]) or
-                    ((Definition^.BuiltIn in [3,4,9,10,20]) and (Definition^.Storage=SpvStorageOutput)) or
-                    ((Definition^.BuiltIn>=SpvBuiltInPrimitivePointIndicesEXT) and (Definition^.BuiltIn<=SpvBuiltInPrimitiveTriangleIndicesEXT));
-     if ((Definition^.Decorations and DecorationBuiltIn)<>0) and
-        ((OutputBuiltin and (Definition^.Storage<>SpvStorageOutput)) or ((not OutputBuiltin) and (Definition^.Storage<>SpvStorageInput))) then begin
-      Fail('Unexpected storage class for built-in variable '+IntToStr(Index));
-      exit;
-     end;
     end;
     SpvOpTypeRuntimeArray:begin
      Pointee:=aWords[Definition^.Word+2];
      if ((Definition^.Decorations and DecorationArrayStride)=0) and
-        ((Definitions[Pointee].Decorations and DecorationBlock)=0) and
+        (((Definitions[Pointee].Decorations and DecorationBlock)=0) and (Definitions[Pointee].Opcode<>4163)) and
        not (Definitions[Pointee].Opcode in [SpvOpTypeImage,SpvOpTypeSampler,SpvOpTypeSampledImage]) then begin
       Fail('The runtime array '+IntToStr(Index)+' has no stride');
       exit;
@@ -1552,12 +1691,16 @@ begin
     SeenTopology:=false;
     SeenVertices:=false;
     SeenPrimitives:=false;
+    EarlyTests:=false;
+    PostDepthCoverage:=false;
     Other:=5;
 
     while Other<length(aWords) do begin
-     if ((aWords[Other] and $ffff)=SpvOpExecutionMode) and (aWords[Other+1]=aWords[Position+2]) then begin
+     if (((aWords[Other] and $ffff)=SpvOpExecutionMode) or ((aWords[Other] and $ffff)=331)) and
+        (aWords[Other+1]=aWords[Position+2]) then begin
       Mode:=aWords[Other+2];
-      if ((WorkgroupStage and (Mode=SpvExecutionModeLocalSize)) and ((aWords[Other] shr 16)=6)) or
+      if ((WorkgroupStage and ((Mode=SpvExecutionModeLocalSize) or (Mode=SpvExecutionModeLocalSizeID))) and ((aWords[Other] shr 16)=6)) or
+         (((Model=SpvExecutionModelGLCompute) and (Mode=4490)) and ((aWords[Other] shr 16)=6)) or
          (((Model=SpvExecutionModelFragment) and (Mode=SpvExecutionModeOriginUpperLeft)) and ((aWords[Other] shr 16)=3)) then begin
        Found:=true;
       end else if ((Model=SpvExecutionModelVertex) and (Mode=SpvExecutionModeXfb)) and
@@ -1566,6 +1709,27 @@ begin
       end else if ((Model=SpvExecutionModelFragment) and ((Mode in [9,12,14..16]) or ((Mode>=5366) and (Mode<=5369)))) and
                   ((aWords[Other] shr 16)=3) then begin
        // Early tests, conservative depth and interlock modes accompany OriginUpperLeft.
+       EarlyTests:=EarlyTests or (Mode=9);
+      end else if ((Model=SpvExecutionModelFragment) and (Mode=4446)) and
+                  (((aWords[Other] shr 16)=3) and (HasCapability(4447) and (Extensions.IndexOf('SPV_KHR_post_depth_coverage')>=0))) then begin
+       PostDepthCoverage:=true;
+      end else if ((Model=SpvExecutionModelFragment) and (Mode=5027)) and
+                  (((aWords[Other] shr 16)=3) and (HasCapability(5013) and (Extensions.IndexOf('SPV_EXT_shader_stencil_export')>=0))) then begin
+       // A fragment invocation may replace the stencil reference written by the host.
+      end else if ((Mode>=4459) and (Mode<=4463)) and ((aWords[Other] shr 16)=4) then begin
+       if not (aWords[Other+3] in [16,32,64]) then begin
+        Fail('A floating-point execution mode requires a width of 16, 32 or 64');
+        exit;
+       end;
+      end else if ((Mode=4421) or (Mode=6023)) and ((aWords[Other] shr 16)=3) then begin
+       // Uniform control flow and maximal reconvergence modify the entry as a whole.
+      end else if ((Model=SpvExecutionModelFragment) and
+                   (((Mode>=4169) and (Mode<=4171)) or (Mode=4489) or (Mode=5017) or ((Mode>=5079) and (Mode<=5084)) or
+                    (Mode=5089) or (Mode=5370) or (Mode=5371))) or
+                  (WorkgroupStage and ((Mode=5289) or (Mode=5290))) or
+                  ((Model=SpvExecutionModelGLCompute) and (((Mode>=5069) and (Mode<=5073)) or (Mode=5077) or (Mode=5102))) or
+                  ((Mode=5088) or (Mode=5427) or (Mode=6028) or (Mode=6031)) then begin
+       // Extension modes have already had their operand layouts checked against the grammar.
       end else if ((MeshStage and (Mode=SpvExecutionModeOutputVertices)) and ((aWords[Other] shr 16)=4)) and
                   not SeenVertices then begin
        SeenVertices:=aWords[Other+3]>0;
@@ -1587,6 +1751,10 @@ begin
 
     if MeshStage and not ((SeenTopology and SeenVertices) and SeenPrimitives) then begin
      Fail('A mesh stage requires a topology and positive vertex and primitive limits');
+     exit;
+    end;
+    if PostDepthCoverage and not EarlyTests then begin
+     Fail('PostDepthCoverage requires EarlyFragmentTests');
      exit;
     end;
     if not Found then begin
@@ -1624,38 +1792,8 @@ begin
       exit;
      end;
      if (Definition^.Decorations and DecorationBuiltIn)<>0 then begin
-      case Definition^.BuiltIn of
-       6,5319..5327,5330,5331,5333,5351,5352:begin
-        Found:=RayStage;
-       end;
-       7:begin
-        Found:=RayStage or (Model=SpvExecutionModelFragment);
-       end;
-       SpvBuiltInPosition,1:begin
-        Found:=(Model=SpvExecutionModelVertex) or (Model=SpvExecutionModelMeshEXT);
-       end;
-       SpvBuiltInPrimitivePointIndicesEXT..SpvBuiltInPrimitiveTriangleIndicesEXT:begin
-        Found:=Model=SpvExecutionModelMeshEXT;
-       end;
-       SpvBuiltInVertexIndex,SpvBuiltInInstanceIndex,4424..4426:begin
-        Found:=Model=SpvExecutionModelVertex;
-       end;
-       4440:begin
-  Found:=((Model=SpvExecutionModelVertex) or (Model=SpvExecutionModelFragment)) or (MeshStage or (Model=SpvExecutionModelTaskEXT));
-       end;
-       3,4,9,10:begin
-        Found:=((Model=SpvExecutionModelVertex) and (Definition^.Storage=SpvStorageOutput)) or
-               ((Model=SpvExecutionModelFragment) and (Definition^.Storage=SpvStorageInput));
-       end;
-       SpvBuiltInFragCoord,SpvBuiltInFrontFacing,16,18,19,20,22,23,5286,5287:begin
-        Found:=Model=SpvExecutionModelFragment;
-       end;
-       else begin
-        Found:=WorkgroupStage;
-       end;
-      end;
-      if not Found then begin
-       Fail('Built-in is unavailable in this stage');
+      if not GUSLRegistryBuiltinAllowed(Definition^.BuiltIn,Model,Definition^.Storage) then begin
+       Fail('Built-in '+IntToStr(Definition^.BuiltIn)+' is unavailable in this stage or storage class');
        exit;
       end;
      end;

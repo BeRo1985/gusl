@@ -2,9 +2,19 @@
   "name": "GUSL",
   "scopeName": "source.gusl",
   "patterns": [
+    { "name": "storage.modifier.gusl", "match": "\\bspirv_(?:by_reference|literal|id)\\b" },
+    { "name": "meta.instruction.gusl", "begin": "\\b(spirv_(?:instruction|type|storage_class|decorate|execution_mode))\\s*\\(", "beginCaptures": { "1": { "name": "storage.modifier.gusl" } }, "end": "\\)", "patterns": [
+      { "name": "string.quoted.double.gusl", "begin": "\"", "end": "\"" },
+      { "name": "support.constant.gusl", "match": "\\bOp[A-Za-z0-9_]+\\b" },
+      { "name": "keyword.other.gusl", "match": "\\b(opcode|capability|extension)\\b" }
+    ] },
     { "name": "comment.line.double-slash.gusl", "match": "//.*$" },
     { "name": "comment.block.gusl", "begin": "/\\*", "end": "\\*/" },
     { "name": "storage.modifier.gusl", "match": "\\bbuffer_reference\\b" },
+    { "name": "storage.modifier.gusl", "match": "\\bpost_depth_coverage\\b" },
+    { "name": "storage.type.gusl", "match": "\\b[iu]64image(?:1D(?:Array)?|2D(?:MS)?(?:Array)?|3D|Cube(?:Array)?|Buffer)\\b" },
+    { "name": "storage.modifier.format.gusl", "match": "\\br64(?:i|ui)\\b" },
+    { "name": "support.variable.gusl", "match": "\\b(meshPointSize|meshClipDistance|meshCullDistance|primitiveLayer|primitiveViewportIndex|primitiveCull)\\b" },
     { "name": "keyword.other.gusl", "match": "\\b(align|offset|location|binding|component|index|xfb_buffer|xfb_offset|xfb_stride)\\b(?=\\s*=)|\\b(column_major|row_major)\\b" },
     { "name": "storage.modifier.stage.gusl", "match": "\\b(kernel|vertex|fragment|mesh|task|rayGen|closestHit|anyHit|intersection|miss|callable)\\b" },
     { "name": "keyword.control.gusl", "match": "\\b(if|else|for|while|do|switch|case|default|discard|demote|return|break|continue|import)\\b" },

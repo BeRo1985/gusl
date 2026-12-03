@@ -324,7 +324,9 @@ begin
  end;
 
  for Struct in aModule.Structs do begin
-  if Struct.InterfaceBlock then begin
+  if Struct.SPIRVType.Name<>'' then begin
+   Signature:='spirv_type('+Struct.SPIRVType.Name+') '+Struct.Name;
+  end else if Struct.InterfaceBlock then begin
    Signature:='interface block '+Struct.Name;
   end else begin
    Signature:='struct '+Struct.Name;
@@ -393,6 +395,9 @@ begin
    RoutineEnd:=Routine.Position;
   end;
   Signature:=Routine.ReturnTypeName+' '+Routine.Name;
+  if Routine.Instruction>=0 then begin
+   Signature:='spirv_instruction('+string(GUSLInstruction(Routine.Instruction).Name)+') '+Signature;
+  end;
   if Routine.Generic then begin
    Signature:=Signature+'<';
    for ParameterIndex:=0 to length(Routine.GenericNames)-1 do begin
@@ -411,6 +416,11 @@ begin
    end;
    if Parameter.ReadOnly then begin
     Signature:=Signature+'const ';
+   end;
+   if Parameter.SPIRVByReference then begin
+    Signature:=Signature+'spirv_by_reference ';
+   end else if Parameter.SPIRVLiteral then begin
+    Signature:=Signature+'spirv_literal ';
    end;
    case Parameter.Mode of
     TGUSLParameterMode.Output:begin

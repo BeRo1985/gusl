@@ -1057,7 +1057,7 @@ begin
   Statements:='';
   BindingIndex:=0;
   FirstFormat:=0;
-  for Format:=low(Format) to high(Format) do begin
+  for Format:=low(Format) to TGUSLImageFormat.R8UI do begin
    case GUSLImageFormatBase(Format) of
     TGUSLBase.Int:begin
      Prefix:='i';
@@ -1073,7 +1073,7 @@ begin
    Declarations:=Declarations+Prefix+'image2D writeonly '+GUSLImageFormatNames[Format]+' '+ImageName+';';
    Statements:=Statements+'imageStore('+ImageName+',ivec2(0),'+Prefix+'vec4(1));';
    inc(BindingIndex);
-   if (BindingIndex=8) or (Format=high(Format)) then begin
+   if (BindingIndex=8) or (Format=TGUSLImageFormat.R8UI) then begin
     FileName:='formats-'+IntToStr(FirstFormat)+'.comp';
     Source:=Declarations+'kernel(1) void main(){'+Statements+'}';
     for Target:=low(Target) to high(Target) do begin
@@ -1244,7 +1244,106 @@ begin
  end;
 end;
 
+// Exercise the Vulkan-only shader operations and their feature diagnostics.
+procedure TestVulkanFeatures;
+var Compiler:TGUSLCompiler;
+    Library_:TGUSLLibrary;
+ procedure Module(const aName:string);
+ begin
+  Compile(Compiler,LoadSource(aName+'.gusl'),TGUSLTarget.SPIRV);
+  SaveModule(aName+'.spv',Compiler);
+ end;
 begin
+
+ Compiler:=TGUSLCompiler.Create;
+ Library_:=TGUSLLibrary.Create;
+ try
+  Compiler.Version:=TGUSLSPIRVVersion.SPIRV15;
+  Compiler.Capabilities:=[low(TGUSLCapability)..high(TGUSLCapability)];
+  Module('vulkan-outputs.mesh');
+  Module('vulkan-payload.task');
+  Module('vulkan-atomics.comp');
+  Module('vulkan-readback.comp');
+  Module('vulkan-subgroups.comp');
+  Module('vulkan-instructions.comp');
+  Check(Compiler.EnableSPIRVCapability('StencilExportEXT'),'Missing stencil export capability');
+  Module('spirv-stencil.frag');
+  Module('spirv-matrix.comp');
+  Module('spirv-query.comp');
+  Module('spirv-attribute.rchit');
+  Module('spirv-memory.comp');
+  Compiler.Version:=TGUSLSPIRVVersion.SPIRV16;
+  Check(Compiler.EnableSPIRVCapability('DenormPreserve'),'Missing denormal preservation capability');
+  Module('spirv-modes.comp');
+  Check(Compiler.EnableSPIRVCapability('TensorsARM'),'Missing tensor capability');
+  Module('spirv-tensor.comp');
+  Check((length(Compiler.Reflection.Bindings)=2) and (Compiler.Reflection.Bindings[0].Kind=TGUSLBindingKind.SPIRVResource),
+        'The tensor descriptor is missing from reflection');
+  Check((Compiler.Reflection.Bindings[0].DescriptorSet=1) and (Compiler.Reflection.Bindings[0].Binding=0),
+        'The tensor descriptor has the wrong set or binding');
+  Check((Compiler.Reflection.Bindings[0].DescriptorLength=2) and (Compiler.Reflection.Bindings[0].ElementTypeName='Tensor'),
+        'The tensor array is missing its descriptor count or element type');
+  Check(Compiler.EnableSPIRVCapability('TileImageColorReadAccessEXT'),'Missing tile image capability');
+  Module('spirv-tile.frag');
+  Compiler.Version:=TGUSLSPIRVVersion.SPIRV15;
+  Module('vulkan-views.frag');
+
+  // The host can look up all three shader names at a single physical binding.
+  Check(length(Compiler.Reflection.Bindings)=5,'Image aliases disappeared from reflection');
+  Check((Compiler.Reflection.Bindings[0].Binding=0) and (Compiler.Reflection.Bindings[2].Binding=0),'Image alias binding');
+  Check(Compiler.Reflection.Bindings[3].ImageFormat=TGUSLImageFormat.Unknown,'Formatless image reflection');
+  Reject(Compiler,'sampler2D(0,0) a[2]; samplerCube(0,0) b[3]; fragment void main(){}','Duplicate descriptor');
+  Reject(Compiler,'kernel(4) void main(){subgroupClusteredAdd(1u,localIndex);}','power of two');
+  Reject(Compiler,'buffer float x[]; kernel(1) void main(){atomicOr(x[0],1.0);}','integer storage');
+
+  // An import contributes overloads. Its unused intrinsics require no device features.
+  Library_.Add('clock_ops','spirv_instruction(OpReadClockKHR) uvec2 ticks(uint scope);');
+  Compiler.ModuleSource:=Library_.Resolve;
+  Compiler.Capabilities:=[];
+  Compiler.SPIRVCapabilities:=nil;
+  Reject(Compiler,LoadSource('spirv-stencil.frag.gusl'),'StencilExportEXT');
+  Reject(Compiler,'spirv_execution_mode(UnknownModeEXT); fragment void main(){}','ExecutionMode');
+  Reject(Compiler,'spirv_decorate(Binding,0) spirv_storage_class(UniformConstant) uint data; kernel(1) void main(){}','both DescriptorSet and Binding');
+  Reject(Compiler,'spirv_execution_mode(LocalSize,2,1,1); kernel(1) void main(){}','match the entry point');
+  Reject(Compiler,'spirv_type(OpIAdd) Bad; kernel(1) void main(){}','type declaration');
+  Reject(Compiler,'spirv_decorate(BuiltIn, FakeEXT) out int x; fragment void main(){}','BuiltIn');
+  Reject(Compiler,'spirv_storage_class(Function) uint x; kernel(1) void main(){}','local to a function');
+  Reject(Compiler,'spirv_instruction(OpStore) uint wrong(uint value); kernel(1) void main(){}','returns void');
+  Reject(Compiler,'spirv_instruction(OpLoad) float wrong(spirv_by_reference uint p); kernel(1) void main(){}','value type');
+  Reject(Compiler,'spirv_instruction(OpRayQueryProceedKHR) uint wrong(uint p); kernel(1) void main(){}','query by reference');
+  Reject(Compiler,'spirv_instruction(OpStore) void put(spirv_by_reference uint p,uint v); buffer readonly uint b[]; kernel(1) void main(){put(b[0],1u);}','read-only');
+  Reject(Compiler,'spirv_instruction(OpLoad) uint get(spirv_by_reference uint p,spirv_literal uint mask); kernel(1) void main(){uint v=0u;get(v,2u);}','Missing operand');
+  Reject(Compiler,'spirv_instruction(opcode=4477, capability=1) bool wrong(uint value); kernel(1) void main(){}','capability');
+  Reject(Compiler,'spirv_instruction(opcode=4477, extension="SPV_fake") bool wrong(uint value); kernel(1) void main(){}','extension');
+  Compile(Compiler,'import clock_ops; kernel(1) void main(){}',TGUSLTarget.Metal);
+  Reject(Compiler,'import clock_ops; kernel(1) void main(){ticks(3u);}','ShaderSubgroupClock');
+  Compiler.Capabilities:=[TGUSLCapability.ShaderSubgroupClock];
+  Compile(Compiler,'import clock_ops; kernel(1) void main(){ticks(3u);}',TGUSLTarget.SPIRV);
+  Reject(Compiler,'import clock_ops; kernel(1) void main(){ticks(1u);}','ShaderDeviceClock');
+  Reject(Compiler,'import clock_ops; kernel(1) void main(){ticks(localIndex);}','constant');
+  Reject(Compiler,'import clock_ops; kernel(1) void main(){ticks(2u);}','Subgroup (3)');
+  Reject(Compiler,'spirv_instruction(OpReadClockKHR) uint bad(uint scope); kernel(1) void main(){}','result type');
+  Reject(Compiler,'spirv_instruction(OpBitCount) uint bad(out uint x); kernel(1) void main(){}','input parameters');
+  Reject(Compiler,'spirv_instruction(OpUnknown) uint bad(); kernel(1) void main(){}','Unknown SPIR-V');
+  Reject(Compiler,'spirv_instruction(opcode=5296,capability=1) uvec4 bad(uint x); kernel(1) void main(){}','capability');
+  Reject(Compiler,'spirv_instruction(OpBitCount) uint bad(uint x){return x;} kernel(1) void main(){}','ending in');
+  Check(not Compiler.Compile('import clock_ops; kernel(1) void main(){ticks(3u);}',TGUSLTarget.Metal),'Metal accepted a SPIR-V instruction');
+  Check(pos('Vulkan SPIR-V backend',Compiler.ErrorMessage)>0,string(Compiler.ErrorMessage));
+
+  // The read and write capabilities are independent, including for a read-write declaration.
+  Compiler.Capabilities:=[TGUSLCapability.StorageImageWriteWithoutFormat];
+  Compile(Compiler,'uimage2D pixels; kernel(1) void main(){imageStore(pixels,ivec2(0),uvec4(1u));}',TGUSLTarget.SPIRV);
+  Reject(Compiler,'uimage2D pixels; kernel(1) void main(){imageLoad(pixels,ivec2(0));}','StorageImageReadWithoutFormat');
+  Reject(Compiler,'buffer float x[]; kernel(1) void main(){atomicAdd(x[0],1.0);}','ShaderBufferFloat32AtomicAdd');
+ finally
+  FreeAndNil(Library_);
+  FreeAndNil(Compiler);
+ end;
+
+end;
+
+begin
+ TestVulkanFeatures;
  TestDecimalRoundTrip;
  TestImageFormats;
  TestShaderOperations;

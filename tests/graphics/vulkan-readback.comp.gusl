@@ -1,0 +1,13 @@
+buffer_reference(align=4) float Total;
+push Total total;
+spirv_instruction(OpCompositeExtract) uint laneOf(uvec2 pair, spirv_literal uint component);
+spirv_instruction(OpLoad) uint readLane(spirv_by_reference uint value, spirv_literal uint mask, spirv_literal uint alignment);
+
+kernel(32) void main() {
+  uint lane = subgroupInvocation;
+  bool firstLaneActive = subgroupAny(lane == 0u);
+  uint neighbor = laneOf(uvec2(lane, subgroupQuadSwapHorizontal(readLane(lane, 2u, 4u))), 1u);
+  if (firstLaneActive && ((neighbor ^ lane) == 1u)) {
+    atomicAdd(total[0], 1.0);
+  }
+}

@@ -1,0 +1,7 @@
+spirv_execution_mode(StencilRefReplacingEXT);
+spirv_decorate(UserSemantic, "STENCIL")
+spirv_decorate(BuiltIn, FragStencilRefEXT) out int stencilRef;
+
+fragment void main() {
+  stencilRef = 7;
+}

@@ -1,0 +1,8 @@
+spirv_type(OpTypeCooperativeMatrixKHR, float, Subgroup, 16u, spirv_id(16u), MatrixAKHR) MatrixA;
+spirv_instruction(OpCooperativeMatrixLengthKHR) uint componentCount(MatrixA matrix);
+buffer writeonly uint counts[];
+
+kernel(32) void main() {
+  MatrixA a;
+  counts[globalID.x] = componentCount(a);
+}

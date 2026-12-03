@@ -78,7 +78,7 @@ end;
 function GUSLEnableCapability(const aCompiler:TGUSLCompiler;const aName:TGUSLUTF8String):boolean;
 var Capability:TGUSLCapability;
 begin
- result:=false;
+ result:=aCompiler.EnableSPIRVCapability(aName);
  for Capability:=low(TGUSLCapability) to high(TGUSLCapability) do begin
   if SameText(aName,GUSLCapabilityText(Capability)) then begin
    aCompiler.Capabilities:=aCompiler.Capabilities+[Capability];

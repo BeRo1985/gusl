@@ -52,6 +52,7 @@ type // What a word is
        UInt64Literal,
        FloatLiteral,
        DoubleLiteral,
+       StringLiteral,
        KeywordImport,
        KeywordStruct,
        KeywordBuffer,
@@ -322,6 +323,9 @@ begin
   end;
   TGUSLTokenKind.Identifier:begin
    result:='a name';
+  end;
+  TGUSLTokenKind.StringLiteral:begin
+   result:='a quoted string';
   end;
   TGUSLTokenKind.IntLiteral,TGUSLTokenKind.UIntLiteral,TGUSLTokenKind.Int64Literal,TGUSLTokenKind.UInt64Literal,
   TGUSLTokenKind.FloatLiteral,TGUSLTokenKind.DoubleLiteral:begin
@@ -676,6 +680,21 @@ begin
    inc(Index,2);
    continue;
 
+  end;
+
+  // The quoted operand of an instruction declaration is an extension name.
+  if Character='"' then begin
+   Start:=Index;
+   inc(Index);
+   while (Index<=Length_) and not (aSource[Index] in ['"',#10,#13,#0]) do begin
+    inc(Index);
+   end;
+   if PeekAt(Index)<>'"' then begin
+    raise EGUSLError.CreateAt(PositionAt(Start),'Unterminated extension name',aModule);
+   end;
+   inc(Index);
+   Add(TGUSLTokenKind.StringLiteral,Start,Index-Start);
+   continue;
   end;
 
   // Names and the words of the language

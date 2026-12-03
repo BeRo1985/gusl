@@ -1,0 +1,20 @@
+spirv_instruction(OpGroupNonUniformPartitionEXT) uvec4 partition(uint key);
+spirv_instruction(opcode=5296, capability=5297, extension="SPV_NV_shader_subgroup_partitioned")
+uvec4 partition(vec2 key);
+spirv_instruction(OpReadClockKHR) uvec2 ticks(uint scope);
+spirv_instruction(OpReadClockKHR) uint64 ticks64(uint scope);
+spirv_instruction(OpBitCount) uint popcount(uint bits);
+spirv_instruction(OpFRem) float remainder(float x, float y);
+
+buffer_reference(align=4) uint Words;
+push Words results;
+kernel(32) void main() {
+  const uint deviceScope = 1u;
+  uint key = subgroupInvocation & 1u;
+  uvec4 mask = partition(key);
+  bool agree = (mask == partition(vec2(float(key)))) && (mask == subgroupPartition(key));
+  results[subgroupInvocation] = agree ? mask.x : 0u;
+  results[32u + subgroupInvocation] = popcount(mask.x) + uint(remainder(5.5, 2.0));
+  results[64u + subgroupInvocation] = ticks(deviceScope + 2u).x | subgroupClock().x | uint(subgroupClock64());
+  results[96u + subgroupInvocation] = uint(ticks64(deviceScope)) | deviceClock().x | uint(deviceClock64());
+}

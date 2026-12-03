@@ -95,7 +95,8 @@ type TGUSLFunction=class;
        UniformBuffer,
        GLSLBuiltin,
        AtomicCounter,
-       UniformValue
+       UniformValue,
+       SPIRVGlobal
       );
 
      // Which names occur in an inline uniform or storage block declaration.
@@ -140,6 +141,8 @@ type TGUSLFunction=class;
        fName:TGUSLUTF8String;
        fVariableType:TGUSLType;
        fKind:TGUSLVariableKind;
+       fSPIRVStorage:TGUSLSPIRVSpecifier;
+       fSPIRVDecorations:TGUSLSPIRVSpecifiers;
        fReadOnly:boolean;
        fModuleConstant:boolean;
        fModuleVariable:boolean;
@@ -166,6 +169,7 @@ type TGUSLFunction=class;
        fPerPrimitive:boolean;
        fRoot:TGUSLVariable;
        fMeshBuiltin:boolean;
+       fMeshBuiltinID:TGUSLUInt32;
        fReferenced:boolean;
        fBinding:TGUSLInt32;
        fDescriptorSet:TGUSLInt32;
@@ -198,6 +202,8 @@ type TGUSLFunction=class;
        // The type of the variable, of an element for a buffer or a shared array
        property VariableType:TGUSLType read fVariableType write fVariableType;
        property Kind:TGUSLVariableKind read fKind write fKind;
+       property SPIRVStorage:TGUSLSPIRVSpecifier read fSPIRVStorage write fSPIRVStorage;
+       property SPIRVDecorations:TGUSLSPIRVSpecifiers read fSPIRVDecorations write fSPIRVDecorations;
 
        // Whether it cannot be assigned to, and whether it cannot be read: a readonly and a writeonly buffer
        property ReadOnly:boolean read fReadOnly write fReadOnly;
@@ -234,6 +240,7 @@ type TGUSLFunction=class;
        // Qualified source name and the root declaration of a flattened stage field.
        property Root:TGUSLVariable read fRoot write fRoot;
        property MeshBuiltin:boolean read fMeshBuiltin write fMeshBuiltin;
+       property MeshBuiltinID:TGUSLUInt32 read fMeshBuiltinID write fMeshBuiltinID;
        property Referenced:boolean read fReferenced write fReferenced;
        property Binding:TGUSLInt32 read fBinding write fBinding;
        property DescriptorSet:TGUSLInt32 read fDescriptorSet write fDescriptorSet;
@@ -441,6 +448,7 @@ type TGUSLFunction=class;
        Unresolved,
        Function_,
        Builtin,
+       SPIRVInstruction,
        Construct,
        RayOperation,
        Sample,
@@ -485,6 +493,7 @@ type TGUSLFunction=class;
        fAddressElement:TGUSLType;
        fArguments:TGUSLExpressions;
        fArgumentNames:TGUSLArgumentNames;
+       fSPIRVOperandKinds:TGUSLUTF8String;
        fSamplingPair:TGUSLInt32;
        fOffsetArgument:TGUSLInt32;
        fOffsetValues:TGUSLInt32DynamicArray;
@@ -511,6 +520,7 @@ type TGUSLFunction=class;
        property AddressElement:TGUSLType read fAddressElement write fAddressElement;
        property Arguments:TGUSLExpressions read fArguments write fArguments;
        property ArgumentNames:TGUSLArgumentNames read fArgumentNames write fArgumentNames;
+       property SPIRVOperandKinds:TGUSLUTF8String read fSPIRVOperandKinds write fSPIRVOperandKinds;
        property SamplingPair:TGUSLInt32 read fSamplingPair write fSamplingPair;
        property OffsetArgument:TGUSLInt32 read fOffsetArgument write fOffsetArgument;
        property OffsetValues:TGUSLInt32DynamicArray read fOffsetValues write fOffsetValues;
@@ -750,6 +760,8 @@ type TGUSLFunction=class;
        fParameterType:TGUSLType;
        fDimensions:TGUSLInt32DynamicArray;
        fMode:TGUSLParameterMode;
+       fSPIRVByReference:boolean;
+       fSPIRVLiteral:boolean;
        fReadOnly:boolean;
        fResourceParameter:boolean;
        fResource:TGUSLVariable;
@@ -763,6 +775,8 @@ type TGUSLFunction=class;
        property ParameterType:TGUSLType read fParameterType write fParameterType;
        property Dimensions:TGUSLInt32DynamicArray read fDimensions write fDimensions;
        property Mode:TGUSLParameterMode read fMode write fMode;
+       property SPIRVByReference:boolean read fSPIRVByReference write fSPIRVByReference;
+       property SPIRVLiteral:boolean read fSPIRVLiteral write fSPIRVLiteral;
        property ReadOnly:boolean read fReadOnly write fReadOnly;
        property ResourceParameter:boolean read fResourceParameter write fResourceParameter;
        property Resource:TGUSLVariable read fResource write fResource;
@@ -804,6 +818,7 @@ type TGUSLFunction=class;
        fIsKernel:boolean;
        fStage:TGUSLStage;
        fEarlyFragmentTests:boolean;
+       fPostDepthCoverage:boolean;
        fOriginUpperLeft:boolean;
        fPixelCenterInteger:boolean;
        fFragmentDepth:TGUSLFragmentDepth;
@@ -836,6 +851,9 @@ type TGUSLFunction=class;
        fChecking:boolean;
        fHasExternalEffects:boolean;
        fPrototype:boolean;
+       fInstruction:TGUSLInt32;
+       fInstructionCapability:TGUSLUTF8String;
+       fInstructionExtension:TGUSLUTF8String;
        fEmitName:TGUSLUTF8String;
        fNumber:TGUSLInt32;
 
@@ -857,6 +875,7 @@ type TGUSLFunction=class;
        property IsKernel:boolean read fIsKernel write fIsKernel;
        property Stage:TGUSLStage read fStage write fStage;
        property EarlyFragmentTests:boolean read fEarlyFragmentTests write fEarlyFragmentTests;
+       property PostDepthCoverage:boolean read fPostDepthCoverage write fPostDepthCoverage;
        property OriginUpperLeft:boolean read fOriginUpperLeft write fOriginUpperLeft;
        property PixelCenterInteger:boolean read fPixelCenterInteger write fPixelCenterInteger;
        property FragmentDepth:TGUSLFragmentDepth read fFragmentDepth write fFragmentDepth;
@@ -885,6 +904,9 @@ type TGUSLFunction=class;
        property Checking:boolean read fChecking write fChecking;
        property HasExternalEffects:boolean read fHasExternalEffects write fHasExternalEffects;
        property Prototype:boolean read fPrototype write fPrototype;
+       property Instruction:TGUSLInt32 read fInstruction write fInstruction;
+       property InstructionCapability:TGUSLUTF8String read fInstructionCapability write fInstructionCapability;
+       property InstructionExtension:TGUSLUTF8String read fInstructionExtension write fInstructionExtension;
        property EmitName:TGUSLUTF8String read fEmitName write fEmitName;
        property Number:TGUSLInt32 read fNumber write fNumber;
        property FirstToken:TGUSLInt32 read fFirstToken write fFirstToken;
@@ -902,6 +924,7 @@ type TGUSLFunction=class;
       private
        fName:TGUSLUTF8String;
        fMemberTypeNames:TGUSLStructMemberNames;
+       fSPIRVType:TGUSLSPIRVSpecifier;
        fMemberNames:TGUSLStructMemberNames;
        fMemberPositions:TGUSLPositions;
        fMemberFlat:TGUSLStructMemberFlags;
@@ -921,6 +944,7 @@ type TGUSLFunction=class;
        procedure ResizeMembers(const aCount:TGUSLInt32);
        property Name:TGUSLUTF8String read fName write fName;
        property MemberTypeNames:TGUSLStructMemberNames read fMemberTypeNames write fMemberTypeNames;
+       property SPIRVType:TGUSLSPIRVSpecifier read fSPIRVType write fSPIRVType;
        property MemberNames:TGUSLStructMemberNames read fMemberNames write fMemberNames;
        property MemberPositions:TGUSLPositions read fMemberPositions write fMemberPositions;
        property MemberFlat:TGUSLStructMemberFlags read fMemberFlat write fMemberFlat;
@@ -995,6 +1019,7 @@ type TGUSLFunction=class;
        fImports:TGUSLImportNames;
        fImportPositions:TGUSLPositions;
        fStructs:TGUSLStructDeclarations;
+       fSPIRVModes:TGUSLSPIRVSpecifiers;
        fReferences:TGUSLBufferReferenceDeclarations;
        fGlobals:TGUSLGlobalDeclarations;
        fConstants:TGUSLDeclarations;
@@ -1020,6 +1045,7 @@ type TGUSLFunction=class;
        property Imports:TGUSLImportNames read fImports write fImports;
        property ImportPositions:TGUSLPositions read fImportPositions write fImportPositions;
        property Structs:TGUSLStructDeclarations read fStructs write fStructs;
+       property SPIRVModes:TGUSLSPIRVSpecifiers read fSPIRVModes write fSPIRVModes;
        property References:TGUSLBufferReferenceDeclarations read fReferences;
        property Globals:TGUSLGlobalDeclarations read fGlobals write fGlobals;
        property Constants:TGUSLDeclarations read fConstants write fConstants;
@@ -1477,6 +1503,7 @@ end;
 constructor TGUSLFunction.Create;
 begin
  inherited Create;
+ fInstruction:=-1;
 end;
 
 destructor TGUSLFunction.Destroy;

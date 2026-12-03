@@ -1,0 +1,10 @@
+spirv_type(OpTypeTensorARM, float, 2u) Tensor;
+spirv_decorate(DescriptorSet, 1) spirv_decorate(Binding, 0)
+spirv_storage_class(UniformConstant) Tensor inputTensors[2];
+spirv_instruction(OpTensorQuerySizeARM) uint tensorSize(Tensor t, uint dimension);
+
+buffer(0,0) uint sizes[];
+
+kernel(1) void main() {
+  sizes[globalID.x] = tensorSize(inputTensors[1], 1u);
+}

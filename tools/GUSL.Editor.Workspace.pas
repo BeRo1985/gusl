@@ -71,7 +71,7 @@ type { TGUSLEditorWorkspace }
 
 implementation
 
-uses URIParser,GUSL.ShaderLanguage,GUSL.ShaderLanguage.Checker,GUSL.ShaderLanguage.Syntax,
+uses URIParser,GUSL.SPIRV.Registry,GUSL.ShaderLanguage,GUSL.ShaderLanguage.Checker,GUSL.ShaderLanguage.Syntax,
      GUSL.ShaderLanguage.RayTracing;
 
 function Matches(const aPattern,aText:string):boolean;
@@ -235,7 +235,9 @@ var Root,Pattern,RelativeName,SearchPath,ModuleName:string;
   Caps:=aSettings.Get('capabilities',TJSONArray(nil));
   if assigned(Caps) then begin
    fOptions.Capabilities:=[];
+   fOptions.SPIRVCapabilities:=nil;
    for CapIndex:=0 to Caps.Count-1 do begin
+    GUSLEnableSPIRVCapability(fOptions,Caps.Strings[CapIndex]);
     for Capability:=low(Capability) to high(Capability) do begin
      if SameText(Caps.Strings[CapIndex],GUSLCapabilityText(Capability)) then begin
       Include(fOptions.Capabilities,Capability);
@@ -257,6 +259,13 @@ begin
  fOptions.Version:=TGUSLSPIRVVersion.SPIRV16;
  fOptions.GLSLVersion:=TGUSLGLSLVersion.GLSL460;
  fOptions.Capabilities:=[low(TGUSLCapability)..high(TGUSLCapability)];
+ for Index:=0 to high(GUSLRegistryEnums) do begin
+  if TGUSLUTF8String(GUSLRegistryEnums[Index].Group)='Capability' then begin
+   PathIndex:=length(fOptions.SPIRVCapabilities);
+   SetLength(fOptions.SPIRVCapabilities,PathIndex+1);
+   fOptions.SPIRVCapabilities[PathIndex]:=GUSLRegistryEnums[Index].Code;
+  end;
+ end;
  fOptions.ModuleSource:=ModuleSource;
  fTarget:=TGUSLTarget.SPIRV;
  fCheckBackend:=false;
@@ -400,6 +409,7 @@ begin
      Compiler.GLSLVersion:=fOptions.GLSLVersion;
      Compiler.GLSLCompatibility:=fOptions.GLSLCompatibility;
      Compiler.Capabilities:=fOptions.Capabilities;
+     Compiler.SPIRVCapabilities:=fOptions.SPIRVCapabilities;
      Compiler.ModuleSource:=ModuleSource;
      if not Compiler.Compile(Shader.Source,fTarget) then begin
       MessageText:=Compiler.ErrorMessage;
@@ -593,7 +603,7 @@ var Index,Offset,TokenIndex,Dot,DocumentIndex,BuiltinIndex:integer;
     Symbol:TGUSLEditorSymbol;
     Labels:TStringList;
     Items:TJSONArray;
-    Owner,Name:string;
+    Owner,Name,OperandGroup:string;
     Builtin:TGUSLBuiltinVariable;
     RayOperation:TGUSLRayOperation;
     RayConstant:TGUSLRayConstantInfo;
@@ -689,6 +699,46 @@ begin
     end;
    end;
    if Dot<0 then begin
+    Complete('spirv_instruction','Declare a typed Vulkan SPIR-V instruction',14);
+    Complete('spirv_type','Name a SPIR-V type',14);
+    Complete('spirv_storage_class','Declare a SPIR-V global variable',14);
+    Complete('spirv_decorate','Decorate a SPIR-V global variable',14);
+    Complete('spirv_execution_mode','Set a SPIR-V entry point execution mode',14);
+    Complete('spirv_by_reference','Pass the address of the original shader variable',14);
+    Complete('spirv_literal','Pass a compile-time literal word',14);
+    Complete('spirv_id','Use the ID of an integer constant',14);
+    // Restrict registry names to the argument list where the shader uses them.
+    while (Index>=0) and (aDocument.Tokens[Index].Kind=TGUSLTokenKind.Identifier) do begin
+     dec(Index);
+    end;
+    if (Index>0) and (aDocument.Tokens[Index].Kind=TGUSLTokenKind.LeftParenthesis) then begin
+     Name:=aDocument.Tokens[Index-1].Text;
+     OperandGroup:='';
+     if Name='spirv_execution_mode' then begin
+      OperandGroup:='ExecutionMode';
+     end else if Name='spirv_decorate' then begin
+      OperandGroup:='Decoration';
+     end else if Name='spirv_storage_class' then begin
+      OperandGroup:='StorageClass';
+     end;
+     if OperandGroup<>'' then begin
+      for BuiltinIndex:=0 to high(GUSLRegistryEnums) do begin
+       if string(GUSLRegistryEnums[BuiltinIndex].Group)=OperandGroup then begin
+        Complete(string(GUSLRegistryEnums[BuiltinIndex].Name),OperandGroup,21);
+       end;
+      end;
+     end else if (Name='spirv_instruction') or (Name='spirv_type') then begin
+      for BuiltinIndex:=0 to high(GUSLRegistryOps) do begin
+       if ((Name='spirv_instruction') and GUSLRegistryCallable(BuiltinIndex)) or
+          ((Name='spirv_type') and (string(GUSLRegistryOps[BuiltinIndex].Group)='Type-Declaration')) then begin
+        Complete(string(GUSLRegistryOps[BuiltinIndex].Name),'SPIR-V opcode',21);
+       end;
+      end;
+     end;
+    end;
+    for BuiltinIndex:=low(GUSLInstructions) to high(GUSLInstructions) do begin
+     Complete(GUSLInstructions[BuiltinIndex].Name,'SPIR-V value instruction',21);
+    end;
     for BuiltinIndex:=0 to GUSLBuiltinCount-1 do begin
      Name:=GUSLBuiltinAt(BuiltinIndex).Name;
      Complete(Name,'Built-in function',3);
@@ -706,6 +756,12 @@ begin
      Complete(RayConstant.Name,'Ray tracing constant',21);
     end;
     Complete('meshPosition','Mesh vertex position output',6);
+    Complete('meshPointSize','Mesh vertex point size',6);
+    Complete('meshClipDistance','Clip distances indexed by vertex and plane',6);
+    Complete('meshCullDistance','Cull distances indexed by vertex and plane',6);
+    Complete('primitiveLayer','Framebuffer layer per mesh primitive',6);
+    Complete('primitiveViewportIndex','Viewport index per mesh primitive',6);
+    Complete('primitiveCull','Cull flag per mesh primitive',6);
     Complete('primitiveIndices','Mesh primitive vertex indices',6);
     Complete('launchID','Ray launch coordinates',6);
     Complete('launchSize','Ray launch dimensions',6);
@@ -746,6 +802,13 @@ begin
       Complete(Texture.TypeName('image'),'Storage image',14);
       Complete(Texture.TypeName('texture'),'Separate sampled texture',14);
       Complete(Texture.TypeName('sampler'),'Combined texture and sampler',14);
+     end;
+     if Shape<>TGUSLTextureShape.TextureRect then begin
+      Texture.Base:=TGUSLBase.Int64_;
+      Complete(Texture.TypeName('image'),'Vulkan signed 64-bit storage image',14);
+      Texture.Base:=TGUSLBase.UInt64_;
+      Complete(Texture.TypeName('image'),'Vulkan unsigned 64-bit storage image',14);
+      Texture.Base:=TGUSLBase.Float;
      end;
      if (Texture.HasMipLevels or (Shape=TGUSLTextureShape.TextureRect)) and (Shape<>TGUSLTextureShape.Texture3D) then begin
       Texture.Shadow:=true;
@@ -826,15 +889,18 @@ begin
     Complete('imageSamples','Sample count of a multisample storage image',3);
     Complete('imageLoad','Read a storage image texel',3);
     Complete('imageStore','Write a storage image texel',3);
-    Complete('imageAtomicAdd','Add and return the previous integer texel',3);
-    Complete('imageAtomicMin','Take the minimum and return the previous integer texel',3);
-    Complete('imageAtomicMax','Take the maximum and return the previous integer texel',3);
+    Complete('imageAtomicAdd','Add and return the previous texel',3);
+    Complete('imageAtomicMin','Take the minimum and return the previous texel',3);
+    Complete('imageAtomicMax','Take the maximum and return the previous texel',3);
+    Complete('imageAtomicLoad','Atomically read a storage image texel',3);
+    Complete('imageAtomicStore','Atomically write a storage image texel',3);
     Complete('imageAtomicAnd','Bitwise AND and return the previous integer texel',3);
     Complete('imageAtomicOr','Bitwise OR and return the previous integer texel',3);
     Complete('imageAtomicXor','Bitwise XOR and return the previous integer texel',3);
-    Complete('imageAtomicExchange','Replace and return the previous texel (r32i, r32ui or OpenGL r32f)',3);
+    Complete('imageAtomicExchange','Replace and return the previous texel',3);
     Complete('imageAtomicCompSwap','Compare and replace an integer texel, returning its previous value',3);
     Complete('early_fragment_tests','Request early depth and stencil tests',14);
+    Complete('post_depth_coverage','Read the sample mask after early depth and stencil tests',14);
     Complete('origin_upper_left','Report fragment coordinates from the upper left',14);
     Complete('row_major','Store the rows of a block matrix contiguously',14);
     Complete('column_major','Store the columns of a block matrix contiguously',14);
@@ -849,7 +915,7 @@ begin
     Complete('pixel_interlock_unordered','Serialize overlapping pixel invocations',14);
     Complete('sample_interlock_ordered','Run overlapping sample invocations in primitive order',14);
     Complete('sample_interlock_unordered','Serialize overlapping sample invocations',14);
-    for ImageFormat:=low(ImageFormat) to high(ImageFormat) do begin
+    for ImageFormat:=low(ImageFormat) to pred(TGUSLImageFormat.Unknown) do begin
      Complete(GUSLImageFormatNames[ImageFormat],'Storage image format',14);
     end;
     for Layout:=TGUSLBlockLayout.STD140 to high(Layout) do begin

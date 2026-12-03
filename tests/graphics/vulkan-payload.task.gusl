@@ -1,0 +1,14 @@
+struct Payload {
+  uint count;
+};
+payload Payload data;
+
+task(32) void main() {
+  if (localIndex == 0u) {
+    data.count = 0u;
+  }
+  barrier();
+  atomicAdd(data.count, drawID + 1u);
+  barrier();
+  emitMeshTasks(data.count, 1u, 1u);
+}

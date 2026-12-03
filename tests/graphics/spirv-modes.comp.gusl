@@ -1,0 +1,8 @@
+spirv_execution_mode(LocalSizeId, spirv_id(4u), 1u, 1u);
+spirv_execution_mode(DenormPreserve, 32);
+
+buffer uint sizes[];
+
+kernel(4) void main() {
+  sizes[globalID.x] = workgroupSize.x;
+}

@@ -61,6 +61,7 @@ uses SysUtils,
      Classes,
      Math,
      GUSL.Types,
+     GUSL.SPIRV.Registry,
      GUSL.ShaderLanguage.Lexer,
      GUSL.ShaderLanguage.Types,
      GUSL.ShaderLanguage.Syntax,
@@ -93,7 +94,16 @@ type // What the built-in functions do
        SubgroupInclusiveMin,SubgroupExclusiveMin,SubgroupInclusiveMax,SubgroupExclusiveMax,
        SubgroupAnd,SubgroupInclusiveAnd,SubgroupExclusiveAnd,SubgroupOr,SubgroupInclusiveOr,SubgroupExclusiveOr,
        SubgroupXor,SubgroupInclusiveXor,SubgroupExclusiveXor,
-       Modf,Frexp,UAddCarry,USubBorrow,UMulExtended,IMulExtended,BooleanMix
+       Modf,Frexp,UAddCarry,USubBorrow,UMulExtended,IMulExtended,BooleanMix,
+       SubgroupAll,SubgroupAny,SubgroupAllEqual,
+       SubgroupInverseBallot,SubgroupBallotBitExtract,SubgroupBallotBitCount,SubgroupBallotInclusiveBitCount,
+       SubgroupBallotExclusiveBitCount,SubgroupBallotFindLSB,SubgroupBallotFindMSB,
+       SubgroupShuffleUp,SubgroupShuffleDown,SubgroupQuadBroadcast,SubgroupQuadSwapHorizontal,SubgroupQuadSwapVertical,
+       SubgroupQuadSwapDiagonal,SubgroupClusteredAdd,SubgroupClusteredMul,SubgroupClusteredMin,SubgroupClusteredMax,
+       SubgroupClusteredAnd,SubgroupClusteredOr,SubgroupClusteredXor,SubgroupBarrier,SubgroupMemoryBarrier,
+       SubgroupMemoryBarrierBuffer,SubgroupMemoryBarrierShared,SubgroupMemoryBarrierImage,SubgroupRotate,SubgroupClusteredRotate,
+       AtomicLoad,AtomicStore,
+       SubgroupPartition,SubgroupClock,DeviceClock,SubgroupClock64,DeviceClock64
       );
 
      // What a parameter of a built-in function takes, and what it gives: a float or a vector of floats alike for all
@@ -117,6 +127,8 @@ type // What the built-in functions do
        Vec3,
        Vec4,
        UVec4,
+       UVec2,
+       UInt64_,
        Matrix,
        Number,
        Value,
@@ -176,6 +188,9 @@ type // What the built-in functions do
        fMSLBufferLengthsIndex:TGUSLInt32;
        fPayload:TGUSLVariable;
        fRayGlobals:TGUSLVariables;
+       fSPIRVGlobals:TGUSLVariables;
+       fRequiredCapabilities:TGUSLUInt32DynamicArray;
+       fRequiredExtensions:TGUSLUTF8StringDynamicArray;
        fRayType:TGUSLType;
        fBindingCount:TGUSLInt32;
        fBufferBindingCount:TGUSLInt32;
@@ -216,6 +231,9 @@ type // What the built-in functions do
        property MSLBufferLengthsIndex:TGUSLInt32 read fMSLBufferLengthsIndex;
        property Payload:TGUSLVariable read fPayload write fPayload;
        property RayGlobals:TGUSLVariables read fRayGlobals write fRayGlobals;
+       property SPIRVGlobals:TGUSLVariables read fSPIRVGlobals;
+       property RequiredCapabilities:TGUSLUInt32DynamicArray read fRequiredCapabilities;
+       property RequiredExtensions:TGUSLUTF8StringDynamicArray read fRequiredExtensions;
        property RayType:TGUSLType read fRayType write fRayType;
        property BindingCount:TGUSLInt32 read fBindingCount write fBindingCount;
        property Descriptors:TGUSLVariables read fDescriptors;
@@ -421,6 +439,8 @@ begin
 
  // Atomic operations on an int or a uint element of a buffer or a shared array, each giving the value before
  AddBuiltin('atomicAdd',TGUSLBuiltinCode.AtomicAdd,[TGUSLSpec.Atomic,TGUSLSpec.AtomicValue],TGUSLSpec.AtomicValue);
+ AddBuiltin('atomicLoad',TGUSLBuiltinCode.AtomicLoad,[TGUSLSpec.Atomic],TGUSLSpec.AtomicValue);
+ AddBuiltin('atomicStore',TGUSLBuiltinCode.AtomicStore,[TGUSLSpec.Atomic,TGUSLSpec.AtomicValue],TGUSLSpec.Void);
  AddBuiltin('atomicAnd',TGUSLBuiltinCode.AtomicAnd,[TGUSLSpec.Atomic,TGUSLSpec.AtomicValue],TGUSLSpec.AtomicValue);
  AddBuiltin('atomicOr',TGUSLBuiltinCode.AtomicOr,[TGUSLSpec.Atomic,TGUSLSpec.AtomicValue],TGUSLSpec.AtomicValue);
  AddBuiltin('atomicXor',TGUSLBuiltinCode.AtomicXor,[TGUSLSpec.Atomic,TGUSLSpec.AtomicValue],TGUSLSpec.AtomicValue);
@@ -445,6 +465,41 @@ begin
  AddBuiltin('demote',TGUSLBuiltinCode.Demote,[],TGUSLSpec.Void);
  AddBuiltin('isHelperInvocation',TGUSLBuiltinCode.IsHelperInvocation,[],TGUSLSpec.Bool);
  AddBuiltin('subgroupBallot',TGUSLBuiltinCode.SubgroupBallot,[TGUSLSpec.Bool],TGUSLSpec.UVec4);
+ AddBuiltin('subgroupAll',TGUSLBuiltinCode.SubgroupAll,[TGUSLSpec.Bool],TGUSLSpec.Bool);
+ AddBuiltin('subgroupAny',TGUSLBuiltinCode.SubgroupAny,[TGUSLSpec.Bool],TGUSLSpec.Bool);
+ AddBuiltin('subgroupAllEqual',TGUSLBuiltinCode.SubgroupAllEqual,[TGUSLSpec.Value],TGUSLSpec.Bool);
+ AddBuiltin('subgroupInverseBallot',TGUSLBuiltinCode.SubgroupInverseBallot,[TGUSLSpec.UVec4],TGUSLSpec.Bool);
+ AddBuiltin('subgroupBallotBitExtract',TGUSLBuiltinCode.SubgroupBallotBitExtract,[TGUSLSpec.UVec4,TGUSLSpec.UInt],TGUSLSpec.Bool);
+ AddBuiltin('subgroupBallotBitCount',TGUSLBuiltinCode.SubgroupBallotBitCount,[TGUSLSpec.UVec4],TGUSLSpec.UInt);
+ AddBuiltin('subgroupBallotInclusiveBitCount',TGUSLBuiltinCode.SubgroupBallotInclusiveBitCount,[TGUSLSpec.UVec4],TGUSLSpec.UInt);
+ AddBuiltin('subgroupBallotExclusiveBitCount',TGUSLBuiltinCode.SubgroupBallotExclusiveBitCount,[TGUSLSpec.UVec4],TGUSLSpec.UInt);
+ AddBuiltin('subgroupBallotFindLSB',TGUSLBuiltinCode.SubgroupBallotFindLSB,[TGUSLSpec.UVec4],TGUSLSpec.UInt);
+ AddBuiltin('subgroupBallotFindMSB',TGUSLBuiltinCode.SubgroupBallotFindMSB,[TGUSLSpec.UVec4],TGUSLSpec.UInt);
+ AddBuiltin('subgroupShuffleUp',TGUSLBuiltinCode.SubgroupShuffleUp,[TGUSLSpec.Value,TGUSLSpec.UInt],TGUSLSpec.Value);
+ AddBuiltin('subgroupShuffleDown',TGUSLBuiltinCode.SubgroupShuffleDown,[TGUSLSpec.Value,TGUSLSpec.UInt],TGUSLSpec.Value);
+ AddBuiltin('subgroupQuadBroadcast',TGUSLBuiltinCode.SubgroupQuadBroadcast,[TGUSLSpec.Value,TGUSLSpec.UInt],TGUSLSpec.Value);
+ AddBuiltin('subgroupQuadSwapHorizontal',TGUSLBuiltinCode.SubgroupQuadSwapHorizontal,[TGUSLSpec.Value],TGUSLSpec.Value);
+ AddBuiltin('subgroupQuadSwapVertical',TGUSLBuiltinCode.SubgroupQuadSwapVertical,[TGUSLSpec.Value],TGUSLSpec.Value);
+ AddBuiltin('subgroupQuadSwapDiagonal',TGUSLBuiltinCode.SubgroupQuadSwapDiagonal,[TGUSLSpec.Value],TGUSLSpec.Value);
+ AddBuiltin('subgroupClusteredAdd',TGUSLBuiltinCode.SubgroupClusteredAdd,[TGUSLSpec.Number,TGUSLSpec.UInt],TGUSLSpec.Number);
+ AddBuiltin('subgroupClusteredMul',TGUSLBuiltinCode.SubgroupClusteredMul,[TGUSLSpec.Number,TGUSLSpec.UInt],TGUSLSpec.Number);
+ AddBuiltin('subgroupClusteredMin',TGUSLBuiltinCode.SubgroupClusteredMin,[TGUSLSpec.Number,TGUSLSpec.UInt],TGUSLSpec.Number);
+ AddBuiltin('subgroupClusteredMax',TGUSLBuiltinCode.SubgroupClusteredMax,[TGUSLSpec.Number,TGUSLSpec.UInt],TGUSLSpec.Number);
+ AddBuiltin('subgroupClusteredAnd',TGUSLBuiltinCode.SubgroupClusteredAnd,[TGUSLSpec.Value,TGUSLSpec.UInt],TGUSLSpec.Value);
+ AddBuiltin('subgroupClusteredOr',TGUSLBuiltinCode.SubgroupClusteredOr,[TGUSLSpec.Value,TGUSLSpec.UInt],TGUSLSpec.Value);
+ AddBuiltin('subgroupClusteredXor',TGUSLBuiltinCode.SubgroupClusteredXor,[TGUSLSpec.Value,TGUSLSpec.UInt],TGUSLSpec.Value);
+ AddBuiltin('subgroupBarrier',TGUSLBuiltinCode.SubgroupBarrier,[],TGUSLSpec.Void);
+ AddBuiltin('subgroupMemoryBarrier',TGUSLBuiltinCode.SubgroupMemoryBarrier,[],TGUSLSpec.Void);
+ AddBuiltin('subgroupMemoryBarrierBuffer',TGUSLBuiltinCode.SubgroupMemoryBarrierBuffer,[],TGUSLSpec.Void);
+ AddBuiltin('subgroupMemoryBarrierShared',TGUSLBuiltinCode.SubgroupMemoryBarrierShared,[],TGUSLSpec.Void);
+ AddBuiltin('subgroupMemoryBarrierImage',TGUSLBuiltinCode.SubgroupMemoryBarrierImage,[],TGUSLSpec.Void);
+ AddBuiltin('subgroupRotate',TGUSLBuiltinCode.SubgroupRotate,[TGUSLSpec.Value,TGUSLSpec.UInt],TGUSLSpec.Value);
+ AddBuiltin('subgroupClusteredRotate',TGUSLBuiltinCode.SubgroupClusteredRotate,[TGUSLSpec.Value,TGUSLSpec.UInt,TGUSLSpec.UInt],TGUSLSpec.Value);
+ AddBuiltin('subgroupPartition',TGUSLBuiltinCode.SubgroupPartition,[TGUSLSpec.Value],TGUSLSpec.UVec4);
+ AddBuiltin('subgroupClock',TGUSLBuiltinCode.SubgroupClock,[],TGUSLSpec.UVec2);
+ AddBuiltin('deviceClock',TGUSLBuiltinCode.DeviceClock,[],TGUSLSpec.UVec2);
+ AddBuiltin('subgroupClock64',TGUSLBuiltinCode.SubgroupClock64,[],TGUSLSpec.UInt64_);
+ AddBuiltin('deviceClock64',TGUSLBuiltinCode.DeviceClock64,[],TGUSLSpec.UInt64_);
  AddBuiltin('subgroupInclusiveAdd',TGUSLBuiltinCode.SubgroupInclusiveAdd,[TGUSLSpec.Number],TGUSLSpec.Number);
  AddBuiltin('subgroupExclusiveAdd',TGUSLBuiltinCode.SubgroupExclusiveAdd,[TGUSLSpec.Number],TGUSLSpec.Number);
  AddBuiltin('subgroupMul',TGUSLBuiltinCode.SubgroupMul,[TGUSLSpec.Number],TGUSLSpec.Number);
@@ -772,6 +827,9 @@ type { TGUSLScope }
        function NewNode(const aNode:TGUSLNode;const aAt:TGUSLNode):TGUSLNode;
        // A capability of the device for aWhat, at aNode
        procedure Require(const aNode:TGUSLNode;const aCapability:TGUSLCapability;const aWhat:string);
+       procedure RequireRegistry(const aNode:TGUSLNode;const aName,aCapabilities,aExtensions:TGUSLUTF8String;
+                                 const aVersion:TGUSLInt32);
+       procedure CheckSpecifier(const aNode:TGUSLNode;const aSpec:TGUSLSPIRVSpecifier;const aType:boolean=false);
        // The variable an index or a member stands in, nil for none
        class function RootVariable(const aExpression:TGUSLExpression):TGUSLVariable; static;
        // Conversions the language makes by itself
@@ -797,6 +855,8 @@ type { TGUSLScope }
        procedure CheckMeshOutputOrder;
        procedure CheckConstants;
        procedure CheckFunction(const aFunction:TGUSLFunction);
+       procedure CheckInstructionSignature(const aFunction:TGUSLFunction);
+       procedure CheckInstructionCall(const aCall:TGUSLCall;const aInstruction:TGUSLInt32;const aScope:TGUSLInt32=-1);
        function Instance(const aGeneric:TGUSLFunction;const aActual:TGUSLTypes;const aArguments:TGUSLExpressions):TGUSLFunction;
        procedure CheckStatement(const aStatement:TGUSLStatement);
        procedure CheckDeclaration(const aDeclaration:TGUSLDeclaration;const aScope:TGUSLScope);
@@ -830,6 +890,7 @@ type { TGUSLScope }
                               out aTargets:TGUSLArgumentTargets;out aActual:TGUSLTypes):TGUSLInt32;
        // The target of an atomic operation: an int or a uint element of a buffer or a shared array that can be written
        procedure CheckAtomicTarget(const aCall:TGUSLCall;const aTarget:TGUSLExpression);
+       procedure CheckFloatAtomic(const aCall:TGUSLCall;const aType:TGUSLType;const aStorage:TGUSLVariableKind);
        procedure CheckCooperativeMatrix(const aCall:TGUSLCall);
        procedure CheckHalfMatrix(const aCall:TGUSLCall);
       public
@@ -977,12 +1038,17 @@ end;
 class function TGUSLChecker.CallHasEffect(const aCall:TGUSLCall):boolean;
 begin
  case aCall.Kind of
+  TGUSLCallKind.SPIRVInstruction:begin
+   result:=GUSLInstruction(aCall.Builtin).Signature in [TGUSLInstructionSignature.Clock,TGUSLInstructionSignature.Registry];
+  end;
   TGUSLCallKind.Function_:begin
    result:=aCall.Callee.HasExternalEffects or (aCall.Callee.SubroutineKind=TGUSLSubroutineKind.Uniform_);
   end;
   TGUSLCallKind.Builtin:begin
    result:=Builtins[aCall.Builtin].Code in [TGUSLBuiltinCode.Barrier..TGUSLBuiltinCode.AtomicCompareExchange,
                                             TGUSLBuiltinCode.MemoryBarrierBuffer..TGUSLBuiltinCode.GroupMemoryBarrier,
+                                            TGUSLBuiltinCode.SubgroupBarrier..TGUSLBuiltinCode.SubgroupMemoryBarrierImage,
+                                            TGUSLBuiltinCode.AtomicLoad,TGUSLBuiltinCode.AtomicStore,
                                             TGUSLBuiltinCode.CoopMatMulI8..TGUSLBuiltinCode.EmitMeshTasks,TGUSLBuiltinCode.Demote];
   end;
   TGUSLCallKind.AtomicCounter:begin
@@ -1199,6 +1265,9 @@ begin
    result.Reference:=TGUSLBufferReferenceDeclaration(fStructs.Objects[Index]).Description;
   end else begin
    result:=TGUSLType.MakeStruct(TGUSLStructType(fStructs.Objects[Index]));
+   if result.Struct.HasNativeType then begin
+    result:=result.Struct.NativeType;
+   end;
   end;
 
  end;
@@ -1238,6 +1307,102 @@ procedure TGUSLChecker.Require(const aNode:TGUSLNode;const aCapability:TGUSLCapa
 begin
  if not (aCapability in fOptions.Capabilities) then begin
   Fail(aNode,aWhat+' needs the capability '+String(GUSLCapabilityText(aCapability))+', which the device has not');
+ end;
+end;
+
+procedure TGUSLChecker.RequireRegistry(const aNode:TGUSLNode;const aName,aCapabilities,aExtensions:TGUSLUTF8String;
+                                       const aVersion:TGUSLInt32);
+var Alternatives,Name,Extensions,Selected:TGUSLUTF8String;
+    Index,Count:TGUSLInt32;
+    Code:TGUSLUInt32;
+
+ procedure AddExtension(const aExtension:TGUSLUTF8String);
+ var Existing:TGUSLUTF8String;
+     Slot:TGUSLInt32;
+ begin
+  for Existing in fProgram.fRequiredExtensions do begin
+   if Existing=aExtension then begin
+    exit;
+   end;
+  end;
+  Slot:=length(fProgram.fRequiredExtensions);
+  SetLength(fProgram.fRequiredExtensions,Slot+1);
+  fProgram.fRequiredExtensions[Slot]:=aExtension;
+ end;
+
+begin
+
+ if fTarget<>TGUSLTarget.SPIRV then begin
+  Fail(aNode,string(aName)+' requires the Vulkan SPIR-V backend');
+ end;
+ Alternatives:=aCapabilities;
+ Selected:='';
+ while Alternatives<>'' do begin
+  Name:=GUSLRegistryNext(Alternatives);
+  Index:=GUSLRegistryOperand('Capability',Name);
+  if (Index>=0) and GUSLHasSPIRVCapability(fOptions,Index) then begin
+   Count:=length(fProgram.fRequiredCapabilities);
+   for Code in fProgram.fRequiredCapabilities do begin
+    if Code=GUSLRegistryEnums[Index].Code then begin
+     Count:=-1;
+     break;
+    end;
+   end;
+   if Count>=0 then begin
+    SetLength(fProgram.fRequiredCapabilities,Count+1);
+    fProgram.fRequiredCapabilities[Count]:=GUSLRegistryEnums[Index].Code;
+   end;
+   if (GUSLRegistryEnums[Index].Version=0) or (GUSLRegistryEnums[Index].Version>(13+ord(fOptions.Version))) then begin
+    Extensions:=GUSLRegistryEnums[Index].Extensions;
+    Selected:=GUSLRegistryNext(Extensions);
+    if Selected<>'' then begin
+     AddExtension(Selected);
+    end;
+   end;
+   if (GUSLRegistryEnums[Index].Code=6022) or (GUSLRegistryEnums[Index].Code=5357) then begin
+    fProgram.fUsesCooperativeMatrix:=true;
+   end;
+   break;
+  end else if Alternatives='' then begin
+   Fail(aNode,string(aName)+' requires a device capability from '+string(aCapabilities));
+  end;
+ end;
+
+ // When KHR and vendor spellings share a number, prefer the extension of the enabled capability.
+ if (aVersion=0) or (aVersion>(13+ord(fOptions.Version))) then begin
+  Extensions:=aExtensions;
+  if Extensions<>'' then begin
+   if (Selected='') or (pos(','+Selected+',',','+Extensions+',')=0) then begin
+    Selected:=GUSLRegistryNext(Extensions);
+   end;
+   AddExtension(Selected);
+  end else if (aVersion>0) and (Selected='') then begin
+   Fail(aNode,string(aName)+' requires a newer SPIR-V target');
+  end;
+ end;
+
+end;
+
+procedure TGUSLChecker.CheckSpecifier(const aNode:TGUSLNode;const aSpec:TGUSLSPIRVSpecifier;const aType:boolean);
+var Index,Slot:TGUSLInt32;
+    Argument:TGUSLSPIRVArgument;
+begin
+ Index:=aSpec.RegistryIndex;
+ if aType then begin
+  RequireRegistry(aNode,aSpec.Name,GUSLRegistryOps[Index].Capabilities,GUSLRegistryOps[Index].Extensions,GUSLRegistryOps[Index].Version);
+ end else begin
+  RequireRegistry(aNode,aSpec.Name,GUSLRegistryEnums[Index].Capabilities,GUSLRegistryEnums[Index].Extensions,GUSLRegistryEnums[Index].Version);
+ end;
+ for Slot:=0 to high(aSpec.Arguments) do begin
+  Argument:=aSpec.Arguments[Slot];
+  if Argument.Kind=TGUSLSPIRVArgumentKind.TypeID then begin
+   aSpec.Arguments[Slot].ValueType:=TypeOfName(aNode,Argument.TypeName);
+  end;
+  Index:=Argument.EnumIndex;
+  if Index>=0 then begin
+   RequireRegistry(aNode,GUSLRegistryEnums[Index].Name,GUSLRegistryEnums[Index].Capabilities,
+                   GUSLRegistryEnums[Index].Extensions,GUSLRegistryEnums[Index].Version);
+  end;
  end;
 end;
 
@@ -1739,6 +1904,82 @@ var ModuleIndex,Index,MemberIndex,Count:TGUSLInt32;
     Struct:TGUSLStructType;
     MemberType,Dummy:TGUSLType;
     Position:TGUSLNode;
+
+ // Map a declaration that describes a GUSL value to the same interned SPIR-V type.
+ function NativeType(const aSpecifier:TGUSLSPIRVSpecifier;out aType:TGUSLType):boolean;
+ var Base:TGUSLBase;
+     Component:TGUSLType;
+     Width:TGUSLUInt32;
+ begin
+  result:=true;
+  case GUSLRegistryOps[aSpecifier.RegistryIndex].Code of
+   20:begin
+    aType:=TGUSLType.Make(TGUSLBase.Bool);
+   end;
+   21:begin
+    case aSpecifier.Arguments[0].WordValue of
+     8:Base:=TGUSLBase.Int8;
+     16:Base:=TGUSLBase.Int16;
+     32:Base:=TGUSLBase.Int;
+     64:Base:=TGUSLBase.Int64_;
+     else begin
+      Fail(Declaration,'Invalid integer component width');
+      exit(false);
+     end;
+    end;
+    if aSpecifier.Arguments[1].WordValue=0 then begin
+     Base:=succ(Base);
+    end else if aSpecifier.Arguments[1].WordValue<>1 then begin
+     Fail(Declaration,'Integer signedness must be 0 or 1');
+    end;
+    aType:=TGUSLType.Make(Base);
+   end;
+   22:begin
+    // Alternative floating-point encodings have their own SPIR-V type identity.
+    if length(aSpecifier.Arguments)>1 then begin
+     exit(false);
+    end;
+    case aSpecifier.Arguments[0].WordValue of
+     16:Base:=TGUSLBase.Half;
+     32:Base:=TGUSLBase.Float;
+     64:Base:=TGUSLBase.Double_;
+     else begin
+      Fail(Declaration,'Invalid floating-point component width');
+      exit(false);
+     end;
+    end;
+    aType:=TGUSLType.Make(Base);
+   end;
+   23,24:begin
+    Component:=aSpecifier.Arguments[0].ValueType;
+    Width:=aSpecifier.Arguments[1].WordValue;
+    if (Width<2) or (Width>4) then begin
+     exit(false);
+    end;
+    if GUSLRegistryOps[aSpecifier.RegistryIndex].Code=23 then begin
+     if not Component.IsScalar then begin
+      exit(false);
+     end;
+     aType:=TGUSLType.Make(Component.Base,Width);
+    end else begin
+     if not (Component.IsVector and (Component.Base in [TGUSLBase.Half,TGUSLBase.Float,TGUSLBase.Double_])) then begin
+      Fail(Declaration,'A matrix column must be a floating-point vector');
+     end;
+     aType:=TGUSLType.MakeMatrix(Component.Base,Component.Size,Width);
+    end;
+   end;
+   4472:begin
+    aType:=TGUSLType.Make(TGUSLBase.RayQuery);
+   end;
+   5341:begin
+    aType:=TGUSLType.Make(TGUSLBase.AccelerationStructure);
+   end;
+   else begin
+    result:=false;
+   end;
+  end;
+ end;
+
 begin
 
  Count:=length(fProgram.fStructs);
@@ -1788,7 +2029,30 @@ begin
    Struct:=TGUSLStructType(fProgram.fArena.Own(TGUSLStructType.Create(Declaration.Name,Module.Name)));
    Struct.InterfaceBlock:=Declaration.InterfaceBlock;
 
-   if length(Declaration.MemberNames)=0 then begin
+   if Declaration.SPIRVType.Name<>'' then begin
+    CheckSpecifier(Declaration,Declaration.SPIRVType,true);
+    Struct.SPIRVType:=Declaration.SPIRVType;
+    if NativeType(Struct.SPIRVType,MemberType) then begin
+     Struct.NativeType:=MemberType;
+     Struct.HasNativeType:=true;
+    end;
+    if GUSLRegistryOps[Struct.SPIRVType.RegistryIndex].Code=4456 then begin
+     if (Struct.SPIRVType.Arguments[0].Kind<>TGUSLSPIRVArgumentKind.TypeID) or
+        not ((Struct.SPIRVType.Arguments[0].ValueType.IsScalar and Struct.SPIRVType.Arguments[0].ValueType.IsNumeric) or
+             Struct.SPIRVType.Arguments[0].ValueType.IsStorageOnly) then begin
+      Fail(Declaration,'A cooperative matrix needs a numeric component type');
+     end;
+     for MemberIndex:=1 to 4 do begin
+      if Struct.SPIRVType.Arguments[MemberIndex].Kind<>TGUSLSPIRVArgumentKind.ConstantID then begin
+       Fail(Declaration,'Matrix scope, dimensions and use must be constants');
+      end;
+     end;
+     if ((Struct.SPIRVType.Arguments[2].WordValue=0) or (Struct.SPIRVType.Arguments[3].WordValue=0)) or
+        (Struct.SPIRVType.Arguments[4].WordValue>2) then begin
+      Fail(Declaration,'Invalid cooperative matrix dimensions or use');
+     end;
+    end;
+   end else if length(Declaration.MemberNames)=0 then begin
     Fail(Declaration,'The struct "'+String(Declaration.Name)+'" has no members');
    end;
 
@@ -1965,6 +2229,9 @@ var Module:TGUSLModule;
     BufferCount,PushCount,SpecCount,SharedCount,InterfaceCount,NextBinding:TGUSLInt32;
     TextureCount,SamplerCount,CounterCount,UniformCount,Previous:TGUSLInt32;
     Stage:TGUSLStage;
+    Specifier:TGUSLSPIRVSpecifier;
+    Storage:TGUSLUInt32;
+    StencilMode,WorkgroupMode:boolean;
 
  // Members of a block without an instance enter the surrounding scope.
  procedure RegisterBlockMembers;
@@ -1984,12 +2251,21 @@ var Module:TGUSLModule;
  end;
 
  // Explicit bindings throughout the module are reserved before automatic slots are allocated.
- function Occupied(const aVariable:TGUSLVariable;const aBinding:TGUSLInt32):boolean;
+ function Occupied(const aVariable:TGUSLVariable;const aBinding:TGUSLInt32;const aAllowImageAliases:boolean):boolean;
  var Declaration:TGUSLGlobalDeclaration;
  begin
   for Declaration in Module.Globals do begin
    if (Declaration.Variable<>aVariable) and (Declaration.Variable.DescriptorSet=aVariable.DescriptorSet) and
       (Declaration.Variable.DescriptorBinding=aBinding) then begin
+    // Different views into a Vulkan image table share one descriptor set layout binding.
+    if (aAllowImageAliases and (fTarget=TGUSLTarget.SPIRV)) and
+       ((aVariable.Kind in [TGUSLVariableKind.SampledImage,TGUSLVariableKind.Texture,TGUSLVariableKind.StorageImage]) and
+        (Declaration.Variable.Kind=aVariable.Kind)) and
+       ((Declaration.Variable.DescriptorLength=aVariable.DescriptorLength) and
+        (Declaration.Variable.TextureType.IsAttachment=aVariable.TextureType.IsAttachment)) and
+       ((Declaration.Variable.TextureType.Shape=TGUSLTextureShape.TextureBuffer)=(aVariable.TextureType.Shape=TGUSLTextureShape.TextureBuffer)) then begin
+     continue;
+    end;
     result:=true;
     exit;
    end;
@@ -2075,7 +2351,8 @@ var Module:TGUSLModule;
       CheckType(aValue.Struct[Member]^.MemberType);
      end;
     end else begin
-     if not (aValue.Base in [TGUSLBase.Float,TGUSLBase.Int,TGUSLBase.UInt,TGUSLBase.Double_,TGUSLBase.Int64_,TGUSLBase.UInt64_]) then begin
+     if (not aRoot.MeshBuiltin) and
+        not (aValue.Base in [TGUSLBase.Float,TGUSLBase.Int,TGUSLBase.UInt,TGUSLBase.Double_,TGUSLBase.Int64_,TGUSLBase.UInt64_]) then begin
       Fail(aRoot,'Stage locations require floating-point or integer components');
      end;
 
@@ -2198,7 +2475,7 @@ var Module:TGUSLModule;
   Field(aRoot.Name,aRoot.VariableType,aRoot.Flat,aRoot.Interpolation);
  end;
 
- procedure MeshOutput(const aName:TGUSLUTF8String;const aType:TGUSLType;const aPrimitive:boolean);
+ procedure MeshOutput(const aName:TGUSLUTF8String;const aType:TGUSLType;const aPrimitive:boolean;const aBuiltinID:TGUSLUInt32);
  var Output:TGUSLVariable;
  begin
   Output:=TGUSLVariable(fProgram.fArena.Own(TGUSLVariable.Create));
@@ -2206,6 +2483,7 @@ var Module:TGUSLModule;
   Output.Kind:=TGUSLVariableKind.Output;
   Output.VariableType:=aType;
   Output.MeshBuiltin:=true;
+  Output.MeshBuiltinID:=aBuiltinID;
   Output.WriteOnly:=true;
   Output.IsArray:=true;
   Output.PerPrimitive:=aPrimitive;
@@ -2250,6 +2528,37 @@ begin
  CounterCount:=0;
  UniformCount:=0;
  Stage:=fProgram.fEntryPoint.Stage;
+ StencilMode:=false;
+ WorkgroupMode:=false;
+ for Specifier in Module.SPIRVModes do begin
+  CheckSpecifier(Module,Specifier);
+  if Specifier.Name='StencilRefReplacingEXT' then begin
+   if (Stage<>TGUSLStage.Fragment) or StencilMode then begin
+    Fail(Module,'StencilRefReplacingEXT requires a fragment entry and can occur only once');
+   end;
+   StencilMode:=true;
+  end else if (Specifier.Name='LocalSize') or (Specifier.Name='LocalSizeId') or (Specifier.Name='TileShadingRateQCOM') then begin
+   if WorkgroupMode or not (Stage in [TGUSLStage.Compute,TGUSLStage.Task,TGUSLStage.Mesh]) then begin
+    Fail(Module,'A workgroup entry can have one workgroup size mode');
+   end;
+   WorkgroupMode:=true;
+   if Specifier.Name='TileShadingRateQCOM' then begin
+    if Stage<>TGUSLStage.Compute then begin
+     Fail(Module,'Tile shading rate requires a compute entry point');
+    end;
+   end else begin
+    if (Specifier.Name='LocalSizeId') and (fOptions.Version<TGUSLSPIRVVersion.SPIRV16) then begin
+     Fail(Module,'LocalSizeId requires the Vulkan 1.3 target');
+    end;
+    for Index:=0 to 2 do begin
+     if (fProgram.EntryPoint.KernelSizes[Index].Name<>'') or
+        (fProgram.EntryPoint.KernelSizes[Index].Value<>Specifier.Arguments[Index].WordValue) then begin
+      Fail(Module,'The SPIR-V workgroup size must match the entry point dimensions');
+     end;
+    end;
+   end;
+  end;
+ end;
  if Module.InvariantPosition and (Stage<>TGUSLStage.Vertex) then begin
   Fail(fProgram.EntryPoint,'invariant gl_Position requires a vertex entry point');
  end;
@@ -2278,8 +2587,30 @@ begin
   end;
  end;
  if Stage=TGUSLStage.Mesh then begin
-  MeshOutput('meshPosition',TGUSLType.Vec(4),false);
-  MeshOutput('primitiveIndices',TGUSLType.Make(TGUSLBase.UInt,ord(fProgram.fEntryPoint.Topology)+1),true);
+  MeshOutput('meshPosition',TGUSLType.Vec(4),false,0);
+  MeshOutput('primitiveIndices',TGUSLType.Make(TGUSLBase.UInt,ord(fProgram.fEntryPoint.Topology)+1),true,
+             5294+ord(fProgram.fEntryPoint.Topology));
+  if fTarget=TGUSLTarget.SPIRV then begin
+   MeshOutput('meshPointSize',TGUSLType.FloatType,false,1);
+   MeshOutput('primitiveID',TGUSLType.IntType,true,7);
+   MeshOutput('primitiveLayer',TGUSLType.IntType,true,9);
+   MeshOutput('primitiveViewportIndex',TGUSLType.IntType,true,10);
+   MeshOutput('primitiveCull',TGUSLType.BoolType,true,5299);
+
+   VariableType:=TGUSLType.FloatType;
+   if fProgram.EntryPoint.ClipDistanceCount>0 then begin
+    Require(fProgram.EntryPoint,TGUSLCapability.ClipDistance,'Mesh clip distances');
+    VariableType.ArrayLength:=fProgram.EntryPoint.ClipDistanceCount;
+    MeshOutput('meshClipDistance',VariableType,false,3);
+   end;
+   if fProgram.EntryPoint.CullDistanceCount>0 then begin
+    Require(fProgram.EntryPoint,TGUSLCapability.CullDistance,'Mesh cull distances');
+    VariableType.ArrayLength:=fProgram.EntryPoint.CullDistanceCount;
+    MeshOutput('meshCullDistance',VariableType,false,4);
+   end;
+  end else if (fProgram.EntryPoint.ClipDistanceCount>0) or (fProgram.EntryPoint.CullDistanceCount>0) then begin
+   Fail(fProgram.EntryPoint,'Mesh distance outputs require the Vulkan backend');
+  end;
  end;
  fModule:='';
 
@@ -2331,7 +2662,24 @@ begin
   end;
 
   if Variable.Kind=TGUSLVariableKind.StorageImage then begin
-   VariableType:=TGUSLType.Make(GUSLImageFormatBase(Variable.ImageFormat),4);
+   if Variable.ImageFormat=TGUSLImageFormat.Unknown then begin
+    if Variable.TextureType.Base in [TGUSLBase.Int64_,TGUSLBase.UInt64_] then begin
+     Fail(Variable,'A 64-bit storage image requires r64i or r64ui');
+    end;
+    if fTarget<>TGUSLTarget.SPIRV then begin
+     Fail(Variable,'A storage image on this backend requires an explicit format');
+    end;
+    VariableType:=TGUSLType.Make(Variable.TextureType.Base,4);
+   end else begin
+    VariableType:=TGUSLType.Make(GUSLImageFormatBase(Variable.ImageFormat),4);
+   end;
+   if Variable.ImageFormat in [TGUSLImageFormat.R64UI,TGUSLImageFormat.R64I] then begin
+    if fTarget<>TGUSLTarget.SPIRV then begin
+     Fail(Variable,'64-bit storage images require the Vulkan backend');
+    end;
+    Require(Variable,TGUSLCapability.Int64,'64-bit image components');
+    Require(Variable,TGUSLCapability.ShaderImageInt64Atomics,'64-bit storage images');
+   end;
    if (Variable.TextureType.Base<>TGUSLBase.Float) and (Variable.TextureType.Base<>VariableType.Base) then begin
     Fail(Variable,'Integer image type and storage format disagree');
    end;
@@ -2377,12 +2725,12 @@ begin
     end;
    end;
    if Variable.DescriptorBinding<0 then begin
-    while Occupied(Variable,NextBinding) do begin
+    while Occupied(Variable,NextBinding,false) do begin
      inc(NextBinding);
     end;
     Variable.DescriptorBinding:=NextBinding;
     inc(NextBinding);
-   end else if Occupied(Variable,Variable.DescriptorBinding) then begin
+   end else if Occupied(Variable,Variable.DescriptorBinding,true) then begin
     Fail(Variable,'Duplicate descriptor in set '+IntToStr(Variable.DescriptorSet)+' at binding '+IntToStr(Variable.DescriptorBinding));
    end;
    Variable.Binding:=fProgram.fBindingCount;
@@ -2415,6 +2763,52 @@ begin
   end;
 
   case Variable.Kind of
+   TGUSLVariableKind.SPIRVGlobal:begin
+    Variable.VariableType:=VariableType.WithDimensions(Variable.InnerLengths);
+    CheckSpecifier(Variable,Variable.SPIRVStorage);
+    Storage:=GUSLRegistryEnums[Variable.SPIRVStorage.RegistryIndex].Code;
+    if Variable.DescriptorBinding>=0 then begin
+     if not (Storage in [0,2,12]) then begin
+      Fail(Variable,'Descriptor decorations require descriptor storage');
+     end;
+     if Occupied(Variable,Variable.DescriptorBinding,false) then begin
+      Fail(Variable,'Duplicate descriptor in set '+IntToStr(Variable.DescriptorSet)+' at binding '+IntToStr(Variable.DescriptorBinding));
+     end;
+     Variable.Binding:=fProgram.fBindingCount;
+     fProgram.fDescriptors[Variable.Binding]:=Variable;
+     inc(fProgram.fBindingCount);
+     Variable.BufferIndex:=-1;
+     Variable.TextureIndex:=-1;
+     Variable.SamplerIndex:=-1;
+    end;
+    if Storage=7 then begin
+     Fail(Variable,'Function storage is local to a function');
+    end else if Storage=5339 then begin
+     if not (Stage in [TGUSLStage.Intersection,TGUSLStage.AnyHit,TGUSLStage.ClosestHit]) then begin
+      Fail(Variable,'HitAttributeKHR requires a hit stage');
+     end;
+     Variable.ReadOnly:=Stage<>TGUSLStage.Intersection;
+    end else begin
+     Variable.ReadOnly:=Storage in [0,1,2,9];
+    end;
+    for Specifier in Variable.SPIRVDecorations do begin
+     CheckSpecifier(Variable,Specifier);
+     if (Specifier.Name='BuiltIn') and (Specifier.Arguments[0].WordValue=5014) then begin
+      if ((Storage<>3) or not VariableType.Equals(TGUSLType.IntType)) or not StencilMode then begin
+       Fail(Variable,'FragStencilRefEXT requires an int output and StencilRefReplacingEXT');
+      end;
+     end;
+    end;
+    if Storage=4172 then begin
+     if Stage<>TGUSLStage.Fragment then begin
+      Fail(Variable,'A tile image requires a fragment entry point');
+     end;
+     Variable.ReadOnly:=true;
+    end;
+    Variable.Slot:=length(fProgram.fSPIRVGlobals);
+    SetLength(fProgram.fSPIRVGlobals,Variable.Slot+1);
+    fProgram.fSPIRVGlobals[Variable.Slot]:=Variable;
+   end;
    TGUSLVariableKind.UniformValue:begin
     if fTarget<>TGUSLTarget.GLSL then begin
      Fail(Variable,'Default-block uniforms require the OpenGL backend');
@@ -3067,7 +3461,8 @@ var ModuleIndex,Index,Count:TGUSLInt32;
     result:=((Builtins[Call.Builtin].FirstOutput<0) and not CallHasEffect(Call)) and
             not (Builtins[Call.Builtin].Code in [TGUSLBuiltinCode.DFDX..TGUSLBuiltinCode.FWidthCoarse,
                   TGUSLBuiltinCode.SubgroupAdd..TGUSLBuiltinCode.SubgroupBroadcastFirst,TGUSLBuiltinCode.SubgroupElect..TGUSLBuiltinCode.SubgroupExclusiveMul,
-                  TGUSLBuiltinCode.SubgroupInclusiveMin..TGUSLBuiltinCode.SubgroupExclusiveXor,TGUSLBuiltinCode.IsHelperInvocation]);
+                  TGUSLBuiltinCode.SubgroupInclusiveMin..TGUSLBuiltinCode.SubgroupExclusiveXor,TGUSLBuiltinCode.IsHelperInvocation,
+                  TGUSLBuiltinCode.SubgroupAll..TGUSLBuiltinCode.SubgroupClusteredRotate]);
    end;
    for Argument in Call.Arguments do begin
     result:=result and ConstantInitializer(Argument);
@@ -3174,6 +3569,122 @@ begin
 end;
 
 // A function with its parameters in a scope of their own, after the functions it calls
+procedure TGUSLChecker.CheckInstructionSignature(const aFunction:TGUSLFunction);
+var Info:TGUSLInstructionInfo;
+    Parameter:TGUSLParameter;
+    ReturnType,Operand:TGUSLType;
+    Count:TGUSLInt32;
+    Valid,DynamicOperands:boolean;
+    Operands,Kind:TGUSLUTF8String;
+begin
+
+ Info:=GUSLInstruction(aFunction.Instruction);
+ ReturnType:=aFunction.ReturnType;
+ if Info.Signature=TGUSLInstructionSignature.Registry then begin
+  Operands:=GUSLRegistryOps[aFunction.Instruction-length(GUSLInstructions)].Operands;
+  if copy(Operands,1,12)='IdResultType' then begin
+   GUSLRegistryNext(Operands);
+   GUSLRegistryNext(Operands);
+   if ReturnType.IsVoid then begin
+    Fail(aFunction,'This SPIR-V instruction requires a result type');
+   end;
+  end else if not ReturnType.IsVoid then begin
+   Fail(aFunction,'This SPIR-V instruction returns void');
+  end;
+  DynamicOperands:=false;
+  for Parameter in aFunction.Parameters do begin
+   Kind:=GUSLRegistryTakeOperand(Operands);
+   if ((Kind='') and not DynamicOperands) or (Parameter.Mode<>TGUSLParameterMode.Input) then begin
+    Fail(Parameter,'Unexpected SPIR-V instruction parameter');
+   end;
+   if (not DynamicOperands) and (Parameter.SPIRVLiteral<>(copy(Kind,1,2)<>'Id')) then begin
+    Fail(Parameter,'The '+string(Kind)+' operand requires a matching spirv_literal or ID parameter');
+   end;
+   if Parameter.SPIRVLiteral and not (Parameter.ParameterType.IsScalar and Parameter.ParameterType.IsInteger) then begin
+    Fail(Parameter,'A literal SPIR-V parameter must be an integer scalar');
+   end;
+   if (Parameter.ParameterType.Base=TGUSLBase.RayQuery) and not Parameter.SPIRVByReference then begin
+    Fail(Parameter,'A ray query operand requires spirv_by_reference');
+   end;
+   DynamicOperands:=DynamicOperands or ((Kind<>'') and (pos(','+Kind+',',GUSLRegistryExtendedGroups)>0));
+  end;
+  if (not DynamicOperands) and GUSLRegistryNeedsOperand(Operands) then begin
+   Fail(aFunction,'Missing operand for '+string(Info.Name));
+  end;
+
+  case GUSLRegistryOps[aFunction.Instruction-length(GUSLInstructions)].Code of
+   61,62:begin
+    Parameter:=aFunction.Parameters[0];
+    if not Parameter.SPIRVByReference then begin
+     Fail(Parameter,'The memory operand requires spirv_by_reference');
+    end;
+    if ReturnType.IsVoid then begin
+     Operand:=aFunction.Parameters[1].ParameterType;
+    end else begin
+     Operand:=ReturnType;
+    end;
+    if not Operand.Equals(Parameter.ParameterType) then begin
+     Fail(aFunction,'The value type must match the memory operand');
+    end;
+   end;
+   4477:begin
+    if ((aFunction.Parameters[0].ParameterType.Base<>TGUSLBase.RayQuery) or
+        not aFunction.Parameters[0].SPIRVByReference) or not ReturnType.Equals(TGUSLType.Make(TGUSLBase.Bool)) then begin
+     Fail(aFunction,'Ray query proceed requires a query by reference and returns bool');
+    end;
+   end;
+  end;
+  exit;
+ end;
+ if Info.Signature in [TGUSLInstructionSignature.IntegerBinary,TGUSLInstructionSignature.FloatBinary] then begin
+  Count:=2;
+ end else begin
+  Count:=1;
+ end;
+ if length(aFunction.Parameters)<>Count then begin
+  Fail(aFunction,string(Info.Name)+' requires '+IntToStr(Count)+' input operand(s)');
+ end;
+
+ for Parameter in aFunction.Parameters do begin
+  if Parameter.Mode<>TGUSLParameterMode.Input then begin
+   Fail(Parameter,'A SPIR-V value instruction takes only input parameters');
+  end;
+  if not (Parameter.ParameterType.IsScalar or Parameter.ParameterType.IsVector) then begin
+   Fail(Parameter,'A SPIR-V value operand must be a scalar or vector');
+  end;
+ end;
+
+ // The result of a partition or clock has a fixed shape independent of its input.
+ Operand:=aFunction.Parameters[0].ParameterType;
+ case Info.Signature of
+  TGUSLInstructionSignature.Partition:begin
+   Valid:=(ReturnType.IsVector and (ReturnType.Size=4)) and (ReturnType.Base in [TGUSLBase.Int,TGUSLBase.UInt]);
+  end;
+  TGUSLInstructionSignature.Clock:begin
+   Valid:=Operand.Equals(TGUSLType.UIntType) and
+          (ReturnType.Equals(TGUSLType.Make(TGUSLBase.UInt,2)) or ReturnType.Equals(TGUSLType.Make(TGUSLBase.UInt64_)));
+  end;
+  else begin
+   if Info.Signature in [TGUSLInstructionSignature.IntegerUnary,TGUSLInstructionSignature.IntegerBinary] then begin
+    Valid:=Operand.IsInteger;
+   end else begin
+    Valid:=Operand.Base in [TGUSLBase.Half,TGUSLBase.Float,TGUSLBase.Double_];
+   end;
+   if (Info.Opcode=204) or (Info.Opcode=205) then begin
+    Valid:=Valid and (Operand.ScalarBytes=4);
+   end;
+   Valid:=Valid and ReturnType.Equals(Operand);
+   if Count=2 then begin
+    Valid:=Valid and Operand.Equals(aFunction.Parameters[1].ParameterType);
+   end;
+  end;
+ end;
+ if not Valid then begin
+  Fail(aFunction,'Invalid operand or result type for '+string(Info.Name));
+ end;
+
+end;
+
 procedure TGUSLChecker.CheckFunction(const aFunction:TGUSLFunction);
 var Index:TGUSLInt32;
     Signature:TGUSLFunction;
@@ -3227,6 +3738,9 @@ begin
   for Index:=0 to length(aFunction.Parameters)-1 do begin
 
    Parameter:=aFunction.Parameters[Index];
+   if (Parameter.SPIRVLiteral or Parameter.SPIRVByReference) and (aFunction.Instruction<length(GUSLInstructions)) then begin
+    Fail(Parameter,'Operand modifiers require a matching SPIR-V instruction');
+   end;
    if Parameter.ResourceParameter then begin
     // The descriptor binding is fixed by specialization. Only its array index travels with the call.
     Parameter.ParameterType:=TGUSLType.UIntType;
@@ -3318,6 +3832,11 @@ begin
  end;
 
  // Checked: it joins the functions of the program after those it calls
+ if aFunction.Instruction>=0 then begin
+  CheckInstructionSignature(aFunction);
+  aFunction.Checked:=true;
+  exit;
+ end;
  aFunction.Checked:=true;
  aFunction.Number:=fFunctionCount;
 
@@ -4603,8 +5122,12 @@ begin
    exit;
   end else if assigned(Variable) and Variable.IsArray then begin
 
+   Variable.Referenced:=true;
+
    if Variable.WriteOnly and not fWriting then begin
-    if Variable.Kind=TGUSLVariableKind.Output then Fail(Name,'Mesh outputs are write-only');
+    if Variable.Kind=TGUSLVariableKind.Output then begin
+     Fail(Name,'Mesh outputs are write-only');
+    end;
     Fail(Name,'"'+String(Variable.Name)+'" is a writeonly buffer, which is not read');
    end;
 
@@ -4919,6 +5442,9 @@ begin
    TGUSLSpec.Vec4:begin
     Target:=TGUSLType.Vec(4);
    end;
+   TGUSLSpec.UVec4:begin
+    Target:=TGUSLType.Make(TGUSLBase.UInt,4);
+   end;
    else begin
     Target:=aArguments[Index].ExpressionType;
    end;
@@ -4978,6 +5504,12 @@ begin
   end;
   TGUSLSpec.UVec4:begin
    aResult:=TGUSLType.Make(TGUSLBase.UInt,4);
+  end;
+  TGUSLSpec.UVec2:begin
+   aResult:=TGUSLType.Make(TGUSLBase.UInt,2);
+  end;
+  TGUSLSpec.UInt64_:begin
+   aResult:=TGUSLType.Make(TGUSLBase.UInt64_);
   end;
   TGUSLSpec.UIntGen:begin
    aResult:=TGUSLType.Make(TGUSLBase.UInt,UIntSize);
@@ -5624,7 +6156,7 @@ begin
   if AtomicName='atomicCompSwap' then begin
    AtomicName:='atomicCompareExchange';
   end;
-  ArgumentCount:=(ValueIndex+1)+ord(AtomicName='atomicCompareExchange');
+  ArgumentCount:=(ValueIndex+ord(AtomicName<>'atomicLoad'))+ord(AtomicName='atomicCompareExchange');
  end;
  if length(aCall.Arguments)<>ArgumentCount then begin
   Fail(aCall,'Invalid argument count for '+string(aCall.Name));
@@ -5657,14 +6189,15 @@ begin
   aCall.Arguments[2]:=ConvertTo(CheckExpression(aCall.Arguments[2]),TGUSLType.IntType,'sample index');
  end;
  if AtomicName<>'' then begin
-  if Image.ReadOnly or Image.WriteOnly then begin
+  if (Image.ReadOnly and (AtomicName<>'atomicLoad')) or (Image.WriteOnly and (AtomicName<>'atomicStore')) then begin
    Fail(aCall,'Image atomics require a read-write image');
   end;
 
   // Desktop GLSL also permits exchange on a single floating-point component.
   FloatExchange:=((Image.ImageFormat=TGUSLImageFormat.R32F) and (AtomicName='atomicExchange')) and (fTarget=TGUSLTarget.GLSL);
-  if (not FloatExchange) and not (Image.ImageFormat in [TGUSLImageFormat.R32I,TGUSLImageFormat.R32UI]) then begin
-   Fail(aCall,'Image atomics require r32i or r32ui, or r32f for an OpenGL exchange');
+  if ((not FloatExchange) and not ((fTarget=TGUSLTarget.SPIRV) and (Image.ImageFormat=TGUSLImageFormat.R32F))) and
+     not (Image.ImageFormat in [TGUSLImageFormat.R32I,TGUSLImageFormat.R32UI,TGUSLImageFormat.R64I,TGUSLImageFormat.R64UI]) then begin
+   Fail(aCall,'Image atomics require r32i, r32ui or a single-component format supported by the target operation');
   end;
 
   Index:=0;
@@ -5677,14 +6210,26 @@ begin
   aCall.Kind:=TGUSLCallKind.ImageAtomic;
   aCall.Builtin:=Index;
   aCall.ExpressionType:=Image.VariableType.ScalarType;
+  if (Image.ImageFormat=TGUSLImageFormat.R32F) and not FloatExchange then begin
+   CheckFloatAtomic(aCall,aCall.ExpressionType,Image.Kind);
+  end;
+  if (fTarget<>TGUSLTarget.SPIRV) and (Builtins[Index].Code in [TGUSLBuiltinCode.AtomicLoad,TGUSLBuiltinCode.AtomicStore]) then begin
+   Fail(aCall,'Atomic loads and stores require the Vulkan backend');
+  end;
   for Index:=ValueIndex to length(aCall.Arguments)-1 do begin
    aCall.Arguments[Index]:=ConvertTo(CheckExpression(aCall.Arguments[Index]),aCall.ExpressionType,'image atomic operand');
+  end;
+  if AtomicName='atomicStore' then begin
+   aCall.ExpressionType:=TGUSLType.VoidType;
   end;
  end else if aCall.Name='imageStore' then begin
   if Image.ReadOnly then begin
    Fail(aCall,'Cannot write a readonly image');
   end;
   aCall.Kind:=TGUSLCallKind.ImageStore;
+  if Image.ImageFormat=TGUSLImageFormat.Unknown then begin
+   Require(aCall,TGUSLCapability.StorageImageWriteWithoutFormat,'Writing a formatless image');
+  end;
   aCall.ExpressionType:=TGUSLType.VoidType;
   aCall.Arguments[ValueIndex]:=ConvertTo(CheckExpression(aCall.Arguments[ValueIndex]),Image.VariableType,'image texel');
  end else begin
@@ -5692,6 +6237,9 @@ begin
    Fail(aCall,'Cannot read a writeonly image');
   end;
   aCall.Kind:=TGUSLCallKind.ImageLoad;
+  if Image.ImageFormat=TGUSLImageFormat.Unknown then begin
+   Require(aCall,TGUSLCapability.StorageImageReadWithoutFormat,'Reading a formatless image');
+  end;
   aCall.ExpressionType:=Image.VariableType;
  end;
 end;
@@ -6366,8 +6914,146 @@ begin
 end;
 
 // Resolves calls to source functions, built-ins and type constructors.
+// Both source spellings arrive here after overload resolution.
+procedure TGUSLChecker.CheckInstructionCall(const aCall:TGUSLCall;const aInstruction,aScope:TGUSLInt32);
+var Scope,Index,RegistryIndex:TGUSLInt32;
+    Literal:TGUSLLiteral;
+    Parameter:TGUSLParameter;
+    Operands,Kind,Additional,Kinds:TGUSLUTF8String;
+    EnumIndices:TGUSLInt32DynamicArray;
+    EnumIndex:TGUSLInt32;
+begin
+
+ if fTarget<>TGUSLTarget.SPIRV then begin
+  Fail(aCall,string(aCall.Name)+' requires the Vulkan SPIR-V backend');
+ end;
+ aCall.Kind:=TGUSLCallKind.SPIRVInstruction;
+ aCall.Builtin:=aInstruction;
+
+ case GUSLInstruction(aInstruction).Signature of
+  TGUSLInstructionSignature.Registry:begin
+   RegistryIndex:=aInstruction-length(GUSLInstructions);
+   Kind:=aCall.Callee.InstructionCapability;
+   if Kind='' then begin
+    Kind:=GUSLRegistryOps[RegistryIndex].Capabilities;
+   end;
+   RequireRegistry(aCall,GUSLRegistryOps[RegistryIndex].Name,Kind,
+                   GUSLRegistryOps[RegistryIndex].Extensions,GUSLRegistryOps[RegistryIndex].Version);
+   Operands:=GUSLRegistryOps[RegistryIndex].Operands;
+   Kinds:='';
+   if not aCall.ExpressionType.IsVoid then begin
+    GUSLRegistryNext(Operands);
+    GUSLRegistryNext(Operands);
+   end;
+   for Index:=0 to high(aCall.Arguments) do begin
+    Kind:=GUSLRegistryTakeOperand(Operands);
+    Parameter:=aCall.Callee.Parameters[Index];
+    if (Kind='') or (Parameter.SPIRVLiteral<>(copy(Kind,1,2)<>'Id')) then begin
+     Fail(aCall,'Unexpected operand for '+string(GUSLRegistryOps[RegistryIndex].Name));
+    end;
+    if Kind='IdType' then begin
+     if Parameter.SPIRVByReference or not (aCall.Arguments[Index] is TGUSLNameExpression) then begin
+      Fail(aCall,'A SPIR-V type operand requires a named variable of that type');
+     end;
+     Kinds:=Kinds+'T';
+    end else begin
+     Kinds:=Kinds+'V';
+    end;
+    if GUSLRegistryOps[RegistryIndex].Code=4460 then begin
+     if (not (aCall.Arguments[Index] is TGUSLNameExpression)) or
+        (not Parameter.ParameterType.IsStruct) or (Parameter.ParameterType.Struct.SPIRVType.Name<>'OpTypeCooperativeMatrixKHR') then begin
+      Fail(aCall,'Cooperative matrix length requires a variable of a cooperative matrix type');
+     end;
+     if not aCall.ExpressionType.Equals(TGUSLType.UIntType) then begin
+      Fail(aCall,'Cooperative matrix length returns uint');
+     end;
+    end;
+    if Parameter.SPIRVByReference then begin
+     if (not assigned(RootVariable(aCall.Arguments[Index]))) or
+        ((aCall.Arguments[Index] is TGUSLMember) and (TGUSLMember(aCall.Arguments[Index]).Count>1)) then begin
+      Fail(aCall,'spirv_by_reference requires addressable storage');
+     end;
+     if ((Index=0) and (GUSLRegistryOps[RegistryIndex].Code=62)) and not aCall.Arguments[Index].Assignable then begin
+      Fail(aCall,'OpStore cannot write read-only storage');
+     end;
+    end else if (Parameter.SPIRVLiteral or (Kind='IdScope')) or (Kind='IdMemorySemantics') then begin
+     if not ConstantComponent(aCall.Arguments[Index],0,Scope) then begin
+      Fail(aCall,'This SPIR-V operand must be a constant integer');
+     end;
+     if Kind='IdScope' then begin
+      Kind:='Scope';
+     end else if Kind='IdMemorySemantics' then begin
+      Kind:='MemorySemantics';
+     end;
+     if copy(Kind,1,7)<>'Literal' then begin
+      if not GUSLRegistryEnumerants(Kind,TGUSLUInt32(Scope),EnumIndices,Additional) then begin
+       Fail(aCall,'Invalid SPIR-V '+string(Kind)+' operand');
+      end;
+      for EnumIndex in EnumIndices do begin
+       RequireRegistry(aCall,GUSLRegistryEnums[EnumIndex].Name,GUSLRegistryEnums[EnumIndex].Capabilities,
+                       GUSLRegistryEnums[EnumIndex].Extensions,GUSLRegistryEnums[EnumIndex].Version);
+      end;
+      if Additional<>'' then begin
+       if Operands<>'' then begin
+        Additional:=Additional+',';
+       end;
+       Operands:=Additional+Operands;
+      end;
+     end;
+     Literal:=TGUSLLiteral(NewNode(TGUSLLiteral.Create,aCall));
+     Literal.Kind:=TGUSLLiteralKind.UInt;
+     Literal.IntValue:=TGUSLUInt32(Scope);
+     Literal.ExpressionType:=TGUSLType.UIntType;
+     aCall.Arguments[Index]:=Literal;
+    end;
+   end;
+   if GUSLRegistryNeedsOperand(Operands) then begin
+    Fail(aCall,'Missing operand for '+string(GUSLRegistryOps[RegistryIndex].Name));
+   end;
+   aCall.SPIRVOperandKinds:=Kinds;
+  end;
+  TGUSLInstructionSignature.Partition:begin
+   Require(aCall,TGUSLCapability.SubgroupPartitioned,string(aCall.Name));
+  end;
+  TGUSLInstructionSignature.Clock:begin
+   Scope:=aScope;
+   if Scope<0 then begin
+    if not ConstantComponent(aCall.Arguments[0],0,Scope) then begin
+     Fail(aCall,'The shader clock scope must be a constant');
+    end;
+   end;
+   case Scope of
+    1:begin
+     Require(aCall,TGUSLCapability.ShaderDeviceClock,string(aCall.Name));
+    end;
+    3:begin
+     Require(aCall,TGUSLCapability.ShaderSubgroupClock,string(aCall.Name));
+    end;
+    else begin
+     Fail(aCall,'The shader clock scope must be Device (1) or Subgroup (3)');
+    end;
+   end;
+   if aCall.ExpressionType.Base=TGUSLBase.UInt64_ then begin
+    Require(aCall,TGUSLCapability.Int64,string(aCall.Name));
+   end;
+
+   // The scope operand must be a constant ID even with optimization disabled.
+   Literal:=TGUSLLiteral(NewNode(TGUSLLiteral.Create,aCall));
+   Literal.Kind:=TGUSLLiteralKind.UInt;
+   Literal.IntValue:=Scope;
+   Literal.FloatValue:=Scope;
+   aCall.ResizeArguments(1);
+   aCall.Arguments[0]:=CheckExpression(Literal);
+  end;
+  else begin
+  end;
+ end;
+
+end;
+
 function TGUSLChecker.CheckCall(const aCall:TGUSLCall):TGUSLExpression;
-var Index,Cost,BestCost,BestBuiltin,Ties,FirstOutput:TGUSLInt32;
+var Index,Cost,BestCost,BestBuiltin,Ties,FirstOutput,ClusterSize:TGUSLInt32;
+    SubgroupFeature:TGUSLCapability;
     Comparison:TGUSLBinaryOperator;
     Binary:TGUSLBinary;
     ConstructType,Result_,BestActual:TGUSLType;
@@ -6493,6 +7179,9 @@ begin
     CheckResource(aCall.Arguments[Index]);
    end else begin
     fWriting:=((FirstOutput>=0) and (Index>=FirstOutput)) or ((fFunctions.IndexOf(string(aCall.Name))>=0) and MayWriteOutput(Index));
+    if (Index=0) and (aCall.Name='atomicStore') then begin
+     fWriting:=true;
+    end;
     aCall.Arguments[Index]:=CheckExpression(aCall.Arguments[Index],(aCall.ArrayLength<>0) or (fFunctions.IndexOf(string(aCall.Name))>=0),true);
    end;
   end;
@@ -6655,7 +7344,8 @@ begin
 
     for Cost:=0 to length(aCall.ArgumentNames)-1 do begin
      Variable:=RootVariable(aCall.Arguments[Cost]);
-     if (assigned(Variable) and Variable.WriteOnly) and ((Builtins[Index].FirstOutput<0) or (Cost<Builtins[Index].FirstOutput)) then begin
+     if ((assigned(Variable) and Variable.WriteOnly) and ((Builtins[Index].FirstOutput<0) or (Cost<Builtins[Index].FirstOutput))) and
+        not ((Builtins[Index].Code=TGUSLBuiltinCode.AtomicStore) and (Cost=0)) then begin
       Fail(aCall.Arguments[Cost],'A builtin cannot read a writeonly value');
      end;
      if length(aCall.ArgumentNames[Cost])>0 then begin
@@ -6756,6 +7446,9 @@ begin
   end;
 
   aCall.ExpressionType:=Best.ReturnType;
+  if Best.Instruction>=0 then begin
+   CheckInstructionCall(aCall,Best.Instruction);
+  end;
 
  end else begin
 
@@ -6816,11 +7509,69 @@ begin
     CheckHalfMatrix(aCall);
    end;
 
-   TGUSLBuiltinCode.AtomicAdd..TGUSLBuiltinCode.AtomicCompareExchange:begin
+   TGUSLBuiltinCode.AtomicAdd..TGUSLBuiltinCode.AtomicCompareExchange,TGUSLBuiltinCode.AtomicLoad,TGUSLBuiltinCode.AtomicStore:begin
     CheckAtomicTarget(aCall,aCall.Arguments[0]);
    end;
    TGUSLBuiltinCode.SubgroupElect:begin
     Require(aCall,TGUSLCapability.SubgroupBasic,string(aCall.Name));
+   end;
+   TGUSLBuiltinCode.SubgroupPartition:begin
+    CheckInstructionCall(aCall,GUSLFindInstruction('OpGroupNonUniformPartitionEXT'));
+   end;
+   TGUSLBuiltinCode.SubgroupClock,TGUSLBuiltinCode.SubgroupClock64:begin
+    CheckInstructionCall(aCall,GUSLFindInstruction('OpReadClockKHR'),3);
+   end;
+   TGUSLBuiltinCode.DeviceClock,TGUSLBuiltinCode.DeviceClock64:begin
+    CheckInstructionCall(aCall,GUSLFindInstruction('OpReadClockKHR'),1);
+   end;
+   TGUSLBuiltinCode.SubgroupAll..TGUSLBuiltinCode.SubgroupClusteredRotate:begin
+    if fTarget<>TGUSLTarget.SPIRV then begin
+     Fail(aCall,string(aCall.Name)+' requires the Vulkan backend');
+    end;
+    case Builtins[BestBuiltin].Code of
+     TGUSLBuiltinCode.SubgroupAll..TGUSLBuiltinCode.SubgroupAllEqual:begin
+      SubgroupFeature:=TGUSLCapability.SubgroupVote;
+     end;
+     TGUSLBuiltinCode.SubgroupInverseBallot..TGUSLBuiltinCode.SubgroupBallotFindMSB:begin
+      SubgroupFeature:=TGUSLCapability.SubgroupBallot;
+     end;
+     TGUSLBuiltinCode.SubgroupShuffleUp,TGUSLBuiltinCode.SubgroupShuffleDown:begin
+      SubgroupFeature:=TGUSLCapability.SubgroupShuffleRelative;
+     end;
+     TGUSLBuiltinCode.SubgroupQuadBroadcast..TGUSLBuiltinCode.SubgroupQuadSwapDiagonal:begin
+      SubgroupFeature:=TGUSLCapability.SubgroupQuad;
+     end;
+     TGUSLBuiltinCode.SubgroupClusteredAdd..TGUSLBuiltinCode.SubgroupClusteredXor:begin
+      SubgroupFeature:=TGUSLCapability.SubgroupClustered;
+      if (Builtins[BestBuiltin].Code>=TGUSLBuiltinCode.SubgroupClusteredAnd) and
+         ((not BestActual.IsInteger) and (BestActual.Base<>TGUSLBase.Bool)) then begin
+       Fail(aCall,'Bitwise subgroup operations require integer or boolean operands');
+      end;
+     end;
+     TGUSLBuiltinCode.SubgroupRotate,TGUSLBuiltinCode.SubgroupClusteredRotate:begin
+      SubgroupFeature:=TGUSLCapability.SubgroupRotate;
+     end;
+     else begin
+      SubgroupFeature:=TGUSLCapability.SubgroupBasic;
+     end;
+    end;
+    Require(aCall,TGUSLCapability.SubgroupBasic,string(aCall.Name));
+    Require(aCall,SubgroupFeature,string(aCall.Name));
+
+    // The cluster width is a constant ID even when optimizations are disabled.
+    if Builtins[BestBuiltin].Code in [TGUSLBuiltinCode.SubgroupClusteredAdd..TGUSLBuiltinCode.SubgroupClusteredXor,
+                                      TGUSLBuiltinCode.SubgroupClusteredRotate] then begin
+     Index:=length(aCall.Arguments)-1;
+     if (not ConstantComponent(aCall.Arguments[Index],0,ClusterSize)) or
+        ((ClusterSize<=0) or ((ClusterSize and (ClusterSize-1))<>0)) then begin
+      Fail(aCall,'The subgroup cluster size must be a constant positive power of two');
+     end;
+     Literal:=TGUSLLiteral(NewNode(TGUSLLiteral.Create,aCall.Arguments[Index]));
+     Literal.Kind:=TGUSLLiteralKind.UInt;
+     Literal.IntValue:=ClusterSize;
+     Literal.FloatValue:=ClusterSize;
+     aCall.Arguments[Index]:=CheckExpression(Literal);
+    end;
    end;
    TGUSLBuiltinCode.SubgroupAdd,TGUSLBuiltinCode.SubgroupMax,TGUSLBuiltinCode.SubgroupMin,
    TGUSLBuiltinCode.SubgroupInclusiveAdd..TGUSLBuiltinCode.SubgroupExclusiveMul,
@@ -6941,22 +7692,72 @@ begin
 
 end;
 
-// Check that the atomic operation addresses writable integer storage.
+// Vulkan exposes separate features for the storage class, scalar width and atomic operation.
+procedure TGUSLChecker.CheckFloatAtomic(const aCall:TGUSLCall;const aType:TGUSLType;const aStorage:TGUSLVariableKind);
+var Feature:TGUSLCapability;
+begin
+
+ if fTarget<>TGUSLTarget.SPIRV then begin
+  Fail(aCall,'Floating-point atomics require the Vulkan backend');
+ end;
+ if aStorage=TGUSLVariableKind.StorageImage then begin
+  Feature:=TGUSLCapability.ShaderImageFloat32Atomics;
+ end else begin
+  if aStorage in [TGUSLVariableKind.Shared,TGUSLVariableKind.Payload] then begin
+   Feature:=TGUSLCapability.ShaderSharedFloat16Atomics;
+  end else begin
+   Feature:=TGUSLCapability.ShaderBufferFloat16Atomics;
+  end;
+  case aType.Base of
+   TGUSLBase.Float:begin
+    inc(Feature,3);
+   end;
+   TGUSLBase.Double_:begin
+    inc(Feature,6);
+   end;
+   else begin
+   end;
+  end;
+ end;
+
+ case Builtins[aCall.Builtin].Code of
+  TGUSLBuiltinCode.AtomicAdd:begin
+   inc(Feature);
+  end;
+  TGUSLBuiltinCode.AtomicMin,TGUSLBuiltinCode.AtomicMax:begin
+   inc(Feature,2);
+  end;
+  TGUSLBuiltinCode.AtomicExchange,TGUSLBuiltinCode.AtomicLoad,TGUSLBuiltinCode.AtomicStore:begin
+  end;
+  else begin
+   Fail(aCall,'This atomic operation requires integer storage');
+  end;
+ end;
+ Require(aCall,Feature,string(aCall.Name));
+
+end;
+
+// The pointer operand determines the atomic storage class and device features.
 procedure TGUSLChecker.CheckAtomicTarget(const aCall:TGUSLCall;const aTarget:TGUSLExpression);
 var Variable:TGUSLVariable;
     Physical:TGUSLIndex;
 begin
 
  Physical:=GUSLPhysicalElement(aTarget);
+ if (fTarget<>TGUSLTarget.SPIRV) and (Builtins[aCall.Builtin].Code in [TGUSLBuiltinCode.AtomicLoad,TGUSLBuiltinCode.AtomicStore]) then begin
+  Fail(aCall,'Atomic loads and stores require the Vulkan backend');
+ end;
  if assigned(Physical) then begin
-  if not aTarget.Assignable then begin
+  if (Builtins[aCall.Builtin].Code<>TGUSLBuiltinCode.AtomicLoad) and not aTarget.Assignable then begin
    FailAtStart(aTarget,'Atomic operations require a writable physical buffer element');
   end;
-  if (not (aTarget.ExpressionType.IsScalar and aTarget.ExpressionType.IsInteger)) or
+  if (not (aTarget.ExpressionType.IsScalar and aTarget.ExpressionType.IsNumeric)) or
      ((Physical=aTarget) and Physical.AddressReference^.ElementType.IsStorageOnly) then begin
    FailAtStart(aTarget,'A physical atomic requires a 32-bit or 64-bit integer element');
   end;
-  if aTarget.ExpressionType.ScalarBytes=8 then begin
+  if not aTarget.ExpressionType.IsInteger then begin
+   CheckFloatAtomic(aCall,aTarget.ExpressionType,TGUSLVariableKind.Buffer);
+  end else if aTarget.ExpressionType.ScalarBytes=8 then begin
    Require(aCall,TGUSLCapability.StorageBufferInt64Atomics,'64-bit physical buffer atomics');
   end;
   exit;
@@ -6964,13 +7765,14 @@ begin
 
  Variable:=RootVariable(aTarget);
 
- if not ((assigned(Variable) and (Variable.Kind in [TGUSLVariableKind.Buffer,TGUSLVariableKind.Shared])) and
+ if not ((assigned(Variable) and ((Variable.Kind in [TGUSLVariableKind.Buffer,TGUSLVariableKind.Shared]) or
+          ((Variable.Kind=TGUSLVariableKind.Payload) and (fTarget=TGUSLTarget.SPIRV)))) and
          ((aTarget is TGUSLIndex) or ((aTarget is TGUSLMember) and (TGUSLMember(aTarget).Count=1)) or
           ((Variable.Kind=TGUSLVariableKind.Shared) and (not Variable.IsArray) and (aTarget is TGUSLNameExpression)))) then begin
   FailAtStart(aTarget,'"'+String(aCall.Name)+'" works on an element of a buffer or of a shared array');
  end;
 
- if not (aTarget.ExpressionType.IsScalar and aTarget.ExpressionType.IsInteger) then begin
+ if not (aTarget.ExpressionType.IsScalar and aTarget.ExpressionType.IsNumeric) then begin
   FailAtStart(aTarget,'"'+String(aCall.Name)+'" works on an int or a uint, not on a '+String(aTarget.ExpressionType.Name));
  end;
 
@@ -6979,13 +7781,15 @@ begin
   FailAtStart(aTarget,'"'+String(aCall.Name)+'" works on 32-bit integers, not on a '+String(Variable.VariableType.Name));
  end;
 
- if Variable.ReadOnly then begin
+ if Variable.ReadOnly and (Builtins[aCall.Builtin].Code<>TGUSLBuiltinCode.AtomicLoad) then begin
   FailAtStart(aTarget,'"'+String(Variable.Name)+'" is a readonly buffer, which is not written');
  end;
 
  Variable.AtomicAccess:=true;
- if aTarget.ExpressionType.ScalarBytes=8 then begin
-  if Variable.Kind=TGUSLVariableKind.Shared then begin
+ if not aTarget.ExpressionType.IsInteger then begin
+  CheckFloatAtomic(aCall,aTarget.ExpressionType,Variable.Kind);
+ end else if aTarget.ExpressionType.ScalarBytes=8 then begin
+  if Variable.Kind in [TGUSLVariableKind.Shared,TGUSLVariableKind.Payload] then begin
    Require(aCall,TGUSLCapability.SharedInt64Atomics,'64-bit shared atomics');
   end else begin
    Require(aCall,TGUSLCapability.StorageBufferInt64Atomics,'64-bit buffer atomics');
@@ -7024,6 +7828,12 @@ begin
   end;
 
   // What the device gives each invocation of this stage
+  if fProgram.EntryPoint.PostDepthCoverage then begin
+   if fTarget=TGUSLTarget.Metal then begin
+    Fail(fProgram.EntryPoint,'Post-depth coverage requires a Vulkan or OpenGL fragment shader');
+   end;
+   Require(fProgram.EntryPoint,TGUSLCapability.SampleMaskPostDepthCoverage,'Post-depth sample coverage');
+  end;
   case fProgram.EntryPoint.Interlock of
    TGUSLInterlock.PixelOrdered,TGUSLInterlock.PixelUnordered:begin
     Require(fProgram.EntryPoint,TGUSLCapability.FragmentPixelInterlock,'Pixel interlock');
@@ -7058,7 +7868,8 @@ begin
     end;
     else begin
      if ((Builtin>TGUSLBuiltinVariable.SubgroupCount) and (Builtin<>TGUSLBuiltinVariable.WorkgroupSize)) and
-        not ((Builtin=TGUSLBuiltinVariable.ViewIndex) and (fProgram.fEntryPoint.Stage in [TGUSLStage.Mesh,TGUSLStage.Task])) then begin
+        not ((Builtin in [TGUSLBuiltinVariable.ViewIndex,TGUSLBuiltinVariable.DrawID]) and
+             (fProgram.fEntryPoint.Stage in [TGUSLStage.Mesh,TGUSLStage.Task])) then begin
       continue;
      end;
     end;

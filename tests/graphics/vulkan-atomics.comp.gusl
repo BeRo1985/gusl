@@ -1,0 +1,28 @@
+buffer float totals[];
+buffer double bounds[];
+buffer half narrow[];
+shared float subtotal;
+image2D r32f weights;
+u64image2D r64ui counts;
+i64image2D r64i signedCounts;
+
+kernel(8) void main() {
+  uint lane = localIndex;
+  ivec2 pixel = ivec2(globalID.xy);
+  if (lane == 0u) {
+    atomicStore(subtotal, 0.0);
+  }
+  barrier();
+  float value = atomicAdd(subtotal, float(lane));
+  value += atomicLoad(subtotal);
+  value += atomicAdd(totals[lane], value);
+  atomicMin(bounds[lane], double(value));
+  atomicMax(narrow[lane], half(1.0));
+  value += imageAtomicAdd(weights, pixel, value);
+  imageAtomicMin(weights, pixel, value);
+  imageAtomicMax(weights, pixel, value);
+  imageAtomicExchange(weights, pixel, imageAtomicLoad(weights, pixel));
+  imageAtomicStore(weights, pixel, value);
+  uint64 bits = imageAtomicAdd(counts, pixel, uint64(lane));
+  imageAtomicMax(signedCounts, pixel, int64(bits));
+}

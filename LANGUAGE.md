@@ -443,6 +443,92 @@ only the resource. Prefix the type with `i` or `u` for integer attachments.
 
 ## Built-in functions
 
+### Vulkan SPIR-V declarations
+
+A function declaration can give a SPIR-V instruction a local name and a concrete
+signature. The declaration can appear on one line or in an imported module.
+
+```glsl
+spirv_instruction(OpGroupNonUniformPartitionEXT) uvec4 partition(uint key);
+spirv_instruction(opcode=5296, capability=5297, extension="SPV_NV_shader_subgroup_partitioned")
+uvec4 partition(vec2 key);
+spirv_instruction(OpReadClockKHR) uvec2 ticks(uint scope);
+```
+
+An invocation of `partition(key)` emits the instruction directly. Both spellings use the
+same signature checker and participate in ordinary function overload resolution. The numeric
+form accepts registered opcodes and checks explicit capability and extension attributes.
+The compiler emits the required SPIR-V declarations when it writes a call. Enable
+`SubgroupPartitioned` for partitioning. The ballot contains the active subgroup lanes whose
+keys match the calling lane's key. GUSL also exposes this operation as `subgroupPartition(key)`.
+[SPIR-V subgroup partitioning](https://github.khronos.org/SPIRV-Registry/extensions/EXT/SPV_EXT_shader_subgroup_partitioned.html)
+
+`subgroupClock()` and `deviceClock()` return a `uvec2` with the low word first.
+`subgroupClock64()` and `deviceClock64()` return a `uint64` and also require `Int64`.
+Enable `ShaderSubgroupClock` or `ShaderDeviceClock` for the scope used. With `OpReadClockKHR`
+the scope is a constant unsigned integer, 3 for Subgroup or 1 for Device.
+[SPIR-V shader clock](https://github.khronos.org/SPIRV-Registry/extensions/KHR/SPV_KHR_shader_clock.html)
+
+The compiler also reads instruction signatures from its built-in Vulkan SPIR-V registry.
+For these declarations the author supplies the GUSL parameter and result types required
+by the instruction. A value parameter supplies a result ID. Use `spirv_by_reference` to
+pass the address of the original object and `spirv_literal` for a constant operand
+encoded directly in the instruction. For example, the index in `OpCompositeExtract`
+is a literal word. Instructions without a result have a `void` return type.
+
+```glsl
+spirv_instruction(OpCompositeExtract) uint lane(uvec4 v, spirv_literal uint index);
+
+spirv_type(OpTypeRayQueryKHR) Query;
+spirv_instruction(OpRayQueryProceedKHR) bool proceed(spirv_by_reference Query query);
+
+spirv_type(OpTypeCooperativeMatrixKHR, float, Subgroup, 16u, 16u, MatrixAKHR) MatrixA;
+spirv_instruction(OpCooperativeMatrixLengthKHR) uint componentCount(MatrixA matrix);
+```
+
+`MatrixA` names a subgroup-scoped 16 × 16 cooperative matrix with float components and
+the A operand role. The registry determines which operands are type IDs, constant IDs
+or literal words. `spirv_id(16u)` explicitly supplies a constant ID. The host can query
+the device's supported matrix shapes before selecting a shader variant.
+Quote an enumerant when its registry spelling starts with a digit, as in the
+image dimension `"2D"`. Boolean constant IDs can be written as `true` or `false`.
+
+Use `spirv_execution_mode` at module scope. A `spirv_decorate` annotation applies to
+the following global. A fragment shader that exports a stencil reference can write it
+through an ordinary GUSL assignment.
+
+```glsl
+spirv_execution_mode(StencilRefReplacingEXT);
+spirv_decorate(BuiltIn, FragStencilRefEXT) out int stencilRef;
+
+fragment void main() {
+  stencilRef = 7;
+}
+```
+
+A hit shader can declare its hit attribute with
+`spirv_storage_class(HitAttributeKHR) vec2 barycentrics;`. These forms accept either
+the registered SPIR-V name or its numeric value. Built-in language features and
+intrinsic declarations may be used in the same shader. For instance, a query initialized
+with `rayQueryInit` can be advanced with the `proceed` declaration above.
+
+On a descriptor variable, give both `spirv_decorate(DescriptorSet, set)` and
+`spirv_decorate(Binding, binding)`. These numbers also reserve the slot for automatic
+binding allocation. Pascal reflection reports the declaration as `SPIRVResource` with
+its source type name, descriptor set, binding and array dimensions. An example binds
+a two-dimensional ARM tensor and queries its size. [Tensor shader](tests/graphics/spirv-tensor.comp.gusl)
+
+Enable the required capabilities with `guslc -capability <name>`,
+`TGUSLCompiler.EnableSPIRVCapability` or `gusl_enable_capability`. The host must also
+enable the corresponding Vulkan device features and extensions. The registry supplies
+operand layouts and module requirements. Instruction-specific type rules and device
+limits still apply when writing a custom signature. Validate the resulting module
+against the intended Vulkan environment when adding a new intrinsic.
+[Vulkan SPIR-V environment](https://docs.vulkan.org/spec/latest/appendices/spirvenv.html)
+and [tested declarations](tests/graphics).
+
+### Function families
+
 Desktop GLSL 4.60 provides `anyInvocation(bool)`, `allInvocations(bool)` and
 `allInvocationsEqual(bool)`. They vote among the active invocations in the implementation's
 group and return a scalar Boolean. On the same backend `textureGatherOffset` can take a
@@ -477,6 +563,29 @@ feature for wide atomics. The GUSL capabilities are `Int64`, `StorageBufferInt64
 
 Desktop GLSL uses `GL_ARB_gpu_shader_int64` for wide integers and `GL_NV_shader_atomic_int64`
 for wide atomics. [Integer types](https://registry.khronos.org/OpenGL/extensions/ARB/ARB_gpu_shader_int64.txt) · [Atomic operations](https://registry.khronos.org/OpenGL/extensions/NV/NV_shader_atomic_int64.txt)
+
+Vulkan permits multiple image views of one descriptor binding. For example, `sampler2D(0,0) planes[];`
+and `samplerCube(0,0) cubes[];` share a runtime descriptor array. Index each declaration with a slot
+containing the corresponding view type. Reflection keeps a record for each name at the same set and
+binding. Storage images may omit the format. `imageLoad` and `imageStore` then require
+`StorageImageReadWithoutFormat` and `StorageImageWriteWithoutFormat` respectively.
+
+Vulkan supports floating-point `atomicAdd`, `atomicMin`, `atomicMax`, `atomicExchange`, `atomicLoad`
+and `atomicStore` in buffers and shared memory. Select the capability for the storage class, scalar
+width and operation, for example `ShaderBufferFloat32AtomicAdd` or `ShaderSharedFloat16AtomicMinMax`.
+The image forms take `r32f`. Integer image atomics also take `r64i` and `r64ui` with `Int64` and
+`ShaderImageInt64Atomics`. Task payload atomics use workgroup scope.
+
+Vulkan subgroups provide votes (`subgroupAny`, `subgroupAll`, `subgroupAllEqual`), inverse ballots,
+ballot extraction, counts and bit searches, relative shuffles, quad broadcasts and swaps, clustered
+reductions, rotations and subgroup barriers. A cluster width is a constant positive power of two.
+Check the device's subgroup operations, subgroup size and supported stages before selecting a shader.
+
+Vulkan task and mesh shaders can read `drawID`. Mesh shaders write `meshPointSize[vertex]` and
+per-primitive `primitiveID`, `primitiveLayer`, `primitiveViewportIndex` and `primitiveCull`. Place
+`clip_distances(n)` or `cull_distances(n)` after the mesh topology limits to declare
+`meshClipDistance[vertex][plane]` or `meshCullDistance[vertex][plane]`. In a fragment declaration,
+`post_depth_coverage` makes `sampleMaskIn` reflect early depth and stencil tests.
 
 On Apple silicon, the Metal output for `memoryBarrier`, `memoryBarrierBuffer`,
 `memoryBarrierShared`, `memoryBarrierImage` and `groupMemoryBarrier` uses

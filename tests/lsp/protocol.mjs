@@ -121,6 +121,8 @@ try {
   for (const label of ['texture2D', 'usamplerCubeArray', 'texture2DArrayShadow', 'image3D', 'texelFetch',
     'imageLoad', 'sampleLod', 'sampleGrad', 'dFdx', 'discard', 'switch', 'std430', 'rgba32ui',
     'texture2DRectShadow', 'column_major', 'row_major', 'offset', 'align',
+    'spirv_type', 'spirv_decorate', 'spirv_storage_class', 'spirv_execution_mode', 'spirv_by_reference',
+    'spirv_literal', 'spirv_id', 'spirv_instruction', 'OpGroupNonUniformPartitionEXT', 'OpReadClockKHR', 'subgroupPartition', 'deviceClock',
     'launchID', 'primitiveIndices', 'rayFlagsSkipAABBs', 'hitGenerated']) {
     assert.ok(global.some(item => item.label === label), label);
   }
@@ -220,6 +222,14 @@ try {
     const hover = await query('hover', compute, line, shader[line].indexOf(name) + 1);
     assert.equal(hover.contents.value, type + ' ' + name);
   }
+  const intrinsic = pathToFileURL(path.join(directory, 'intrinsics.comp.gusl')).href;
+  notify('workspace/didChangeConfiguration', { settings: { target: 'spirv' } });
+  open(intrinsic, 'spirv_instruction(OpCompositeExtract) uint lane(uvec2 v,spirv_literal uint i);\nkernel(1) void main(){uint n=lane(uvec2(0),0u); }');
+  const opcodes = await query('completion', intrinsic, 0, 'spirv_instruction('.length);
+  assert.ok(opcodes.some(item => item.label === 'OpCompositeExtract'));
+  assert.ok(!opcodes.some(item => item.label === 'OpTypeRayQueryKHR'));
+  assert.match((await query('hover', intrinsic, 1, 30)).contents.value, /spirv_instruction\(OpCompositeExtract\)/);
+  assert.deepEqual(diagnostics.get(intrinsic).diagnostics, []);
   await request('shutdown', null);
   notify('exit');
   server.stdin.end();
