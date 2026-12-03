@@ -57,6 +57,10 @@ Direct and indirect recursion are compile errors.
 An optional prototype may omit parameter names, for example `float intensity(const vec3);`.
 A `const` input parameter is read-only. Both `()` and `(void)` declare an empty parameter list.
 
+When collecting diagnostics, the compiler keeps a variable's declared type in scope after
+an initializer error. If an `auto` initializer fails, later uses that need its inferred
+type share the original diagnostic.
+
 `in` is the default parameter mode. An `out` parameter receives its value in the callee.
 `inout` starts with a copy of the caller's value. Both copy the final value back to a
 writable argument on return. An indexed destination is evaluated once. Texture and sampler

@@ -65,6 +65,12 @@ int main(int argc, char **argv) {
     assert(gusl_set_target_version(compiler, GUSL_GLSL, 460) == GUSL_OK);
     assert(gusl_set_target_version(compiler, GUSL_GLSL, 310) == GUSL_INVALID_ARGUMENT);
 
+    /* A failed initializer reports its original token through the first-error API. */
+    const char initializer[] = "fragment void main() {\n  float ring = missing;\n  float copy = ring;\n}";
+    assert(gusl_compile(compiler, GUSL_SPIRV, initializer, sizeof(initializer) - 1) == GUSL_COMPILE_ERROR);
+    const char *error = gusl_error(compiler, &module, &line, &column);
+    assert(error && strcmp(error, "unknown name \"missing\"") == 0 && line == 2 && column == 16);
+
     /* A failed import identifies the module and can be corrected on the same handle. */
     const char broken[] = "in(0) vec2 uv; out(0) vec4 color; vec4 tint(float x) { return missing; }";
     assert(gusl_add_module(compiler, "palette", broken, sizeof(broken) - 1) == GUSL_OK);

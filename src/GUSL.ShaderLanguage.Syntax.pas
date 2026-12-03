@@ -182,6 +182,7 @@ type TGUSLFunction=class;
        fImageFormat:TGUSLImageFormat;
        fResource:TGUSLVariable;
        fConstantValue:TGUSLExpression;
+       fInitializerError:EGUSLError;
        fTextureType:TGUSLTextureType;
        fBlockLayout:TGUSLBlockLayout;
        fBlockRowMajor:boolean;
@@ -195,9 +196,12 @@ type TGUSLFunction=class;
        fArgumentID:TGUSLInt32;
        fSpecInt:TGUSLInt64;
        fSpecFloat:TGUSLDouble;
+       function GetConstantValue:TGUSLExpression;
       public
        constructor Create;
        destructor Destroy; override;
+       procedure RememberInitializerError(const aError:EGUSLError);
+       procedure RaiseInitializerError;
        property Name:TGUSLUTF8String read fName write fName;
 
        // The type of the variable, of an element for a buffer or a shared array
@@ -252,7 +256,7 @@ type TGUSLFunction=class;
        property SamplerIndex:TGUSLInt32 read fSamplerIndex write fSamplerIndex;
        property ImageFormat:TGUSLImageFormat read fImageFormat write fImageFormat;
        property Resource:TGUSLVariable read fResource write fResource;
-       property ConstantValue:TGUSLExpression read fConstantValue write fConstantValue;
+       property ConstantValue:TGUSLExpression read GetConstantValue write fConstantValue;
        property TextureType:TGUSLTextureType read fTextureType write fTextureType;
        property BlockLayout:TGUSLBlockLayout read fBlockLayout write fBlockLayout;
        property BlockRowMajor:boolean read fBlockRowMajor write fBlockRowMajor;
@@ -1171,7 +1175,30 @@ end;
 
 destructor TGUSLVariable.Destroy;
 begin
+ FreeAndNil(fInitializerError);
  inherited Destroy;
+end;
+
+// Dependent uses share the original source location, including the module it came from.
+procedure TGUSLVariable.RememberInitializerError(const aError:EGUSLError);
+begin
+ FreeAndNil(fInitializerError);
+ fInitializerError:=EGUSLError.CreateAt(aError.Position,aError.Message,aError.Module);
+end;
+
+procedure TGUSLVariable.RaiseInitializerError;
+begin
+ if assigned(fInitializerError) then begin
+  raise EGUSLError.CreateAt(fInitializerError.Position,fInitializerError.Message,fInitializerError.Module);
+ end;
+end;
+
+function TGUSLVariable.GetConstantValue:TGUSLExpression;
+begin
+ if fKind=TGUSLVariableKind.Constant then begin
+  RaiseInitializerError;
+ end;
+ result:=fConstantValue;
 end;
 
 // Return the default specialization value in the representation consumed by the device.

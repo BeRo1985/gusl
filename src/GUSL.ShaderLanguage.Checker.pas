@@ -879,8 +879,8 @@ type { TGUSLScope }
        procedure CheckDeclaration(const aDeclaration:TGUSLDeclaration;const aScope:TGUSLScope);
        function CheckInitializer(const aValue:TGUSLExpression;const aType:TGUSLType):TGUSLExpression;
        function Returns(const aStatement:TGUSLStatement):boolean;
-       function CheckExpression(const aExpression:TGUSLExpression;const aIndexBase:boolean=false;
-                                const aOpaqueArgument:boolean=false;const aBlockBase:boolean=false):TGUSLExpression;
+       function CheckExpression(const aExpression:TGUSLExpression;const aIndexBase:boolean=false;const aOpaqueArgument:boolean=false;
+                                const aBlockBase:boolean=false;const aAllowIncompleteArray:boolean=false):TGUSLExpression;
        function CheckCondition(const aExpression:TGUSLExpression;const aWhat:string):TGUSLExpression;
        function CheckBinary(const aBinary:TGUSLBinary):TGUSLExpression;
        function CheckUnary(const aUnary:TGUSLUnary):TGUSLExpression;
@@ -956,6 +956,9 @@ begin
   result:=Scope.FindHere(aName);
 
   if assigned(result) then begin
+   if result.VariableType.IsVoid then begin
+    result.RaiseInitializerError;
+   end;
    exit;
   end;
 
@@ -3101,33 +3104,44 @@ begin
      Fail(Global,'A spec constant is a bool, an int, a uint, a float or a double');
     end;
 
-    Default:=ConvertTo(CheckExpression(Global.Default),VariableType,'The value of "'+String(Variable.Name)+'"');
-    Global.Default:=Default;
+    try
+     Default:=ConvertTo(CheckExpression(Global.Default),VariableType,'The value of "'+string(Variable.Name)+'"');
+     Global.Default:=Default;
 
-    if Default is TGUSLLiteral then begin
-     case TGUSLLiteral(Default).Kind of
-      TGUSLLiteralKind.Bool:begin
-       Variable.SpecInt:=Ord(TGUSLLiteral(Default).BoolValue);
+     if Default is TGUSLLiteral then begin
+      case TGUSLLiteral(Default).Kind of
+       TGUSLLiteralKind.Bool:begin
+        Variable.SpecInt:=ord(TGUSLLiteral(Default).BoolValue);
+       end;
+       TGUSLLiteralKind.Float,TGUSLLiteralKind.Double_:begin
+        Variable.SpecFloat:=TGUSLLiteral(Default).FloatValue;
+       end;
+       else begin
+        Variable.SpecInt:=TGUSLLiteral(Default).IntValue;
+       end;
       end;
-      TGUSLLiteralKind.Float,TGUSLLiteralKind.Double_:begin
-       Variable.SpecFloat:=TGUSLLiteral(Default).FloatValue;
-      end;
-      else begin
-       Variable.SpecInt:=TGUSLLiteral(Default).IntValue;
-      end;
+     end else if ((VariableType.Base in [TGUSLBase.Float,TGUSLBase.Double_]) and (Default is TGUSLUnary)) and
+                 ((TGUSLUnary(Default).Operator_ in [TGUSLUnaryOperator.Negate,TGUSLUnaryOperator.Plus]) and
+                  (TGUSLUnary(Default).Operand is TGUSLLiteral)) then begin
+      Variable.SpecFloat:=LiteralValue(Default);
+     end else if (VariableType.Base=TGUSLBase.Int) and IsIntLiteral(Default) then begin
+      Variable.SpecInt:=round(LiteralValue(Default));
+     end else begin
+      FailAtStart(Default,'The value of a spec constant is a number, true or false');
      end;
-    end else if ((VariableType.Base in [TGUSLBase.Float,TGUSLBase.Double_]) and (Default is TGUSLUnary)) and
-                ((TGUSLUnary(Default).Operator_ in [TGUSLUnaryOperator.Negate,TGUSLUnaryOperator.Plus]) and
-                 (TGUSLUnary(Default).Operand is TGUSLLiteral)) then begin
-     Variable.SpecFloat:=LiteralValue(Default);
-    end else if (VariableType.Base=TGUSLBase.Int) and IsIntLiteral(Default) then begin
-     Variable.SpecInt:=Round(LiteralValue(Default));
-    end else begin
-     FailAtStart(Default,'The value of a spec constant is a number, true or false');
-    end;
 
-    if (VariableType.Base=TGUSLBase.Int) and ((Variable.SpecInt<Low(TGUSLInt32)) or (Variable.SpecInt>High(TGUSLInt32))) then begin
-     FailAtStart(Default,'The value of "'+String(Variable.Name)+'" is no int');
+     if (VariableType.Base=TGUSLBase.Int) and ((Variable.SpecInt<low(TGUSLInt32)) or (Variable.SpecInt>high(TGUSLInt32))) then begin
+      FailAtStart(Default,'The value of "'+string(Variable.Name)+'" is no int');
+     end;
+    except
+     on Error:EGUSLError do begin
+      if not assigned(fDiagnostics) then begin
+       raise;
+      end;
+      fDiagnostics.Add(Error);
+      // Shared arrays and workgroups still need a positive extent while checking the rest of the shader.
+      Variable.SpecInt:=1;
+     end;
     end;
 
     Append(fProgram.fSpecs,SpecCount);
@@ -3748,9 +3762,18 @@ begin
   if Global.Variable.Kind=TGUSLVariableKind.HostParam then begin
    Slot:=Global.Variable.Slot;
    if assigned(Global.Default) then begin
-    Global.Default:=ConvertTo(CheckExpression(Global.Default),Global.Variable.VariableType,'The parameter default');
-    for Lane:=0 to fProgram.fParams[Slot].Components-1 do begin
-     fProgram.fParams[Slot].Defaults[Lane]:=Component(Global.Default,Lane);
+    try
+     Global.Default:=ConvertTo(CheckExpression(Global.Default),Global.Variable.VariableType,'The parameter default');
+     for Lane:=0 to fProgram.fParams[Slot].Components-1 do begin
+      fProgram.fParams[Slot].Defaults[Lane]:=Component(Global.Default,Lane);
+     end;
+    except
+     on Error:EGUSLError do begin
+      if not assigned(fDiagnostics) then begin
+       raise;
+      end;
+      fDiagnostics.Add(Error);
+     end;
     end;
    end else begin
     fProgram.fParams[Slot].Defaults[0]:=fProgram.fParams[Slot].Minimum;
@@ -3836,9 +3859,18 @@ begin
  for Declaration in fGlobalDeclarations do begin
   Variable:=Declaration.Variable;
   if (Variable.Kind=TGUSLVariableKind.UniformValue) and assigned(Declaration.Default) then begin
-   Variable.ConstantValue:=ConvertTo(CheckInitializer(Declaration.Default,Variable.VariableType),Variable.VariableType,'Uniform initializer');
-   if not ConstantInitializer(Variable.ConstantValue) then begin
-    Fail(Variable,'A default-block uniform requires a constant initializer');
+   try
+    Variable.ConstantValue:=ConvertTo(CheckInitializer(Declaration.Default,Variable.VariableType),Variable.VariableType,'Uniform initializer');
+    if not ConstantInitializer(Variable.ConstantValue) then begin
+     Fail(Variable,'A default-block uniform requires a constant initializer');
+    end;
+   except
+    on Error:EGUSLError do begin
+     if not assigned(fDiagnostics) then begin
+      raise;
+     end;
+     fDiagnostics.Add(Error);
+    end;
    end;
   end;
  end;
@@ -4121,9 +4153,16 @@ begin
 
     try
      Parameter.Default:=ConvertTo(CheckExpression(Parameter.Default),Parameter.ParameterType,'The default of "'+String(Parameter.Name)+'"');
-    finally
-     fScope:=Scope;
+    except
+     on Error:EGUSLError do begin
+      if not assigned(fDiagnostics) then begin
+       raise;
+      end;
+      fDiagnostics.Add(Error);
+      Parameter.Variable.RememberInitializerError(Error);
+     end;
     end;
+    fScope:=Scope;
 
    end else if (Index>0) and assigned(aFunction.Parameters[Index-1].Default) then begin
     Fail(Parameter,'A parameter without a default after one with a default');
@@ -4297,9 +4336,26 @@ begin
  result:=List;
 end;
 
+// An empty bracket at any level leaves an array extent to be supplied by the initializer.
+function HasUnsizedDimension(const aType:TGUSLType):boolean;
+var Dimension:TGUSLInt32;
+begin
+ if aType.ArrayLength<0 then begin
+  result:=true;
+  exit;
+ end;
+ for Dimension in aType.InnerLengths do begin
+  if Dimension<0 then begin
+   result:=true;
+   exit;
+  end;
+ end;
+ result:=false;
+end;
+
 // Resolve declaration types and initializers in the current scope.
 procedure TGUSLChecker.CheckDeclaration(const aDeclaration:TGUSLDeclaration;const aScope:TGUSLScope);
-var Index,Dimension:TGUSLInt32;
+var Index:TGUSLInt32;
     Variable:TGUSLVariable;
     DeclaredType:TGUSLType;
     Initializer:TGUSLExpression;
@@ -4315,7 +4371,7 @@ begin
   end;
  end;
 
- // Each variable its type, that of its value for auto, and its value made of the declared type
+ // Check each initializer before binding its name, so it can still refer to an outer declaration.
  for Index:=0 to length(aDeclaration.Variables)-1 do begin
 
   Variable:=aDeclaration.Variables[Index];
@@ -4331,48 +4387,54 @@ begin
   end;
 
   Initializer:=aDeclaration.Initializers[Index];
-  if not assigned(Initializer) then begin
-   if Variable.ArrayLength<0 then begin
-    Fail(Variable,'An inferred array size requires an initializer');
-   end;
-   for Dimension in Variable.InnerLengths do begin
-    if Dimension<0 then begin
-     Fail(Variable,'An inferred array size requires an initializer');
-    end;
-   end;
+  if (not assigned(Initializer)) and HasUnsizedDimension(DeclaredType) then begin
+   Fail(Variable,'An inferred array size requires an initializer');
   end;
   if DeclaredType.Base=TGUSLBase.RayQuery then begin
    Require(Variable,TGUSLCapability.RayQuery,'A ray query variable');
-   if (not assigned(fCurrent)) or aDeclaration.IsConst or assigned(Initializer) then Fail(Variable,'A ray query requires uninitialized local storage');
+   if (not assigned(fCurrent)) or aDeclaration.IsConst then begin
+    Fail(Variable,'A ray query requires uninitialized local storage');
+   end;
    fProgram.fUsesRayQuery:=true;
   end;
   if DeclaredType.Base=TGUSLBase.AccelerationStructure then Fail(Variable,'Declare acceleration structures as resources');
 
+  Variable.VariableType:=DeclaredType;
+  Variable.ModuleConstant:=aDeclaration.IsConst and Variable.ModuleVariable;
+
   if assigned(Initializer) then begin
-
-   Initializer:=CheckInitializer(Initializer,DeclaredType);
-   DeclaredType:=DeclaredType.ResolveDimensions(Initializer.ExpressionType);
-   if Initializer.ExpressionType.Base in [TGUSLBase.RayQuery,TGUSLBase.AccelerationStructure] then Fail(Initializer,'An opaque ray handle cannot be copied');
-
-   if aDeclaration.TypeName='auto' then begin
-    Variable.VariableType:=Initializer.ExpressionType;
-
-    if Variable.VariableType.IsVoid then begin
-     Fail(Initializer,'"'+String(Variable.Name)+'" cannot take the type of nothing');
+   try
+    if DeclaredType.Base=TGUSLBase.RayQuery then begin
+     Fail(Variable,'A ray query requires uninitialized local storage');
     end;
-   end else begin
-    Variable.VariableType:=DeclaredType;
-    Initializer:=ConvertTo(Initializer,DeclaredType,'The value of "'+String(Variable.Name)+'"');
-   end;
+    Initializer:=CheckInitializer(Initializer,DeclaredType);
+    if Initializer.ExpressionType.Base in [TGUSLBase.RayQuery,TGUSLBase.AccelerationStructure] then begin
+     Fail(Initializer,'An opaque ray handle cannot be copied');
+    end;
 
-   aDeclaration.Initializers[Index]:=Initializer;
-   if aDeclaration.IsConst then begin
-    Variable.ConstantValue:=Initializer;
-    Variable.ModuleConstant:=aScope=fGlobals;
-   end;
+    if aDeclaration.TypeName='auto' then begin
+     if Initializer.ExpressionType.IsVoid then begin
+      Fail(Initializer,'"'+string(Variable.Name)+'" cannot take the type of nothing');
+     end;
+     Variable.VariableType:=Initializer.ExpressionType;
+    end else begin
+     Variable.VariableType:=DeclaredType.ResolveDimensions(Initializer.ExpressionType);
+     Initializer:=ConvertTo(Initializer,Variable.VariableType,'The value of "'+string(Variable.Name)+'"');
+    end;
 
-  end else begin
-   Variable.VariableType:=DeclaredType;
+    aDeclaration.Initializers[Index]:=Initializer;
+    if aDeclaration.IsConst then begin
+     Variable.ConstantValue:=Initializer;
+    end;
+   except
+    on Error:EGUSLError do begin
+     if not assigned(fDiagnostics) then begin
+      raise;
+     end;
+     fDiagnostics.Add(Error);
+     Variable.RememberInitializerError(Error);
+    end;
+   end;
   end;
 
   aScope.Add(Variable);
@@ -4557,7 +4619,7 @@ begin
 end;
 
 // Resolve the expression's type and whether it can be assigned to.
-function TGUSLChecker.CheckExpression(const aExpression:TGUSLExpression;const aIndexBase,aOpaqueArgument,aBlockBase:boolean):TGUSLExpression;
+function TGUSLChecker.CheckExpression(const aExpression:TGUSLExpression;const aIndexBase,aOpaqueArgument,aBlockBase,aAllowIncompleteArray:boolean):TGUSLExpression;
 var Name:TGUSLNameExpression;
     Dimensions,Conversion:TGUSLCall;
     Dimension,Index:TGUSLInt32;
@@ -4826,6 +4888,14 @@ begin
   end;
   if (result.ExpressionType.ArrayLength<>0) and not aIndexBase then begin
    FailAtStart(result,'An array member must be indexed');
+  end;
+
+  // Indexing only needs the element type. Passing the array as a value needs its full shape.
+  if ((result.ExpressionType.ArrayLength<>0) and not aAllowIncompleteArray) and HasUnsizedDimension(result.ExpressionType) then begin
+   Variable:=RootVariable(result);
+   if assigned(Variable) then begin
+    Variable.RaiseInitializerError;
+   end;
   end;
 
  finally
@@ -5496,7 +5566,7 @@ begin
 
  end;
 
- aIndex.Target:=CheckExpression(aIndex.Target,true);
+ aIndex.Target:=CheckExpression(aIndex.Target,true,false,false,true);
  Target:=aIndex.Target.ExpressionType;
 
  if Target.ArrayLength<>0 then begin
@@ -7184,7 +7254,7 @@ begin
   SavedWriting:=fWriting;
   fWriting:=true;
   try
-   Operand:=CheckExpression(Operand,true);
+   Operand:=CheckExpression(Operand,true,false,false,true);
   finally
    fWriting:=SavedWriting;
   end;
@@ -7245,7 +7315,7 @@ begin
   end;
  end else if Size=0 then begin
   if not (Operand is TGUSLMember) then begin
-   Operand:=CheckExpression(Operand,true);
+   Operand:=CheckExpression(Operand,true,false,false,true);
   end;
   if HasEffect(Operand) then begin
    Fail(aCall,'The operand of a compile-time length() must have no side effects');
@@ -7256,6 +7326,12 @@ begin
   end;
  end;
  if Size<=0 then begin
+  if Size<0 then begin
+   Variable:=RootVariable(Operand);
+   if assigned(Variable) then begin
+    Variable.RaiseInitializerError;
+   end;
+  end;
   Fail(aCall,'length() requires a vector, matrix, sized array or storage buffer');
  end;
  Literal:=TGUSLLiteral(NewNode(TGUSLLiteral.Create,aCall));
@@ -7794,6 +7870,7 @@ begin
    end else if assigned(BestArguments[Index]) then begin
     aCall.Arguments[Index]:=ConvertTo(BestArguments[Index],Best.Parameters[Index].ParameterType,'The argument "'+String(Best.Parameters[Index].Name)+'"');
    end else begin
+    Best.Parameters[Index].Variable.RaiseInitializerError;
     aCall.Arguments[Index]:=Best.Parameters[Index].Default;
    end;
 
