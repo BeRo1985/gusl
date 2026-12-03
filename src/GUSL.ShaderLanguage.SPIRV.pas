@@ -528,9 +528,11 @@ type TGUSLSPIRVIDs=TGUSLUInt32DynamicArray;
        function TypeArray(const aElement:TGUSLUInt32;const aLength:TGUSLUInt32):TGUSLUInt32;
        function TypeCooperativeMatrix(const aComponent,aRows,aColumns,aUse:TGUSLUInt32):TGUSLUInt32;
        function SpecifierWords(const aSpec:TGUSLSPIRVSpecifier;const aPrefix:TGUSLInt32=0):TGUSLWords;
-       // Whether a type is a half or a vector of halves, and whether a value is an integer constant other than nought
+       // Whether a type is a half or a vector of halves, whether a value is an integer constant other than nought, and
+       // whether it is the signed integer constant minus one
        function IsHalfType(const aID:TGUSLUInt32):boolean;
        function IsNonZeroConstant(const aID:TGUSLUInt32):boolean;
+       function IsMinusOneConstant(const aID:TGUSLUInt32):boolean;
        function ConstantInt(const aValue:TGUSLInt32):TGUSLUInt32;
        function ConstantWide(const aBase:TGUSLBase;const aBits:TGUSLInt64):TGUSLUInt32;
        function ConstantUInt(const aValue:TGUSLUInt32):TGUSLUInt32;
@@ -1198,6 +1200,12 @@ begin
  result:=Known('nonzero '+TGUSLUTF8String(IntToStr(aID)),ID);
 end;
 
+function TGUSLSPIRVModule.IsMinusOneConstant(const aID:TGUSLUInt32):boolean;
+var ID:TGUSLUInt32;
+begin
+ result:=Known('minusone '+TGUSLUTF8String(IntToStr(aID)),ID);
+end;
+
 // Intern a SPIR-V pointer type for the specified storage class.
 function TGUSLSPIRVModule.TypePointer(const aStorage:TGUSLUInt32;const aType:TGUSLUInt32):TGUSLUInt32;
 var Key:TGUSLUTF8String;
@@ -1259,6 +1267,10 @@ begin
    Remember('nonzero '+TGUSLUTF8String(IntToStr(result)),result);
   end;
 
+  if aValue=-1 then begin
+   Remember('minusone '+TGUSLUTF8String(IntToStr(result)),result);
+  end;
+
  end;
 
 end;
@@ -1274,6 +1286,9 @@ begin
   Remember(Key,result);
   if aBits<>0 then begin
    Remember('nonzero '+IntToStr(result),result);
+  end;
+  if (aBase=TGUSLBase.Int64_) and (aBits=-1) then begin
+   Remember('minusone '+IntToStr(result),result);
   end;
  end;
 end;
@@ -2856,10 +2871,10 @@ end;
 
 // Select the arithmetic instruction for the operand types.
 function TGUSLSPIRVWriter.Arithmetic(const aOperator:TGUSLBinaryOperator;const aType:TGUSLType;const aLeft,aRight:TGUSLUInt32):TGUSLUInt32;
-var TypeID,Zero,One,IsZero,Safe,Opcode:TGUSLUInt32;
+var TypeID,BoolID,Zero,One,MinusOne,IsZero,IsMinusOne,Guard,Safe,Opcode:TGUSLUInt32;
     Columns:TGUSLSPIRVIDs;
     Index:TGUSLInt32;
-    IsFloat:boolean;
+    IsFloat,SignedRemainder:boolean;
 begin
 
  TypeID:=fModule.TypeOf(aType);
@@ -2907,7 +2922,8 @@ begin
    end else begin
 
     // By nought gives nought: divided by one there, and nought chosen; a divisor that is a number other than nought
-    // needs none of it
+    // needs none of it. A signed remainder by minus one is nought, and its divisor is one there too, since OpSRem
+    // leaves the lowest number by minus one undefined
     if aType.Base in [TGUSLBase.UInt,TGUSLBase.UInt64_] then begin
 
      if aOperator=TGUSLBinaryOperator.Divide then begin
@@ -2918,6 +2934,7 @@ begin
 
      Zero:=Convert(fModule.ConstantUInt(0),TGUSLType.UIntType,aType);
      One:=Convert(fModule.ConstantUInt(1),TGUSLType.UIntType,aType);
+     SignedRemainder:=false;
 
     end else begin
 
@@ -2929,14 +2946,24 @@ begin
 
      Zero:=Convert(fModule.ConstantInt(0),TGUSLType.IntType,aType);
      One:=Convert(fModule.ConstantInt(1),TGUSLType.IntType,aType);
+     SignedRemainder:=aOperator=TGUSLBinaryOperator.Modulo;
 
     end;
 
-    if fModule.IsNonZeroConstant(aRight) then begin
+    if SignedRemainder and fModule.IsMinusOneConstant(aRight) then begin
+     result:=Zero;
+    end else if fModule.IsNonZeroConstant(aRight) then begin
      result:=Result_(Opcode,TypeID,[aLeft,aRight]);
     end else begin
-     IsZero:=Result_(SpvOpIEqual,fModule.TypeOf(TGUSLType.Make(TGUSLBase.Bool,aType.Size)),[aRight,Zero]);
-     Safe:=Result_(SpvOpSelect,TypeID,[IsZero,One,aRight]);
+     BoolID:=fModule.TypeOf(TGUSLType.Make(TGUSLBase.Bool,aType.Size));
+     IsZero:=Result_(SpvOpIEqual,BoolID,[aRight,Zero]);
+     Guard:=IsZero;
+     if SignedRemainder then begin
+      MinusOne:=Convert(fModule.ConstantInt(-1),TGUSLType.IntType,aType);
+      IsMinusOne:=Result_(SpvOpIEqual,BoolID,[aRight,MinusOne]);
+      Guard:=Result_(SpvOpLogicalOr,BoolID,[IsZero,IsMinusOne]);
+     end;
+     Safe:=Result_(SpvOpSelect,TypeID,[Guard,One,aRight]);
      result:=Result_(Opcode,TypeID,[aLeft,Safe]);
      result:=Result_(SpvOpSelect,TypeID,[IsZero,Zero,result]);
     end;
