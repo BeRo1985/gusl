@@ -74,6 +74,8 @@ int main() {
             dispatch<SignedArithmetic<int32_t>>(device, queue, @"signed32-ssa");
             dispatch<IRSwap>(device, queue, @"swap-direct");
             dispatch<IRSwap>(device, queue, @"swap-ssa");
+            dispatch<IRSwap>(device, queue, @"module-swap-direct");
+            dispatch<IRSwap>(device, queue, @"module-swap-ssa");
             return 0;
         } catch (const std::exception& error) {
             std::fprintf(stderr, "%s\n", error.what());

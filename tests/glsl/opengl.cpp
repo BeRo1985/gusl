@@ -819,6 +819,8 @@ int main() {
             std::printf("GLSL %d signed division and remainder passed (%s)\n", version, wideIntegers ? "32/64-bit" : "32-bit");
             dispatchReadback<IRSwap>(version, "swap-direct");
             dispatchReadback<IRSwap>(version, "swap-ssa");
+            dispatchReadback<IRSwap>(version, "module-swap-direct");
+            dispatchReadback<IRSwap>(version, "module-swap-ssa");
             std::printf("GLSL %d direct and SSA swap readbacks passed\n", version);
         }
         for (int version : {140,150,330,400,410,420,430,440,450,460}) {

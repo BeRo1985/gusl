@@ -39,9 +39,12 @@ uses Classes,
      GUSL.ShaderLanguage.Types,
      GUSL.ShaderLanguage.Syntax,
      GUSL.ShaderLanguage.Checker,
-     GUSL.ShaderLanguage.IR;
+     GUSL.ShaderLanguage.IR,
+     GUSL.ShaderLanguage.IR.Module;
 
 type TGUSLIRLine=procedure(const aText:TGUSLUTF8String) of object;
+     TGUSLIRExpressionText=function(const aValue:TGUSLExpression;const aTarget:boolean):TGUSLUTF8String of object;
+     TGUSLIRStatementText=procedure(const aStatement:TGUSLStatement) of object;
      TGUSLIRTypeName=function(const aType:TGUSLType):TGUSLUTF8String of object;
      TGUSLIRVariableName=function(const aVariable:TGUSLVariable):TGUSLUTF8String of object;
      TGUSLIRDivision=function(const aOperator:TGUSLBinaryOperator;const aType:TGUSLType;
@@ -50,16 +53,20 @@ type TGUSLIRLine=procedure(const aText:TGUSLUTF8String) of object;
 // Textual definitions, predecessor/value pairs and branch targets of a verified function.
 function GUSLIRDump(const aIR:TGUSLIRFunction):TGUSLUTF8String;
 
+procedure GUSLWriteIRRegions(const aModule:TGUSLIRModule;const aRoot:TGUSLInt32;var aIndent:TGUSLInt32;
+                             const aLine:TGUSLIRLine;const aExpression:TGUSLIRExpressionText;
+                             const aLeaf:TGUSLIRStatementText;const aNameOf:TGUSLIRVariableName);
+
 // Each target supplies the names for its types, bindings and integer division helpers.
 procedure GUSLWriteIRBody(const aIR:TGUSLIRFunction;const aProgram:TGUSLProgram;const aLine:TGUSLIRLine;
                           const aTypeName:TGUSLIRTypeName;const aNameOf:TGUSLIRVariableName;const aDivision:TGUSLIRDivision);
 
 implementation
 
-uses TypInfo,GUSL.ShaderLanguage.Lexer;
+uses TypInfo,GUSL.ShaderLanguage.Lexer,GUSL.ShaderLanguage.Layout;
 
 function GUSLIRDump(const aIR:TGUSLIRFunction):TGUSLUTF8String;
-const Names:array[TGUSLIROp] of shortstring=('literal','phi','binary','load','store','globalID','extract','splat');
+const Names:array[TGUSLIROp] of shortstring=('literal','phi','binary','load','store','globalID','extract','splat','push','dispatch','negate');
 var Lines:TStringList;
     Index,BlockID,Position,ID,Operand:TGUSLInt32;
     Block:PGUSLIRBlock;
@@ -89,6 +96,9 @@ begin
      end;
      TGUSLIROp.BufferLoad,TGUSLIROp.BufferStore:begin
       Text:=Text+' buffer'+IntToStr(Instruction^.Slot);
+     end;
+     TGUSLIROp.PushLoad,TGUSLIROp.DispatchInput:begin
+      Text:=Text+' '+IntToStr(Instruction^.Slot);
      end;
      TGUSLIROp.Literal,TGUSLIROp.Extract:begin
       Text:=Text+' '+IntToStr(Instruction^.Immediate);
@@ -173,11 +183,16 @@ var Indent,Index:TGUSLInt32;
  procedure Emit(const aID:TGUSLInt32);
  var Instruction:PGUSLIRInstruction;
      Text,Left,Right:TGUSLUTF8String;
+     FloatValue:TGUSLFloat;
  begin
   Instruction:=aIR.Value(aID);
   case Instruction^.Opcode of
    TGUSLIROp.Literal:begin
     case Instruction^.ValueType.Base of
+     TGUSLBase.Float:begin
+      Move(Instruction^.Immediate,FloatValue,SizeOf(FloatValue));
+      Text:=GUSLFloatText(FloatValue)+'f';
+     end;
      TGUSLBase.Bool:begin
       if Instruction^.Immediate<>0 then begin
        Text:='true';
@@ -200,7 +215,9 @@ var Indent,Index:TGUSLInt32;
    TGUSLIROp.Binary:begin
     Left:=Name(Instruction^.Arguments[0]);
     Right:=Name(Instruction^.Arguments[1]);
-    if Instruction^.Operator_ in [TGUSLBinaryOperator.Divide,TGUSLBinaryOperator.Modulo] then begin
+    if (Instruction^.ValueType.Base=TGUSLBase.Float) and (Instruction^.Operator_=TGUSLBinaryOperator.Divide) then begin
+     Text:=Left+' / '+Right;
+    end else if Instruction^.Operator_ in [TGUSLBinaryOperator.Divide,TGUSLBinaryOperator.Modulo] then begin
      Text:=aDivision(Instruction^.Operator_,Instruction^.ValueType,Left,Right);
     end else begin
      Text:=Left+' '+TGUSLUTF8String(Symbols[Instruction^.Operator_])+' '+Right;
@@ -216,11 +233,20 @@ var Indent,Index:TGUSLInt32;
    TGUSLIROp.GlobalID:begin
     Text:=aNameOf(aProgram.Builtins[TGUSLBuiltinVariable.GlobalID]);
    end;
+   TGUSLIROp.DispatchInput:begin
+    Text:=aNameOf(aProgram.Builtins[TGUSLBuiltinVariable(Instruction^.Slot)]);
+   end;
+   TGUSLIROp.PushLoad:begin
+    Text:=aNameOf(aProgram.PushConstants[Instruction^.Slot]);
+   end;
    TGUSLIROp.Extract:begin
     Text:=Name(Instruction^.Arguments[0])+'['+IntToStr(Instruction^.Immediate)+']';
    end;
    TGUSLIROp.Splat:begin
     Text:=aTypeName(Instruction^.ValueType)+'('+Name(Instruction^.Arguments[0])+')';
+   end;
+   TGUSLIROp.Negate:begin
+    Text:='-'+Name(Instruction^.Arguments[0]);
    end;
    else begin
     raise EGUSLError.Create('Invalid SSA text instruction');
@@ -299,6 +325,108 @@ begin
  dec(Indent);
  Line('}');
 
+end;
+
+procedure GUSLWriteIRRegions(const aModule:TGUSLIRModule;const aRoot:TGUSLInt32;var aIndent:TGUSLInt32;
+                             const aLine:TGUSLIRLine;const aExpression:TGUSLIRExpressionText;
+                             const aLeaf:TGUSLIRStatementText;const aNameOf:TGUSLIRVariableName);
+
+ function Text(const aValue:TGUSLInt32):TGUSLUTF8String;
+ begin
+  result:=aExpression(aModule.Operand(aValue),false);
+ end;
+
+ procedure WriteRegion(const aID:TGUSLInt32;const aBraces:boolean);
+ var Region,Declaration:TGUSLIRRegion;
+     Condition,Step,Name,Suffix:TGUSLUTF8String;
+     Selector:TGUSLExpression;
+     Index:TGUSLInt32;
+     Wrap:boolean;
+ begin
+
+  if aID<0 then begin
+   exit;
+  end;
+  Region:=aModule.RegionAt(aID);
+  Wrap:=aBraces or ((Region.Op=TGUSLIRRegionOp.Block) or ((Region.Op=TGUSLIRRegionOp.Loop) and Region.ForLoop));
+  if Wrap then begin
+   aLine('{');
+   inc(aIndent);
+  end;
+  case Region.Op of
+   TGUSLIRRegionOp.Block:begin
+    for Index in Region.Children do begin
+     WriteRegion(Index,false);
+    end;
+   end;
+   TGUSLIRRegionOp.Selection:begin
+    aLine('if('+Text(Region.Inputs[0])+')');
+    WriteRegion(Region.Children[0],true);
+    if Region.Children[1]>=0 then begin
+     aLine('else');
+     WriteRegion(Region.Children[1],true);
+    end;
+   end;
+   TGUSLIRRegionOp.Loop:begin
+    if Region.ForLoop then begin
+     WriteRegion(Region.Children[0],false);
+     if Region.Children[1]>=0 then begin
+      Declaration:=aModule.RegionAt(Region.Children[1]);
+      Name:=aNameOf(Declaration.Variables[0]);
+      aLine('bool '+Name+';');
+      Condition:='('+Name+'='+Text(Declaration.Inputs[0])+')';
+     end else if Region.Inputs[0]>=0 then begin
+      Condition:=Text(Region.Inputs[0]);
+     end else begin
+      Condition:='true';
+     end;
+     Step:='';
+     if Region.Inputs[1]>=0 then begin
+      Step:=Text(Region.Inputs[1]);
+     end;
+     aLine('for(;'+Condition+';'+Step+')');
+     WriteRegion(Region.Children[2],true);
+    end else if Region.TestAfterBody then begin
+     aLine('do');
+     WriteRegion(Region.Children[0],true);
+     aLine('while('+Text(Region.Inputs[0])+');');
+    end else begin
+     aLine('while('+Text(Region.Inputs[0])+')');
+     WriteRegion(Region.Children[0],true);
+    end;
+   end;
+   TGUSLIRRegionOp.Switch:begin
+    Selector:=aModule.Operand(Region.Inputs[0]);
+    Suffix:=':';
+    if Selector.ExpressionType.Base=TGUSLBase.UInt then begin
+     Suffix:='u:';
+    end;
+    aLine('switch('+aExpression(Selector,false)+') {');
+    inc(aIndent);
+    for Index:=0 to length(Region.Cases)-1 do begin
+     if Region.Cases[Index].IsDefault then begin
+      aLine('default:');
+     end else begin
+      aLine('case '+IntToStr(Region.Cases[Index].Value)+Suffix);
+     end;
+     WriteRegion(Region.Children[Index],true);
+    end;
+    dec(aIndent);
+    aLine('}');
+   end;
+   else begin
+    aLeaf(aModule.Leaf(aID));
+   end;
+  end;
+  if Wrap then begin
+   dec(aIndent);
+   aLine('}');
+  end;
+
+ end;
+
+begin
+ WriteRegion(aRoot,false);
 end;
 
 end.

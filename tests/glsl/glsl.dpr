@@ -94,6 +94,9 @@ begin
  Mapping:=TStringList.Create;
  try
   Compiler.OptimizeAST:=GetEnvironmentVariable('GUSL_TEST_OPTIMIZE_AST')='1';
+  if GetEnvironmentVariable('GUSL_TEST_CODEGEN')='ssa' then begin
+   Compiler.CodegenPath:=TGUSLCodegenPath.SSA;
+  end;
   Compiler.ModuleSource:=Library_.Resolve;
   Library_.Add('surface',LoadSource('../graphics/surface.gusl'));
   Compiler.Capabilities:=[TGUSLCapability.TaskShader,TGUSLCapability.MeshShader,TGUSLCapability.RayQuery,TGUSLCapability.RayTracingPipeline];
@@ -218,11 +221,16 @@ begin
     Compiler.Capabilities:=Compiler.Capabilities+[TGUSLCapability.Int64];
     Library_.Add('signed_operands',LoadSource('../graphics/signed_operands.gusl'));
     Compile('signed32.comp',LoadSource('../graphics/signed-arithmetic.comp.gusl'));
+    Compiler.CodegenPath:=TGUSLCodegenPath.Direct;
     Compile('swap-direct.comp',LoadSource('../ir/swap.comp.gusl'));
+    Compile('module-swap-direct.comp',LoadSource('../ir/module-swap.comp.gusl'));
     Compiler.CodegenPath:=TGUSLCodegenPath.SSA;
     Compile('signed32-ssa.comp',LoadSource('../ir/signed.comp.gusl'));
     Compile('swap-ssa.comp',LoadSource('../ir/swap.comp.gusl'));
-    Compiler.CodegenPath:=TGUSLCodegenPath.Direct;
+    Compile('module-swap-ssa.comp',LoadSource('../ir/module-swap.comp.gusl'));
+    if GetEnvironmentVariable('GUSL_TEST_CODEGEN')<>'ssa' then begin
+     Compiler.CodegenPath:=TGUSLCodegenPath.Direct;
+    end;
     Library_.Add('signed_operands','buffer i64vec2 values[];');
     Compile('signed64.comp',LoadSource('../graphics/signed-arithmetic.comp.gusl'));
     Compile('wide.comp',LoadSource('../graphics/wide.comp.gusl'));

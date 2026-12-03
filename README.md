@@ -223,28 +223,30 @@ tracing test suites.
 
 ### Experimental shared SSA IR
 
-`guslc --codegen ssa` lowers a checked compute kernel to a typed SSA function shared by
-the three backends. Pascal hosts select `Compiler.CodegenPath := TGUSLCodegenPath.SSA`
-and C hosts set `GUSL_CODEGEN_SSA`. The default is `--codegen direct`.
-The existing `--ssa` switch controls the separate optimization of the emitted SPIR-V.
+`guslc --codegen ssa` selects the shared IR for compute, vertex, fragment, task, mesh
+and ray tracing shaders. Each backend supports the stages and device features described
+above. Pascal hosts select `Compiler.CodegenPath := TGUSLCodegenPath.SSA`, and C hosts
+set `GUSL_CODEGEN_SSA`. The default is `--codegen direct`.
 
-The shared path supports a single compute entry point with initialized 32-bit integer
-scalars and vectors, scalar Boolean conditions, `globalID`, and integer storage-buffer
-arrays in `std430` layout. It handles arithmetic, scalar comparisons, single-component
-reads, scalar splats, assignments, `if`/`else`, `for` and `while`. Unsupported expressions
-and statements produce a source diagnostic. Bindings, reflection and entry-point wrappers
-use the same compiler code as the direct path.
+The compiler lowers module initializers and each checked function, including imported
+helpers and generic specializations. The IR records typed operands, resource operations,
+and the control flow through branches, loops, switch fall-through and early exits.
+Phi nodes identify the incoming definitions of a local at a join. Short-circuit operators
+and scalar conditionals evaluate only the selected operand. Locals passed by reference
+retain addressable storage. Both paths use the same binding layouts and reflection.
 
-The builder creates phi nodes where control-flow paths meet. The verifier checks types,
-dominance, predecessor edges and structured control flow before emission. SPIR-V represents
-the joins with `OpPhi`. GLSL and Metal copy incoming values simultaneously on each edge,
-including loop backedges that swap two live values.
+The SPIR-V writer consumes the control-flow graph and emits `OpPhi` for scalar
+conditionals. Local promotion recovers register values from coalesced storage. GLSL and
+Metal emit structured source from the same regions. A compact IR for numeric compute
+kernels writes SSA registers directly and takes simultaneous copies on incoming edges
+in the two text backends. The independent `--ssa` option also enables local promotion
+on the direct SPIR-V path.
 
-Run `bash tests/ir/run.sh --dump` to see the IR of the vector swap kernel and execute it in
-the reference interpreter. The Vulkan, OpenGL and Metal graphics tests also dispatch both
-versions of this kernel and compare the resulting buffer against independently calculated values.
-The same suites check signed division and remainder on the shared path, including a zero divisor
-and the minimum signed integer divided by −1.
+Run `bash tests/ir/run.sh --dump` to inspect and interpret the compact IR of a swap kernel.
+The suite also compiles a multi-function shader through all three writers after detaching
+its source function bodies. Set `GUSL_TEST_CODEGEN=ssa` when running the graphics, GLSL
+or ray tracing suites to exercise the shared path. The GPU readback tests compare both
+swap kernels against values calculated on the host.
 
 ## Compiling a shader
 

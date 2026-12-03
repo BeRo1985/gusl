@@ -15,6 +15,9 @@ fpc -B -O3 -Fu"$root/src" -Fu"$root/externals/pasdblstrutils/src" -Fi"$root/src"
 "$work/graphics" "$graphics_dir" "$work"
 
 environments=(vulkan1.0 vulkan1.1 vulkan1.1spv1.4 vulkan1.2 vulkan1.3)
+for path in direct ssa; do
+  spirv-val --target-env vulkan1.0 "$work/module-swap-$path.spv"
+done
 for index in "${!environments[@]}"; do
   stages=(vertex fragment samplefrag samplecomp control textures wide atomics64 tables storage-instances storage-runtime storage-lanes)
   if (( index >= 1 )); then

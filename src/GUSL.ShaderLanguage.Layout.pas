@@ -94,7 +94,7 @@ function GUSLFloatText(const aValue:TGUSLDouble):TGUSLUTF8String;
 
 // Every function of aProgram given the name the outputs write it under, and every variable its number taken away,
 // which each output gives anew
-procedure GUSLNameFunctions(const aProgram:TGUSLProgram);
+procedure GUSLNameFunctions(const aProgram:TGUSLProgram;const aResetBodies:boolean=true);
 
 implementation
 
@@ -461,7 +461,7 @@ begin
 end;
 
 // Assign distinct output names to checked functions and their specializations.
-procedure GUSLNameFunctions(const aProgram:TGUSLProgram);
+procedure GUSLNameFunctions(const aProgram:TGUSLProgram;const aResetBodies:boolean);
 var Index,ParameterIndex,VariableIndex:TGUSLInt32;
  // Visit the declarations in the statement tree before assigning emitted names.
  procedure Reset(const aStatement:TGUSLStatement);
@@ -511,7 +511,9 @@ begin
    end;
   end;
 
-  Reset(aProgram.Functions[Index].Body);
+  if aResetBodies then begin
+   Reset(aProgram.Functions[Index].Body);
+  end;
 
  end;
 

@@ -43,12 +43,13 @@ uses SysUtils,
      GUSL.ShaderLanguage.RayTracing,
      GUSL.ShaderLanguage.Checker,
      GUSL.ShaderLanguage.Layout,
-     GUSL.ShaderLanguage.IR;
+     GUSL.ShaderLanguage.IR,
+     GUSL.ShaderLanguage.IR.Module;
 
 function GUSLWriteMSL(const aProgram:TGUSLProgram):TGUSLUTF8String; overload;
 
 // A verified SSA body of the same program can supply the entry function.
-function GUSLWriteMSL(const aProgram:TGUSLProgram;const aIR:TGUSLIRFunction):TGUSLUTF8String; overload;
+function GUSLWriteMSL(const aProgram:TGUSLProgram;const aIR:TGUSLIRFunction;const aModule:TGUSLIRModule=nil):TGUSLUTF8String; overload;
 
 implementation
 
@@ -71,6 +72,7 @@ type { TGUSLMSLStorageAccess }
       private
        fProgram:TGUSLProgram;
        fIR:TGUSLIRFunction;
+       fIRModule:TGUSLIRModule;
        fOutput:TStringList;
        fTextureHelpers:TStringList;
        fCallTemporaries:TStringList;
@@ -2222,7 +2224,9 @@ end;
 function TGUSLMSLWriter.IRDivision(const aOperator:TGUSLBinaryOperator;const aType:TGUSLType;
                                    const aLeft,aRight:TGUSLUTF8String):TGUSLUTF8String;
 begin
- if aOperator=TGUSLBinaryOperator.Modulo then begin
+ if aType.Base=TGUSLBase.Float then begin
+  result:='gusl_mod('+aLeft+','+aRight+')';
+ end else if aOperator=TGUSLBinaryOperator.Modulo then begin
   result:='gusl_imod('+aLeft+','+aRight+')';
  end else begin
   result:='gusl_idiv<'+TypeName(aType.ScalarType)+'>('+aLeft+','+aRight+')';
@@ -2251,6 +2255,8 @@ begin
  fCallTemporaries.Clear;
  if assigned(fIR) then begin
   GUSLWriteIRBody(fIR,fProgram,Line,TypeName,NameOf,IRDivision);
+ end else if assigned(fIRModule) then begin
+  GUSLWriteIRRegions(fIRModule,fIRModule.FunctionRoot(aFunction.Number),fIndent,Line,Expression,Statement,NameOf);
  end else begin
   Statement(aFunction.Body);
  end;
@@ -2902,7 +2908,11 @@ var Index,HelperPosition:TGUSLInt32;
 begin
 
  // Assign emitted names and determine the host-visible layout.
- GUSLNameFunctions(fProgram);
+ if assigned(fIRModule) then begin
+  fIRModule.NameFunctions;
+ end else begin
+  GUSLNameFunctions(fProgram);
+ end;
  GUSLLayoutProgram(fProgram,TGUSLTarget.Metal);
 
  // Load the Metal declarations used by this shader.
@@ -3077,12 +3087,13 @@ begin
  result:=GUSLWriteMSL(aProgram,nil);
 end;
 
-function GUSLWriteMSL(const aProgram:TGUSLProgram;const aIR:TGUSLIRFunction):TGUSLUTF8String;
+function GUSLWriteMSL(const aProgram:TGUSLProgram;const aIR:TGUSLIRFunction;const aModule:TGUSLIRModule):TGUSLUTF8String;
 var Writer:TGUSLMSLWriter;
 begin
  Writer:=TGUSLMSLWriter.Create(aProgram);
  try
   Writer.fIR:=aIR;
+  Writer.fIRModule:=aModule;
   result:=Writer.Write;
  finally
   FreeAndNil(Writer);

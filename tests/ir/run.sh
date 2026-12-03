@@ -31,4 +31,12 @@ cmp direct.spv default.spv
 spirv-val --target-env vulkan1.0 optimized.spv
 ./guslc --codegen ssa --target-env vulkan1.0 "$testdir/signed.comp.gusl" -o signed.spv
 spirv-val --target-env vulkan1.0 signed.spv
+for optimization in -Od -O; do
+    ./guslc --codegen ssa "$optimization" --target-env vulkan1.0 "$testdir/module-swap.comp.gusl" -o module.spv
+    spirv-val --target-env vulkan1.0 module.spv
+    spirv-dis module.spv -o module.spvasm
+    grep -q 'OpPhi ' module.spvasm
+    grep -q 'OpLoopMerge ' module.spvasm
+    grep -q 'OpSwitch ' module.spvasm
+done
 echo 'ir: direct and SSA code generation passed'

@@ -1,0 +1,42 @@
+buffer uvec2 values[];
+
+bool advance(inout uint count) {
+  count++;
+  return true;
+}
+
+uint increment(uint lane, bool first) {
+  uint amount = 9u;
+  if (first) {
+    amount = lane < 2u ? 1u : 0u;
+  } else {
+    amount = lane < 2u ? 0u : 3u;
+  }
+  return amount;
+}
+
+kernel(1) void main() {
+  uint lane = globalID.x;
+  uint base = lane * 2u;
+  uvec2 left = values[base];
+  uvec2 right = values[base + 1u];
+  uint turn = 0u;
+  uint calls = 0u;
+  do {
+    if (turn == lane) break;
+    uvec2 previous = left;
+    left = right;
+    right = previous;
+    turn = turn + 1u;
+    switch (turn & 1u) {
+      case 0u: continue;
+      default: break;
+    }
+  } while (turn < lane);
+
+  // The unselected arm must not advance calls. Each lane advances it exactly once.
+  bool taken = (lane < 2u && advance(calls)) || advance(calls);
+  uint check = taken ? calls - 1u : 99u;
+  values[base] = left + uvec2(increment(lane, true) + check);
+  values[base + 1u] = right + uvec2(increment(lane, false) + check);
+}

@@ -42,12 +42,17 @@ uses Classes,
      GUSL.ShaderLanguage.Checker,
      GUSL.ShaderLanguage.IR;
 
-// The caller owns the returned function. Unsupported expressions retain their source location.
+// The caller owns this interpreter-compatible CFG. Unsupported expressions retain their source location.
 function GUSLBuildIR(const aProgram:TGUSLProgram):TGUSLIRFunction;
+
+// A numeric kernel can use direct instruction selection for the compact CFG.
+function GUSLBuildNumericKernel(const aProgram:TGUSLProgram):TGUSLIRFunction;
 
 implementation
 
-type TGUSLIRDefinitions=record
+type EGUSLIRUnsupported=class(EGUSLError);
+
+     TGUSLIRDefinitions=record
       Sealed:boolean;
       Values:TGUSLInt32DynamicArray;
      end;
@@ -85,12 +90,12 @@ type TGUSLIRDefinitions=record
 
 procedure Unsupported(const aNode:TGUSLNode;const aFeature:string);
 begin
- raise EGUSLError.CreateAt(aNode.Position,'Experimental SSA codegen does not support '+aFeature,aNode.Module);
+ raise EGUSLIRUnsupported.CreateAt(aNode.Position,'Numeric IR does not support '+aFeature,aNode.Module);
 end;
 
-function IntegerValueType(const aType:TGUSLType):boolean;
+function NumericValueType(const aType:TGUSLType):boolean;
 begin
- result:=(aType.Base in [TGUSLBase.Int,TGUSLBase.UInt]) and (aType.IsScalar or aType.IsVector);
+ result:=(aType.Base in [TGUSLBase.Int,TGUSLBase.UInt,TGUSLBase.Float]) and (aType.IsScalar or aType.IsVector);
 end;
 
 { TGUSLIRBuilder }
@@ -222,7 +227,7 @@ begin
   Unsupported(aIndex,'this indexed expression');
  end;
  Variable:=TGUSLNameExpression(aIndex.Target).Variable;
- if Variable.Kind<>TGUSLVariableKind.Buffer then begin
+ if (not assigned(Variable)) or (Variable.Kind<>TGUSLVariableKind.Buffer) then begin
   Unsupported(aIndex,'indexing this storage class');
  end;
  result:=Variable.Slot;
@@ -242,10 +247,10 @@ begin
   Unsupported(aNode,'mixed operand shapes');
  end;
  if aOperator in [TGUSLBinaryOperator.Equal..TGUSLBinaryOperator.GreaterEqual] then begin
-  if not (OperandType.IsInteger and OperandType.IsScalar) then begin
+  if not (NumericValueType(OperandType) and OperandType.IsScalar) then begin
    Unsupported(aNode,'this comparison');
   end;
- end else if not ((aOperator in [TGUSLBinaryOperator.Add..TGUSLBinaryOperator.Modulo]) and IntegerValueType(OperandType)) then begin
+ end else if not ((aOperator in [TGUSLBinaryOperator.Add..TGUSLBinaryOperator.Modulo]) and NumericValueType(OperandType)) then begin
   Unsupported(aNode,'this binary operator');
  end;
  result:=fIR.Append(fCurrent,TGUSLIROp.Binary,aNode.ExpressionType,[aLeft,aRight]);
@@ -261,23 +266,39 @@ var Name:TGUSLNameExpression;
     Source:TGUSLExpression;
     Left,Right,Slot,Index,LocalIndex:TGUSLInt32;
     Operation:TGUSLBinaryOperator;
+    FloatValue:TGUSLFloat;
+    Bits:TGUSLUInt32;
 begin
 
  result:=-1;
- if not (IntegerValueType(aNode.ExpressionType) or aNode.ExpressionType.Equals(TGUSLType.BoolType)) then begin
+ if not (NumericValueType(aNode.ExpressionType) or aNode.ExpressionType.Equals(TGUSLType.BoolType)) then begin
   Unsupported(aNode,'values of type '+string(aNode.ExpressionType.Name));
  end;
 
  if aNode is TGUSLLiteral then begin
   if TGUSLLiteral(aNode).Kind=TGUSLLiteralKind.Bool then begin
    result:=Literal(aNode.ExpressionType,ord(TGUSLLiteral(aNode).BoolValue));
+  end else if aNode.ExpressionType.Base=TGUSLBase.Float then begin
+   FloatValue:=TGUSLLiteral(aNode).FloatValue;
+   Move(FloatValue,Bits,SizeOf(Bits));
+   result:=Literal(aNode.ExpressionType,Bits);
   end else begin
    result:=Literal(aNode.ExpressionType,TGUSLUInt32(TGUSLLiteral(aNode).IntValue));
   end;
  end else if aNode is TGUSLNameExpression then begin
   Name:=TGUSLNameExpression(aNode);
+  if not assigned(Name.Variable) then begin
+   Unsupported(aNode,'an indirect symbol');
+  end;
   if (Name.Variable.Kind=TGUSLVariableKind.Builtin) and (Name.Variable.Slot=ord(TGUSLBuiltinVariable.GlobalID)) then begin
    result:=fIR.Append(fCurrent,TGUSLIROp.GlobalID,aNode.ExpressionType,[]);
+  end else if (Name.Variable.Kind=TGUSLVariableKind.Builtin) and
+              (TGUSLBuiltinVariable(Name.Variable.Slot) in [TGUSLBuiltinVariable.LocalID..TGUSLBuiltinVariable.LocalIndex]) then begin
+   result:=fIR.Append(fCurrent,TGUSLIROp.DispatchInput,aNode.ExpressionType,[]);
+   fIR.Value(result)^.Slot:=Name.Variable.Slot;
+  end else if Name.Variable.Kind=TGUSLVariableKind.Push then begin
+   result:=fIR.Append(fCurrent,TGUSLIROp.PushLoad,aNode.ExpressionType,[]);
+   fIR.Value(result)^.Slot:=Name.Variable.Slot;
   end else begin
    result:=ReadLocal(Local(Name),fCurrent);
   end;
@@ -337,7 +358,11 @@ begin
      ((Unary.Operand is TGUSLNameExpression) and aNode.ExpressionType.IsScalar) then begin
    LocalIndex:=Local(TGUSLNameExpression(Unary.Operand));
    Left:=ReadLocal(LocalIndex,fCurrent);
-   Right:=Literal(aNode.ExpressionType,1);
+   if aNode.ExpressionType.Base=TGUSLBase.Float then begin
+    Right:=Literal(aNode.ExpressionType,$3f800000);
+   end else begin
+    Right:=Literal(aNode.ExpressionType,1);
+   end;
    if Unary.Operator_ in [TGUSLUnaryOperator.PreIncrement,TGUSLUnaryOperator.PostIncrement] then begin
     Operation:=TGUSLBinaryOperator.Add;
    end else begin
@@ -348,10 +373,9 @@ begin
    if Unary.Operator_ in [TGUSLUnaryOperator.PostIncrement,TGUSLUnaryOperator.PostDecrement] then begin
     result:=Left;
    end;
-  end else if (Unary.Operator_=TGUSLUnaryOperator.Negate) and aNode.ExpressionType.IsScalar then begin
-   Left:=Literal(aNode.ExpressionType,0);
+  end else if (Unary.Operator_=TGUSLUnaryOperator.Negate) and NumericValueType(aNode.ExpressionType) then begin
    Right:=Expression(Unary.Operand);
-   result:=Binary(aNode,TGUSLBinaryOperator.Subtract,Left,Right);
+   result:=fIR.Append(fCurrent,TGUSLIROp.Negate,aNode.ExpressionType,[Right]);
   end else begin
    Unsupported(aNode,'this unary operator');
   end;
@@ -498,11 +522,17 @@ begin
   if (Variable.BlockLayout<>TGUSLBlockLayout.STD430) or Variable.VariableType.RowMajorStorage then begin
    Unsupported(Variable,'this storage buffer layout');
   end;
-  if not IntegerValueType(Variable.VariableType) then begin
+  if not NumericValueType(Variable.VariableType) then begin
    Unsupported(Variable,'storage buffer elements of type '+string(Variable.VariableType.Name));
   end;
  end;
 
+ for Variable in aProgram.PushConstants do begin
+  if not (NumericValueType(Variable.VariableType) or Variable.VariableType.Equals(TGUSLType.BoolType)) then begin
+   Unsupported(Variable,'this push constant layout');
+  end;
+ end;
+ fIR.SetPushLayout(aProgram.PushConstants);
  Enter(NewBlock);
  Seal(fCurrent);
  Statement(aProgram.EntryPoint.Body);
@@ -525,6 +555,22 @@ begin
  except
   FreeAndNil(result);
   raise;
+ end;
+end;
+
+function GUSLBuildNumericKernel(const aProgram:TGUSLProgram):TGUSLIRFunction;
+begin
+ if ((aProgram.EntryPoint.Stage<>TGUSLStage.Compute) or (length(aProgram.Functions)<>1)) or
+    (aProgram.Precise or (length(aProgram.Constants)<>0)) then begin
+  result:=nil;
+  exit;
+ end;
+ try
+  result:=GUSLBuildIR(aProgram);
+ except
+  on EGUSLIRUnsupported do begin
+   result:=nil;
+  end;
  end;
 end;
 

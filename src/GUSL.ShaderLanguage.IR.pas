@@ -53,7 +53,10 @@ type TGUSLIRList=record
       BufferStore,
       GlobalID,
       Extract,
-      Splat
+      Splat,
+      PushLoad,
+      DispatchInput,
+      Negate
      );
 
      // How control leaves a block.
@@ -105,9 +108,12 @@ type TGUSLIRList=record
        fBlockCount:TGUSLInt32;
        fValueCount:TGUSLInt32;
        fBufferTypes:TGUSLTypes;
+       fPushTypes:TGUSLTypes;
+       fPushOffsets:TGUSLInt32DynamicArray;
       public
        constructor Create(const aBuffers:TGUSLVariables); reintroduce;
        destructor Destroy; override;
+       procedure SetPushLayout(const aVariables:TGUSLVariables);
        // Allocation precedes emission order so that forward branch targets have stable IDs.
        function NewBlock:TGUSLInt32;
        procedure EnterBlock(const aBlock:TGUSLInt32);
@@ -125,9 +131,13 @@ type TGUSLIRList=record
        property ValueCount:TGUSLInt32 read fValueCount;
        property Order:TGUSLIRList read fOrder;
        property BufferTypes:TGUSLTypes read fBufferTypes;
+       property PushTypes:TGUSLTypes read fPushTypes;
+       property PushOffsets:TGUSLInt32DynamicArray read fPushOffsets;
      end;
 
 implementation
+
+uses GUSL.ShaderLanguage.Layout;
 
 procedure TGUSLIRList.Add(const aItem:TGUSLInt32);
 begin
@@ -153,6 +163,19 @@ end;
 destructor TGUSLIRFunction.Destroy;
 begin
  inherited Destroy;
+end;
+
+procedure TGUSLIRFunction.SetPushLayout(const aVariables:TGUSLVariables);
+var Index:TGUSLInt32;
+    Layout:TGUSLPushLayout;
+begin
+ Layout:=Default(TGUSLPushLayout);
+ SetLength(fPushTypes,length(aVariables));
+ SetLength(fPushOffsets,length(aVariables));
+ for Index:=0 to length(aVariables)-1 do begin
+  fPushTypes[Index]:=aVariables[Index].VariableType;
+  fPushOffsets[Index]:=Layout.Add(fPushTypes[Index]);
+ end;
 end;
 
 function TGUSLIRFunction.NewBlock:TGUSLInt32;

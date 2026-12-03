@@ -64,8 +64,7 @@ int main(int argc, char **argv) {
     assert(gusl_set_flags(compiler, GUSL_CODEGEN_SSA) == GUSL_OK);
     assert(gusl_compile(compiler, GUSL_SPIRV, kernel, sizeof(kernel) - 1) == GUSL_OK);
     const char fragment[] = "fragment void main(){}";
-    assert(gusl_compile(compiler, GUSL_SPIRV, fragment, sizeof(fragment) - 1) == GUSL_COMPILE_ERROR);
-    assert(strstr(gusl_error(compiler, &module, &line, &column), "Experimental SSA"));
+    assert(gusl_compile(compiler, GUSL_SPIRV, fragment, sizeof(fragment) - 1) == GUSL_OK);
     assert(gusl_set_flags(compiler, GUSL_OPTIMIZE_SSA) == GUSL_OK);
     assert(gusl_compile(compiler, GUSL_SPIRV, fragment, sizeof(fragment) - 1) == GUSL_OK);
     assert(gusl_set_target_version(compiler, GUSL_SPIRV, 14) == GUSL_OK);

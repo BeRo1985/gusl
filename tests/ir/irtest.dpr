@@ -37,9 +37,14 @@ uses Classes,
      GUSL.ShaderLanguage.Checker,
      GUSL.ShaderLanguage.IR,
      GUSL.ShaderLanguage.IR.Builder,
+     GUSL.ShaderLanguage.IR.Module,
      GUSL.ShaderLanguage.IR.Verify,
      GUSL.ShaderLanguage.IR.Text,
      GUSL.ShaderLanguage.IR.Interpreter,
+     GUSL.ShaderLanguage.GLSL,
+     GUSL.ShaderLanguage.MSL,
+     GUSL.ShaderLanguage.SPIRV,
+     GUSL.ShaderLanguage.SPIRVValidator,
      GUSL.ShaderLanguage;
 
 procedure Check(const aCondition:boolean;const aMessage:string);
@@ -210,6 +215,95 @@ begin
 
 end;
 
+procedure CheckDispatch;
+const Source='buffer float data[]; push uint offset; push uint count; push float bias; '+
+             'kernel(4) void main(){for(uint i=groupID.x*4u+localID.x;i<count;i+=groupCount.x*4u){'+
+             'data[offset+i]=-data[offset+i]+bias;}}';
+var IR:TGUSLIRFunction;
+    Invocation:TGUSLIRInvocation;
+    Buffers:TGUSLIRBuffers;
+    Index:TGUSLInt32;
+    Expected:TGUSLUInt32;
+begin
+ IR:=Build(Source);
+ try
+  GUSLVerifyIR(IR);
+  Invocation:=Default(TGUSLIRInvocation);
+  Invocation.GroupSize[0]:=4;
+  Invocation.GroupSize[1]:=1;
+  Invocation.GroupSize[2]:=1;
+  Invocation.GroupCount[0]:=2;
+  Invocation.PushWords:=[2,19,$3fc00000];
+  SetLength(Buffers,1);
+  SetLength(Buffers[0],22);
+  for Index:=0 to 21 do begin
+   Buffers[0][Index]:=$3f000000;
+  end;
+  for Index:=0 to 7 do begin
+   Invocation.GlobalID[0]:=Index;
+   GUSLRunIR(IR,Invocation,Buffers);
+  end;
+
+  // Eight invocations cover nineteen values, with untouched words at both ends.
+  for Index:=0 to 21 do begin
+   if (Index>=2) and (Index<21) then begin
+    Expected:=$3f800000;
+   end else begin
+    Expected:=$3f000000;
+   end;
+   Check(Buffers[0][Index]=Expected,'FP32 or dispatch geometry at '+IntToStr(Index));
+  end;
+ finally
+  FreeAndNil(IR);
+ end;
+end;
+
+procedure CheckModule(const aSource:TGUSLUTF8String);
+var Target:TGUSLTarget;
+    Options:TGUSLOptions;
+    Module_:TGUSLIRModule;
+    Program_:TGUSLProgram;
+    Index:TGUSLInt32;
+    Capabilities,Words:TGUSLUInt32DynamicArray;
+    Extensions:TGUSLUTF8StringDynamicArray;
+    Reason:string;
+begin
+ Options:=TGUSLOptions.Default;
+ Options.CodegenPath:=TGUSLCodegenPath.SSA;
+ Options.GLSLVersion:=TGUSLGLSLVersion.GLSL430;
+ for Target:=low(TGUSLTarget) to high(TGUSLTarget) do begin
+  Program_:=GUSLCheck(aSource,Options,Target);
+  try
+   Module_:=TGUSLIRModule.Create(Program_);
+   try
+    Check((Module_.PhiCount>0) and (Module_.LocalPhiCount>0),'Missing branch or loop phis');
+    Module_.PrepareGlobals;
+
+    // Drop access to all source bodies before asking each backend to emit the module.
+    for Index:=0 to length(Program_.Functions)-1 do begin
+     Program_.Functions[Index].Body:=nil;
+    end;
+    case Target of
+     TGUSLTarget.SPIRV:begin
+      Words:=GUSLWriteSPIRV(Program_,Capabilities,Extensions,nil,Module_);
+      Check(GUSLValidateSPIRV(Words,Reason),Reason);
+     end;
+     TGUSLTarget.GLSL:begin
+      Check(pos('switch(',GUSLWriteGLSL(Program_,Extensions,nil,Module_))>0,'Missing GLSL switch');
+     end;
+     TGUSLTarget.Metal:begin
+      Check(pos('switch(',GUSLWriteMSL(Program_,nil,Module_))>0,'Missing Metal switch');
+     end;
+    end;
+   finally
+    FreeAndNil(Module_);
+   end;
+  finally
+   FreeAndNil(Program_);
+  end;
+ end;
+end;
+
 procedure CheckSelection;
 const Source='buffer float data[]; kernel(1) void main(){data[0]=1.0;}';
 var Compiler:TGUSLCompiler;
@@ -219,8 +313,9 @@ begin
   Check(Compiler.CodegenPath=TGUSLCodegenPath.Direct,'Default codegen');
   Check(Compiler.Compile(Source),string(Compiler.ErrorMessage));
   Compiler.CodegenPath:=TGUSLCodegenPath.SSA;
-  Check(not Compiler.Compile(Source),'Unsupported SSA buffer compiled');
-  Check(((pos('Experimental SSA',Compiler.ErrorMessage)>0) and (Compiler.ErrorLine=1)) and (length(Compiler.Words)=0),'SSA diagnostic');
+  Check(Compiler.Compile(Source),string(Compiler.ErrorMessage));
+  Check(not Compiler.Compile('kernel(1) void main(){unknown();}'),'Invalid source compiled');
+  Check((Compiler.ErrorLine=1) and (length(Compiler.Words)=0),'SSA diagnostic');
   Compiler.CodegenPath:=TGUSLCodegenPath.Direct;
   Check(Compiler.Compile(Source),string(Compiler.ErrorMessage));
  finally
@@ -234,10 +329,13 @@ begin
  try
   Source.LoadFromFile(ParamStr(1));
   CheckSwap(TGUSLUTF8String(Source.Text));
+  Source.LoadFromFile(ExtractFilePath(ParamStr(1))+'module-swap.comp.gusl');
+  CheckModule(TGUSLUTF8String(Source.Text));
  finally
   FreeAndNil(Source);
  end;
  CheckIntegers;
+ CheckDispatch;
  CheckSelection;
- writeln('ir: interpreter, phi cycles, verifier and codegen selection passed');
+ writeln('ir: interpreter, phi cycles, module control flow and all three IR writers passed');
 end.

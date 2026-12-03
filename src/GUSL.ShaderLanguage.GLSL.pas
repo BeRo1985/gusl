@@ -34,14 +34,14 @@ unit GUSL.ShaderLanguage.GLSL;
 interface
 
 uses SysUtils,Classes,GUSL.Types,GUSL.ShaderLanguage.Lexer,GUSL.ShaderLanguage.Types,GUSL.ShaderLanguage.Syntax,
-     GUSL.ShaderLanguage.Checker,GUSL.ShaderLanguage.Layout,GUSL.ShaderLanguage.IR;
+     GUSL.ShaderLanguage.Checker,GUSL.ShaderLanguage.Layout,GUSL.ShaderLanguage.IR,GUSL.ShaderLanguage.IR.Module;
 
 // The GLSL source and required extensions for the selected OpenGL target.
 function GUSLWriteGLSL(const aProgram:TGUSLProgram;out aExtensions:TGUSLUTF8StringDynamicArray):TGUSLUTF8String; overload;
 
 // A verified SSA body of the same program can supply the entry function.
 function GUSLWriteGLSL(const aProgram:TGUSLProgram;out aExtensions:TGUSLUTF8StringDynamicArray;
-                       const aIR:TGUSLIRFunction):TGUSLUTF8String; overload;
+                       const aIR:TGUSLIRFunction;const aModule:TGUSLIRModule=nil):TGUSLUTF8String; overload;
 
 // The GLSL name shared by a stage interface location and its reflection entry.
 function GUSLGLSLInterfaceName(const aStage:TGUSLStage;const aVariable:TGUSLVariable):TGUSLUTF8String;
@@ -72,6 +72,7 @@ type { TGUSLGLSLWriter }
       private
        fProgram:TGUSLProgram;
        fIR:TGUSLIRFunction;
+       fIRModule:TGUSLIRModule;
        fStage:TGUSLStage;
        fVersion:TGUSLInt32;
        fNumber:TGUSLInt32;
@@ -1366,6 +1367,8 @@ begin
   Line(Head+')');
   if assigned(fIR) then begin
    GUSLWriteIRBody(fIR,fProgram,Line,TypeName,NameOf,IRDivision);
+  end else if assigned(fIRModule) then begin
+   GUSLWriteIRRegions(fIRModule,fIRModule.FunctionRoot(aFunction.Number),fIndent,Line,Expression,Statement,NameOf);
   end else begin
    Statement(aFunction.Body);
   end;
@@ -1968,7 +1971,11 @@ var Index,InsertAt:TGUSLInt32;
     Coordinates:TGUSLUTF8String;
 begin
 
- GUSLNameFunctions(fProgram);
+ if assigned(fIRModule) then begin
+  fIRModule.NameFunctions;
+ end else begin
+  GUSLNameFunctions(fProgram);
+ end;
 
  GUSLLayoutProgram(fProgram,TGUSLTarget.GLSL);
 
@@ -2104,12 +2111,13 @@ begin
 end;
 
 function GUSLWriteGLSL(const aProgram:TGUSLProgram;out aExtensions:TGUSLUTF8StringDynamicArray;
-                       const aIR:TGUSLIRFunction):TGUSLUTF8String;
+                       const aIR:TGUSLIRFunction;const aModule:TGUSLIRModule):TGUSLUTF8String;
 var Writer:TGUSLGLSLWriter;
 begin
  Writer:=TGUSLGLSLWriter.Create(aProgram);
  try
   Writer.fIR:=aIR;
+  Writer.fIRModule:=aModule;
   result:=Writer.Write(aExtensions);
  finally
   Writer.Free;

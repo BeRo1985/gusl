@@ -463,6 +463,7 @@ implementation
 uses GUSL.ShaderLanguage.ASTOptimizer,
      GUSL.ShaderLanguage.IR,
      GUSL.ShaderLanguage.IR.Builder,
+     GUSL.ShaderLanguage.IR.Module,
      GUSL.ShaderLanguage.IR.Verify,
      GUSL.ShaderLanguage.SPIRVSSA,
      GUSL.ShaderLanguage.SPIRVOptimizer;
@@ -1239,6 +1240,7 @@ end;
 function TGUSLCompiler.Compile(const aSource:TGUSLUTF8String;const aTarget:TGUSLTarget):boolean;
 var Program_:TGUSLProgram;
     IR:TGUSLIRFunction;
+    IRModule:TGUSLIRModule;
     Issues:TGUSLDiagnostics;
     First:TGUSLDiagnostic;
     Capabilities_:TGUSLUInt32DynamicArray;
@@ -1265,24 +1267,32 @@ begin
   end;
   Program_:=GUSLCheck(aSource,fOptions,aTarget,Issues);
   IR:=nil;
+  IRModule:=nil;
   try
    if fOptions.OptimizeAST then begin
     GUSLOptimizeAST(Program_);
    end;
    if fOptions.CodegenPath=TGUSLCodegenPath.SSA then begin
-    IR:=GUSLBuildIR(Program_);
-    GUSLVerifyIR(IR);
+    IR:=GUSLBuildNumericKernel(Program_);
+    if assigned(IR) then begin
+     GUSLVerifyIR(IR);
+    end else begin
+     IRModule:=TGUSLIRModule.Create(Program_);
+     IRModule.PrepareGlobals;
+    end;
    end;
 
    if aTarget=TGUSLTarget.GLSL then begin
-    fGLSL:=GUSLWriteGLSL(Program_,Extensions_,IR);
+    fGLSL:=GUSLWriteGLSL(Program_,Extensions_,IR,IRModule);
     Reflect(Program_,nil,Extensions_);
    end else if aTarget=TGUSLTarget.Metal then begin
-    fMSL:=GUSLWriteMSL(Program_,IR);
+    fMSL:=GUSLWriteMSL(Program_,IR,IRModule);
     Reflect(Program_,nil,nil);
    end else begin
-    fWords:=GUSLWriteSPIRV(Program_,Capabilities_,Extensions_,IR);
-    if fOptions.OptimizeSPIRVSSA then begin
+    fWords:=GUSLWriteSPIRV(Program_,Capabilities_,Extensions_,IR,IRModule);
+    // The structured IR shares storage for incoming versions. Recover register phis
+    // during SPIR-V legalization, including loop backedges and switch fall-through.
+    if fOptions.OptimizeSPIRVSSA or assigned(IRModule) then begin
      fWords:=GUSLPromoteSPIRVLocals(fWords);
     end;
     if fOptions.OptimizeSPIRV then begin
@@ -1291,6 +1301,7 @@ begin
     Reflect(Program_,Capabilities_,Extensions_);
    end;
   finally
+   FreeAndNil(IRModule);
    FreeAndNil(IR);
    FreeAndNil(Program_);
   end;

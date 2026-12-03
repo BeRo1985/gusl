@@ -161,6 +161,8 @@ static void testSignedArithmetic(const std::string& directory, bool native) {
                 dispatchReadback<SignedArithmetic<int32_t>>(physical, *device, family, directory + "/signed32-ssa.spv");
                 dispatchReadback<IRSwap>(physical, *device, family, directory + "/swap-direct.spv");
                 dispatchReadback<IRSwap>(physical, *device, family, directory + "/swap-ssa.spv");
+                dispatchReadback<IRSwap>(physical, *device, family, directory + "/module-swap-direct.spv");
+                dispatchReadback<IRSwap>(physical, *device, family, directory + "/module-swap-ssa.spv");
             }
             return;
         }

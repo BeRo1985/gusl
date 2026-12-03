@@ -77,13 +77,22 @@ begin
  end;
 end;
 
-procedure Compile(const aCompiler:TGUSLCompiler;const aSource:UTF8String;const aTarget:TGUSLTarget);
+procedure Compile(const aCompiler:TGUSLCompiler;const aSource:UTF8String;const aTarget:TGUSLTarget;const aSuitePath:boolean=true);
+var Previous:TGUSLCodegenPath;
 begin
  aCompiler.OptimizeAST:=GetEnvironmentVariable('GUSL_TEST_OPTIMIZE_AST')='1';
  aCompiler.OptimizeSPIRV:=GetEnvironmentVariable('GUSL_TEST_OPTIMIZE_SPIRV')='1';
  aCompiler.OptimizeSPIRVSSA:=GetEnvironmentVariable('GUSL_TEST_OPTIMIZE_SPIRV_SSA')='1';
- if not aCompiler.Compile(aSource,aTarget) then begin
-  raise Exception.CreateFmt('%d:%d %s',[aCompiler.ErrorLine,aCompiler.ErrorColumn,String(aCompiler.ErrorMessage)]);
+ Previous:=aCompiler.CodegenPath;
+ try
+  if aSuitePath and (GetEnvironmentVariable('GUSL_TEST_CODEGEN')='ssa') then begin
+   aCompiler.CodegenPath:=TGUSLCodegenPath.SSA;
+  end;
+  if not aCompiler.Compile(aSource,aTarget) then begin
+   raise Exception.CreateFmt('%d:%d %s',[aCompiler.ErrorLine,aCompiler.ErrorColumn,String(aCompiler.ErrorMessage)]);
+  end;
+ finally
+  aCompiler.CodegenPath:=Previous;
  end;
 end;
 
@@ -923,10 +932,14 @@ begin
    end else begin
     Name:='swap-direct';
    end;
-   Compile(Compiler,Source,TGUSLTarget.Metal);
+   Compile(Compiler,Source,TGUSLTarget.Metal,false);
    SaveMetal(Name+'.metal',Compiler.MSL);
-   Compile(Compiler,Source,TGUSLTarget.SPIRV);
+   Compile(Compiler,Source,TGUSLTarget.SPIRV,false);
    SaveModule(Name+'.spv',Compiler);
+   Compile(Compiler,LoadSource('../ir/module-swap.comp.gusl'),TGUSLTarget.Metal,false);
+   SaveMetal('module-'+Name+'.metal',Compiler.MSL);
+   Compile(Compiler,LoadSource('../ir/module-swap.comp.gusl'),TGUSLTarget.SPIRV,false);
+   SaveModule('module-'+Name+'.spv',Compiler);
   end;
 
   Compiler.CodegenPath:=TGUSLCodegenPath.SSA;

@@ -59,7 +59,8 @@ uses SysUtils,
      GUSL.ShaderLanguage.RayTracing,
      GUSL.ShaderLanguage.Checker,
      GUSL.ShaderLanguage.Layout,
-     GUSL.ShaderLanguage.IR;
+     GUSL.ShaderLanguage.IR,
+     GUSL.ShaderLanguage.IR.Module;
 
 type TGUSLWords=TGUSLUInt32DynamicArray;
 
@@ -70,7 +71,8 @@ function GUSLWriteSPIRV(const aProgram:TGUSLProgram;out aCapabilities:TGUSLUInt3
 
 // A verified SSA body of the same program can supply the entry function.
 function GUSLWriteSPIRV(const aProgram:TGUSLProgram;out aCapabilities:TGUSLUInt32DynamicArray;
-                        out aExtensions:TGUSLUTF8StringDynamicArray;const aIR:TGUSLIRFunction):TGUSLWords; overload;
+                        out aExtensions:TGUSLUTF8StringDynamicArray;const aIR:TGUSLIRFunction;
+                        const aModule:TGUSLIRModule=nil):TGUSLWords; overload;
 
 // How SPIR-V calls a capability, by its number
 function GUSLSPIRVCapabilityName(const aCapability:TGUSLUInt32):TGUSLUTF8String;
@@ -1682,6 +1684,7 @@ type { TGUSLSPIRVPointer }
       private
        fProgram:TGUSLProgram;
        fIR:TGUSLIRFunction;
+       fIRModule:TGUSLIRModule;
        fOptions:TGUSLOptions;
        fSingleInvocationWorkgroup:boolean;
        fModule:TGUSLSPIRVModule;
@@ -1690,6 +1693,7 @@ type { TGUSLSPIRVPointer }
        fBody:TGUSLSPIRVSection;
        // Whether the block written now is ended
        fEnded:boolean;
+       fCurrentLabel:TGUSLUInt32;
        fLoops:TGUSLSPIRVLoops;
        fLoopCount:TGUSLInt32;
        fFunctionIDs:TGUSLSPIRVIDs;
@@ -1758,6 +1762,7 @@ type { TGUSLSPIRVPointer }
        procedure Statement(const aStatement:TGUSLStatement);
        procedure WriteFunction(const aFunction:TGUSLFunction);
        procedure WriteIRBody(const aFirst:TGUSLUInt32);
+       procedure WriteIRGraph(const aFunction:TGUSLFunction;const aFirst:TGUSLUInt32);
        procedure WriteResources;
        procedure WriteRayResources;
        function RayTransformType:TGUSLUInt32;
@@ -1902,6 +1907,7 @@ end;
 
 procedure TGUSLSPIRVWriter.Label_(const aID:TGUSLUInt32);
 begin
+ fCurrentLabel:=aID;
  fEnded:=false;
  Code(SpvOpLabel,[aID]);
 end;
@@ -3162,14 +3168,16 @@ end;
 // Scalar conditionals evaluate one arm. A vector mask selects individual components of both values.
 function TGUSLSPIRVWriter.ConditionalValue(const aConditional:TGUSLConditional):TGUSLUInt32;
 var Condition,Temporary,TrueBlock,FalseBlock,Merge:TGUSLUInt32;
+    TrueValue,FalseValue,TrueParent,FalseParent:TGUSLUInt32;
+    Phi:boolean;
 
- procedure WriteArm(const aLabel:TGUSLUInt32;const aValue:TGUSLExpression);
- var Value:TGUSLUInt32;
+ procedure WriteArm(const aLabel:TGUSLUInt32;const aExpression:TGUSLExpression;out aValue,aParent:TGUSLUInt32);
  begin
   Label_(aLabel);
-  Value:=Expression(aValue);
+  aValue:=Expression(aExpression);
+  aParent:=fCurrentLabel;
   if Temporary<>0 then begin
-   Code(SpvOpStore,[Temporary,Value]);
+   Code(SpvOpStore,[Temporary,aValue]);
   end;
   Branch(Merge);
  end;
@@ -3183,7 +3191,8 @@ begin
   exit;
  end;
 
- if aConditional.ExpressionType.IsVoid then begin
+ Phi:=assigned(fIRModule) and not aConditional.ExpressionType.IsVoid;
+ if Phi or aConditional.ExpressionType.IsVoid then begin
   Temporary:=0;
  end else begin
   Temporary:=LocalVariable(aConditional.ExpressionType);
@@ -3195,10 +3204,13 @@ begin
  Code(SpvOpBranchConditional,[Condition,TrueBlock,FalseBlock]);
  fEnded:=true;
 
- WriteArm(TrueBlock,aConditional.IfTrue);
- WriteArm(FalseBlock,aConditional.IfFalse);
+ WriteArm(TrueBlock,aConditional.IfTrue,TrueValue,TrueParent);
+ WriteArm(FalseBlock,aConditional.IfFalse,FalseValue,FalseParent);
  Label_(Merge);
- if Temporary<>0 then begin
+ if Phi then begin
+  // An incoming expression can itself branch. Its final label owns the edge.
+  result:=Result_(SpvOpPhi,fModule.TypeOf(aConditional.ExpressionType),[TrueValue,TrueParent,FalseValue,FalseParent]);
+ end else if Temporary<>0 then begin
   result:=Result_(SpvOpLoad,fModule.TypeOf(aConditional.ExpressionType),[Temporary]);
  end else begin
   result:=0;
@@ -5336,12 +5348,17 @@ var Labels,Values,Operands:TGUSLWords;
      Left,Right,TypeID:TGUSLUInt32;
      Variable:TGUSLVariable;
      Pointer_:TGUSLSPIRVPointer;
+     FloatValue:TGUSLFloat;
  begin
   Item:=fIR.Value(aID);
   TypeID:=fModule.TypeOf(Item^.ValueType);
   case Item^.Opcode of
    TGUSLIROp.Literal:begin
     case Item^.ValueType.Base of
+     TGUSLBase.Float:begin
+      Move(Item^.Immediate,FloatValue,SizeOf(FloatValue));
+      Values[aID]:=fModule.ConstantFloat(FloatValue);
+     end;
      TGUSLBase.Bool:begin
       Values[aID]:=fModule.ConstantBool(Item^.Immediate<>0);
      end;
@@ -5381,11 +5398,30 @@ var Labels,Values,Operands:TGUSLWords;
    TGUSLIROp.GlobalID:begin
     Values[aID]:=Result_(SpvOpLoad,TypeID,[BuiltinOf(TGUSLBuiltinVariable.GlobalID)]);
    end;
+   TGUSLIROp.DispatchInput:begin
+    Values[aID]:=Result_(SpvOpLoad,TypeID,[BuiltinOf(TGUSLBuiltinVariable(Item^.Slot))]);
+   end;
+   TGUSLIROp.PushLoad:begin
+    Pointer_:=Default(TGUSLSPIRVPointer);
+    Pointer_.PointerType:=Item^.ValueType;
+    Pointer_.LaidOut:=true;
+    Pointer_.Storage:=SpvStoragePushConstant;
+    Pointer_.ID:=Result_(SpvOpAccessChain,fModule.TypePointer(Pointer_.Storage,fModule.TypeOf(Item^.ValueType,true)),
+                         [fPushID,fModule.ConstantInt(Item^.Slot)]);
+    Values[aID]:=Load(Pointer_);
+   end;
    TGUSLIROp.Extract:begin
     Values[aID]:=Result_(SpvOpCompositeExtract,TypeID,[ValueID(Item^.Arguments[0]),Item^.Immediate]);
    end;
    TGUSLIROp.Splat:begin
     Values[aID]:=Splat(ValueID(Item^.Arguments[0]),Item^.ValueType);
+   end;
+   TGUSLIROp.Negate:begin
+    if Item^.ValueType.Base=TGUSLBase.Float then begin
+     Values[aID]:=Result_(SpvOpFNegate,TypeID,[ValueID(Item^.Arguments[0])]);
+    end else begin
+     Values[aID]:=Result_(SpvOpSNegate,TypeID,[ValueID(Item^.Arguments[0])]);
+    end;
    end;
    else begin
     raise EGUSLError.Create('Invalid SSA instruction in SPIR-V function body');
@@ -5461,6 +5497,80 @@ begin
 
 end;
 
+// Structured branches and loop backedges come from the same graph as local SSA.
+procedure TGUSLSPIRVWriter.WriteIRGraph(const aFunction:TGUSLFunction;const aFirst:TGUSLUInt32);
+var Graph:TGUSLIRFlowGraph;
+    Block:TGUSLIRFlowBlock;
+    Selection:TGUSLIRRegion;
+    Labels,Operands:TGUSLSPIRVIDs;
+    Position,BlockID,Index,Count:TGUSLInt32;
+    Condition:TGUSLUInt32;
+begin
+
+ Graph:=fIRModule.Graph(aFunction.Number);
+ SetLength(Labels,length(Graph.Blocks));
+ Labels[0]:=aFirst;
+ for Index:=1 to length(Labels)-1 do begin
+  Labels[Index]:=fModule.NewID;
+ end;
+
+ for Position:=0 to Graph.Order.Count-1 do begin
+  BlockID:=Graph.Order.Items[Position];
+  Block:=Graph.Blocks[BlockID];
+  if BlockID<>0 then begin
+   Label_(Labels[BlockID]);
+  end;
+  for Index:=0 to Block.Statements.Count-1 do begin
+   Statement(fIRModule.Leaf(Block.Statements.Items[Index]));
+  end;
+  if fEnded then begin
+   continue;
+  end;
+  if Block.Step>=0 then begin
+   Expression(fIRModule.Operand(Block.Step));
+  end;
+
+  if Block.SwitchRegion>=0 then begin
+   Selection:=fIRModule.RegionAt(Block.SwitchRegion);
+   SetLength(Operands,2+(2*length(Selection.Cases)));
+   Operands[0]:=Expression(fIRModule.Operand(Selection.Inputs[0]));
+   Operands[1]:=Labels[Block.Target];
+   Count:=2;
+   for Index:=0 to length(Selection.Cases)-1 do begin
+    if not Selection.Cases[Index].IsDefault then begin
+     Operands[Count]:=TGUSLUInt32(Selection.Cases[Index].Value);
+     Operands[Count+1]:=Labels[Block.Cases.Items[Index]];
+     inc(Count,2);
+    end;
+   end;
+   SetLength(Operands,Count);
+   Code(SpvOpSelectionMerge,[Labels[Block.Merge],0]);
+   Code(SpvOpSwitch,Operands);
+   fEnded:=true;
+  end else if Block.Condition>=0 then begin
+   Condition:=Expression(fIRModule.Operand(Block.Condition));
+   if Block.Merge>=0 then begin
+    Code(SpvOpSelectionMerge,[Labels[Block.Merge],0]);
+   end;
+   Code(SpvOpBranchConditional,[Condition,Labels[Block.Target],Labels[Block.FalseTarget]]);
+   fEnded:=true;
+  end else if Block.Target>=0 then begin
+   if Block.ContinueTarget>=0 then begin
+    Code(SpvOpLoopMerge,[Labels[Block.Merge],Labels[Block.ContinueTarget],0]);
+   end;
+   Branch(Labels[Block.Target]);
+  end else begin
+   if aFunction.ReturnType.IsVoid then begin
+    Code(SpvOpReturn,[]);
+   end else begin
+    Code(SpvOpUnreachable,[]);
+   end;
+   fEnded:=true;
+  end;
+ end;
+
+end;
+
 // The function header, parameters, entry label and body in module order.
 procedure TGUSLSPIRVWriter.WriteFunction(const aFunction:TGUSLFunction);
 var Index:TGUSLInt32;
@@ -5504,6 +5614,7 @@ begin
  // Allocate the entry label for this function.
  First:=fModule.NewID;
  fModule.Append(Head,SpvOpLabel,[First]);
+ fCurrentLabel:=First;
  fModule.Name(fFunctionIDs[aFunction.Number],aFunction.EmitName);
 
  // The body, the variables gathered meanwhile
@@ -5523,6 +5634,8 @@ begin
  fParameterIDs:=ParameterValues;
  if assigned(fIR) then begin
   WriteIRBody(First);
+ end else if assigned(fIRModule) then begin
+  WriteIRGraph(aFunction,First);
  end else begin
   Statement(aFunction.Body);
  end;
@@ -6102,7 +6215,11 @@ var Index:TGUSLInt32;
     Words:TGUSLWords;
 begin
 
- GUSLNameFunctions(fProgram);
+ if assigned(fIRModule) then begin
+  fIRModule.NameFunctions;
+ end else begin
+  GUSLNameFunctions(fProgram);
+ end;
  GUSLLayoutProgram(fProgram);
  fModule.Capability(SpvCapabilityShader);
  for Capability in fProgram.RequiredCapabilities do begin
@@ -6208,12 +6325,13 @@ begin
 end;
 
 function GUSLWriteSPIRV(const aProgram:TGUSLProgram;out aCapabilities:TGUSLUInt32DynamicArray;
-                        out aExtensions:TGUSLUTF8StringDynamicArray;const aIR:TGUSLIRFunction):TGUSLWords;
+                        out aExtensions:TGUSLUTF8StringDynamicArray;const aIR:TGUSLIRFunction;const aModule:TGUSLIRModule):TGUSLWords;
 var Writer:TGUSLSPIRVWriter;
 begin
  Writer:=TGUSLSPIRVWriter.Create(aProgram);
  try
   Writer.fIR:=aIR;
+  Writer.fIRModule:=aModule;
   result:=Writer.Write;
   aCapabilities:=Copy(Writer.fModule.fCapabilityList,0,Writer.fModule.fCountCapabilities);
   aExtensions:=Copy(Writer.fModule.fExtensionList,0,Writer.fModule.fCountExtensions);

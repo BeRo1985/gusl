@@ -266,7 +266,8 @@ begin
   Block:=aIR.Block(Instruction^.Block);
   Type_:=Instruction^.ValueType;
   Require(Type_.IsVoid or (Type_.Equals(TGUSLType.BoolType) or
-          ((Type_.Base in [TGUSLBase.Int,TGUSLBase.UInt]) and ((Type_.IsScalar or Type_.IsVector) and (Type_.Size<=4)))),'value type');
+          ((Type_.Base in [TGUSLBase.Int,TGUSLBase.UInt,TGUSLBase.Float]) and
+           ((Type_.IsScalar or Type_.IsVector) and (Type_.Size<=4)))),'value type');
   if Instruction^.Opcode=TGUSLIROp.Phi then begin
    Arity(Block^.Parents.Count);
    Require((Block^.Parents.Count>0) and not Type_.IsVoid,'empty or void phi');
@@ -297,11 +298,30 @@ begin
   case Instruction^.Opcode of
    TGUSLIROp.Literal:begin
     Arity(0);
-    Require(Type_.IsScalar and (Type_.Base in [TGUSLBase.Int,TGUSLBase.UInt,TGUSLBase.Bool]),'literal type');
+    Require(Type_.IsScalar and (Type_.Base in [TGUSLBase.Int,TGUSLBase.UInt,TGUSLBase.Bool,TGUSLBase.Float]),'literal type');
+   end;
+   TGUSLIROp.PushLoad:begin
+    Arity(0);
+    Require((Instruction^.Slot>=0) and (Instruction^.Slot<length(aIR.PushTypes)),'push slot');
+    Require(Type_.Equals(aIR.PushTypes[Instruction^.Slot]),'push type');
+   end;
+   TGUSLIROp.DispatchInput:begin
+    Arity(0);
+    Require((Instruction^.Slot>=ord(TGUSLBuiltinVariable.LocalID)) and
+            (Instruction^.Slot<=ord(TGUSLBuiltinVariable.LocalIndex)),'dispatch input');
+    if Instruction^.Slot=ord(TGUSLBuiltinVariable.LocalIndex) then begin
+     Require(Type_.Equals(TGUSLType.UIntType),'local index type');
+    end else begin
+     Require(Type_.Equals(TGUSLType.Make(TGUSLBase.UInt,3)),'dispatch vector type');
+    end;
    end;
    TGUSLIROp.GlobalID:begin
     Arity(0);
     Require(Type_.Equals(TGUSLType.Make(TGUSLBase.UInt,3)),'global ID type');
+   end;
+   TGUSLIROp.Negate:begin
+    Arity(1);
+    Require(Type_.IsNumeric and Type_.Equals(ArgumentType(0)),'negation type');
    end;
    TGUSLIROp.Extract:begin
     Arity(1);
@@ -315,7 +335,7 @@ begin
    TGUSLIROp.Binary:begin
     Arity(2);
     LeftType:=ArgumentType(0);
-    Require(LeftType.IsInteger and LeftType.Equals(ArgumentType(1)),'binary operand types');
+    Require(LeftType.IsNumeric and LeftType.Equals(ArgumentType(1)),'binary operand types');
     if Instruction^.Operator_ in [TGUSLBinaryOperator.Equal..TGUSLBinaryOperator.GreaterEqual] then begin
      Require(LeftType.IsScalar and Type_.Equals(TGUSLType.BoolType),'comparison result');
     end else begin

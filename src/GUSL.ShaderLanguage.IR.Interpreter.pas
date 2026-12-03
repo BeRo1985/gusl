@@ -39,13 +39,24 @@ uses GUSL.Types,
 type TGUSLIRGlobalID=array[0..2] of TGUSLUInt32;
      TGUSLIRBuffers=array of TGUSLUInt32DynamicArray;
 
+     // Workgroup geometry and the host's reflected push-constant words.
+     TGUSLIRInvocation=record
+      GlobalID:TGUSLIRGlobalID;
+      GroupSize:TGUSLIRGlobalID;
+      GroupCount:TGUSLIRGlobalID;
+      PushWords:TGUSLUInt32DynamicArray;
+     end;
+
 // Execute one invocation of a verified function. Storage buffers are supplied in slot order.
 procedure GUSLRunIR(const aIR:TGUSLIRFunction;const aGlobalID:TGUSLIRGlobalID;var aBuffers:TGUSLIRBuffers;
-                    const aBlockBudget:TGUSLInt32=1000000);
+                    const aBlockBudget:TGUSLInt32=1000000); overload;
+procedure GUSLRunIR(const aIR:TGUSLIRFunction;const aInvocation:TGUSLIRInvocation;var aBuffers:TGUSLIRBuffers;
+                    const aBlockBudget:TGUSLInt32=1000000); overload;
 
 implementation
 
-uses GUSL.ShaderLanguage.Lexer,
+uses Math,
+     GUSL.ShaderLanguage.Lexer,
      GUSL.ShaderLanguage.Types,
      GUSL.ShaderLanguage.Syntax;
 
@@ -107,11 +118,74 @@ begin
  end;
 end;
 
-procedure GUSLRunIR(const aIR:TGUSLIRFunction;const aGlobalID:TGUSLIRGlobalID;var aBuffers:TGUSLIRBuffers;
+function EvaluateFloat(const aOperator:TGUSLBinaryOperator;const aLeft,aRight:TGUSLUInt32):TGUSLUInt32;
+var Left,Right,Value,Integral:TGUSLFloat;
+    Saved:TFPUExceptionMask;
+begin
+ Move(aLeft,Left,SizeOf(Left));
+ Move(aRight,Right,SizeOf(Right));
+ Saved:=SetExceptionMask([exInvalidOp,exDenormalized,exZeroDivide,exOverflow,exUnderflow,exPrecision]);
+ try
+  case aOperator of
+   TGUSLBinaryOperator.Add:begin
+    Value:=Left+Right;
+   end;
+   TGUSLBinaryOperator.Subtract:begin
+    Value:=Left-Right;
+   end;
+   TGUSLBinaryOperator.Multiply:begin
+    Value:=Left*Right;
+   end;
+   TGUSLBinaryOperator.Divide:begin
+    Value:=Left/Right;
+   end;
+   TGUSLBinaryOperator.Modulo:begin
+    Value:=Left/Right;
+    Integral:=int(Value);
+    if Value<Integral then begin
+     Integral:=Integral-1.0;
+    end;
+    Value:=Left-(Right*Integral);
+   end;
+   else begin
+    case aOperator of
+     TGUSLBinaryOperator.Equal:begin
+      result:=ord(Left=Right);
+     end;
+     TGUSLBinaryOperator.NotEqual:begin
+      result:=ord(Left<>Right);
+     end;
+     TGUSLBinaryOperator.Less:begin
+      result:=ord(Left<Right);
+     end;
+     TGUSLBinaryOperator.LessEqual:begin
+      result:=ord(Left<=Right);
+     end;
+     TGUSLBinaryOperator.Greater:begin
+      result:=ord(Left>Right);
+     end;
+     TGUSLBinaryOperator.GreaterEqual:begin
+      result:=ord(Left>=Right);
+     end;
+     else begin
+      raise EGUSLError.Create('Invalid SSA floating-point operator');
+     end;
+    end;
+    exit;
+   end;
+  end;
+  Move(Value,result,SizeOf(result));
+ finally
+  SetExceptionMask(Saved);
+ end;
+end;
+
+procedure GUSLRunIR(const aIR:TGUSLIRFunction;const aInvocation:TGUSLIRInvocation;var aBuffers:TGUSLIRBuffers;
                     const aBlockBudget:TGUSLInt32);
 var Registers,Incoming:TGUSLIRRegisterFile;
-    Current,Previous,Parent,Position,ID,Remaining:TGUSLInt32;
+    Current,Previous,Parent,Position,ID,Remaining,Axis:TGUSLInt32;
     Block:PGUSLIRBlock;
+    LocalID,GroupID:TGUSLIRGlobalID;
 
  procedure Execute(const aID:TGUSLInt32);
  var Instruction:PGUSLIRInstruction;
@@ -125,7 +199,39 @@ var Registers,Incoming:TGUSLIRRegisterFile;
    end;
    TGUSLIROp.GlobalID:begin
     for Lane:=0 to 2 do begin
-     Registers[aID][Lane]:=aGlobalID[Lane];
+     Registers[aID][Lane]:=aInvocation.GlobalID[Lane];
+    end;
+   end;
+   TGUSLIROp.DispatchInput:begin
+    case TGUSLBuiltinVariable(Instruction^.Slot) of
+     TGUSLBuiltinVariable.LocalIndex:begin
+      Registers[aID][0]:=LocalID[0]+(aInvocation.GroupSize[0]*(LocalID[1]+(aInvocation.GroupSize[1]*LocalID[2])));
+     end;
+     else begin
+      for Lane:=0 to 2 do begin
+       case TGUSLBuiltinVariable(Instruction^.Slot) of
+        TGUSLBuiltinVariable.LocalID:begin
+         Registers[aID][Lane]:=LocalID[Lane];
+        end;
+        TGUSLBuiltinVariable.GroupID:begin
+         Registers[aID][Lane]:=GroupID[Lane];
+        end;
+        else begin
+         Registers[aID][Lane]:=aInvocation.GroupCount[Lane];
+        end;
+       end;
+      end;
+     end;
+    end;
+   end;
+   TGUSLIROp.PushLoad:begin
+    Offset:=TGUSLUInt32(aIR.PushOffsets[Instruction^.Slot]) div 4;
+    Size:=Instruction^.ValueType.Size;
+    if (Offset+TGUSLUInt32(Size))>TGUSLUInt64(length(aInvocation.PushWords)) then begin
+     raise EGUSLError.Create('SSA interpreter push access out of bounds');
+    end;
+    for Lane:=0 to Size-1 do begin
+     Registers[aID][Lane]:=aInvocation.PushWords[Offset+TGUSLUInt32(Lane)];
     end;
    end;
    TGUSLIROp.Extract:begin
@@ -138,12 +244,26 @@ var Registers,Incoming:TGUSLIRRegisterFile;
      Registers[aID][Lane]:=Registers[Left][0];
     end;
    end;
+   TGUSLIROp.Negate:begin
+    Left:=aIR.Resolve(Instruction^.Arguments[0]);
+    for Lane:=0 to Instruction^.ValueType.Size-1 do begin
+     if Instruction^.ValueType.Base=TGUSLBase.Float then begin
+      Registers[aID][Lane]:=Registers[Left][Lane] xor $80000000;
+     end else begin
+      Registers[aID][Lane]:=TGUSLUInt32(0)-Registers[Left][Lane];
+     end;
+    end;
+   end;
    TGUSLIROp.Binary:begin
     Left:=aIR.Resolve(Instruction^.Arguments[0]);
     Right:=aIR.Resolve(Instruction^.Arguments[1]);
     for Lane:=0 to Instruction^.ValueType.Size-1 do begin
-     Registers[aID][Lane]:=Evaluate(Instruction^.Operator_,aIR.Value(Left)^.ValueType.Base=TGUSLBase.Int,
+     if aIR.Value(Left)^.ValueType.Base=TGUSLBase.Float then begin
+      Registers[aID][Lane]:=EvaluateFloat(Instruction^.Operator_,Registers[Left][Lane],Registers[Right][Lane]);
+     end else begin
+      Registers[aID][Lane]:=Evaluate(Instruction^.Operator_,aIR.Value(Left)^.ValueType.Base=TGUSLBase.Int,
                                      Registers[Left][Lane],Registers[Right][Lane]);
+     end;
     end;
    end;
    TGUSLIROp.BufferLoad,TGUSLIROp.BufferStore:begin
@@ -179,6 +299,13 @@ begin
 
  if length(aBuffers)<>length(aIR.BufferTypes) then begin
   raise EGUSLError.Create('SSA interpreter buffer count mismatch');
+ end;
+ for Axis:=0 to 2 do begin
+  if aInvocation.GroupSize[Axis]=0 then begin
+   raise EGUSLError.Create('SSA interpreter requires a positive workgroup size');
+  end;
+  GroupID[Axis]:=aInvocation.GlobalID[Axis] div aInvocation.GroupSize[Axis];
+  LocalID[Axis]:=aInvocation.GlobalID[Axis] mod aInvocation.GroupSize[Axis];
  end;
  SetLength(Registers,aIR.ValueCount);
  Current:=0;
@@ -234,6 +361,20 @@ begin
   end;
  until false;
 
+end;
+
+procedure GUSLRunIR(const aIR:TGUSLIRFunction;const aGlobalID:TGUSLIRGlobalID;var aBuffers:TGUSLIRBuffers;
+                    const aBlockBudget:TGUSLInt32);
+var Invocation:TGUSLIRInvocation;
+    Axis:TGUSLInt32;
+begin
+ Invocation:=Default(TGUSLIRInvocation);
+ Invocation.GlobalID:=aGlobalID;
+ for Axis:=0 to 2 do begin
+  Invocation.GroupSize[Axis]:=1;
+  Invocation.GroupCount[Axis]:=1;
+ end;
+ GUSLRunIR(aIR,Invocation,aBuffers,aBlockBudget);
 end;
 
 end.
