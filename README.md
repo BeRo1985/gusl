@@ -183,6 +183,14 @@ Feature support is specific to each target.
 
 ## Optimization
 
+GUSL has no intermediate representation shared by its backends. The SPIR-V, MSL and GLSL
+writers work directly from the checked syntax tree. SPIR-V is itself an SSA form, so the
+SPIR-V path optimizes the writer's output directly. An SSA pass (`OptimizeSPIRVSSA`) replaces
+loads of locals with the stored values and phi nodes, and a dead code pass (`OptimizeSPIRV`)
+removes unused calculations. The OpenGL driver or the Metal compiler compiles and optimizes
+the emitted GLSL or MSL source again, and Vulkan drivers optimize SPIR-V as well. A shared IR
+would therefore add little for optimization. `OptimizeAST` applies to every target.
+
 `TGUSLCompiler` has three independent optimization switches. Each defaults to `false`.
 Set them before `Compile`, or set the corresponding fields in `TGUSLOptions`.
 
