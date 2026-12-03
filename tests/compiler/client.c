@@ -60,7 +60,14 @@ int main(int argc, char **argv) {
     assert(gusl_enable_capability(compiler, "Maintenance8") == GUSL_OK);
     assert(gusl_enable_capability(compiler, "no-such-capability") == GUSL_INVALID_ARGUMENT);
     assert(gusl_set_flags(compiler, UINT32_MAX) == GUSL_INVALID_ARGUMENT);
+    const char kernel[] = "buffer uint data[]; kernel(1) void main(){data[globalID.x]=7u;}";
+    assert(gusl_set_flags(compiler, GUSL_CODEGEN_SSA) == GUSL_OK);
+    assert(gusl_compile(compiler, GUSL_SPIRV, kernel, sizeof(kernel) - 1) == GUSL_OK);
+    const char fragment[] = "fragment void main(){}";
+    assert(gusl_compile(compiler, GUSL_SPIRV, fragment, sizeof(fragment) - 1) == GUSL_COMPILE_ERROR);
+    assert(strstr(gusl_error(compiler, &module, &line, &column), "Experimental SSA"));
     assert(gusl_set_flags(compiler, GUSL_OPTIMIZE_SSA) == GUSL_OK);
+    assert(gusl_compile(compiler, GUSL_SPIRV, fragment, sizeof(fragment) - 1) == GUSL_OK);
     assert(gusl_set_target_version(compiler, GUSL_SPIRV, 14) == GUSL_OK);
     assert(gusl_set_target_version(compiler, GUSL_GLSL, 460) == GUSL_OK);
     assert(gusl_set_target_version(compiler, GUSL_GLSL, 310) == GUSL_INVALID_ARGUMENT);

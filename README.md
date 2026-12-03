@@ -190,13 +190,13 @@ Feature support is specific to each target.
 
 ## Optimization
 
-GUSL has no intermediate representation shared by its backends. The SPIR-V, MSL and GLSL
-writers work directly from the checked syntax tree. SPIR-V is itself an SSA form, so the
-SPIR-V path optimizes the writer's output directly. An SSA pass (`OptimizeSPIRVSSA`) replaces
+By default the SPIR-V, MSL and GLSL writers work directly from the checked syntax tree.
+SPIR-V is itself an SSA form, so the SPIR-V path can optimize the writer's output directly.
+An SSA pass (`OptimizeSPIRVSSA`) replaces
 loads of locals with the stored values and phi nodes, and a dead code pass (`OptimizeSPIRV`)
 removes unused calculations. The OpenGL driver or the Metal compiler compiles and optimizes
-the emitted GLSL or MSL source again, and Vulkan drivers optimize SPIR-V as well. A shared IR
-would therefore add little for optimization. `OptimizeAST` applies to every target.
+the emitted GLSL or MSL source again, and Vulkan drivers optimize SPIR-V as well.
+`OptimizeAST` applies to every target.
 
 `TGUSLCompiler` has three independent optimization switches. Each defaults to `false`.
 Set them before `Compile`, or set the corresponding fields in `TGUSLOptions`.
@@ -205,7 +205,7 @@ Set them before `Compile`, or set the corresponding fields in `TGUSLOptions`.
 expressions, simplifies short-circuit expressions with a known left operand and selects constant
 `if` branches. Specialization constants retain their pipeline-time values.
 
-The SPIR-V writer represents mutable locals as function variables with explicit loads and stores.
+The direct SPIR-V writer represents mutable locals as function variables with explicit loads and stores.
 Set `OptimizeSPIRVSSA := true` to run the experimental SSA pass on that output. It replaces
 direct loads of local Booleans, 32- and 64-bit numbers and their vectors with the values stored
 on each path. At a live join, an `OpPhi` selects the value from the predecessor that ran,
@@ -220,6 +220,31 @@ Run `bash tests/optimizer/run.sh` to validate all eight configurations. Add `--v
 compare compute results against a host reference with default and overridden specialization
 values. Set `GUSL_TEST_OPTIMIZE_SPIRV_SSA=1` to exercise the pass in the graphics and ray
 tracing test suites.
+
+### Experimental shared SSA IR
+
+`guslc --codegen ssa` lowers a checked compute kernel to a typed SSA function shared by
+the three backends. Pascal hosts select `Compiler.CodegenPath := TGUSLCodegenPath.SSA`
+and C hosts set `GUSL_CODEGEN_SSA`. The default is `--codegen direct`.
+The existing `--ssa` switch controls the separate optimization of the emitted SPIR-V.
+
+The shared path supports a single compute entry point with initialized 32-bit integer
+scalars and vectors, scalar Boolean conditions, `globalID`, and integer storage-buffer
+arrays in `std430` layout. It handles arithmetic, scalar comparisons, single-component
+reads, scalar splats, assignments, `if`/`else`, `for` and `while`. Unsupported expressions
+and statements produce a source diagnostic. Bindings, reflection and entry-point wrappers
+use the same compiler code as the direct path.
+
+The builder creates phi nodes where control-flow paths meet. The verifier checks types,
+dominance, predecessor edges and structured control flow before emission. SPIR-V represents
+the joins with `OpPhi`. GLSL and Metal copy incoming values simultaneously on each edge,
+including loop backedges that swap two live values.
+
+Run `bash tests/ir/run.sh --dump` to see the IR of the vector swap kernel and execute it in
+the reference interpreter. The Vulkan, OpenGL and Metal graphics tests also dispatch both
+versions of this kernel and compare the resulting buffer against independently calculated values.
+The same suites check signed division and remainder on the shared path, including a zero divisor
+and the minimum signed integer divided by −1.
 
 ## Compiling a shader
 

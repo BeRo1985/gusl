@@ -32,6 +32,7 @@
 #include <GL/glext.h>
 #include <EGL/egl.h>
 #include "../graphics/signed-arithmetic.h"
+#include "../graphics/ir-swap.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstdint>
@@ -401,14 +402,14 @@ static void dispatchStorageInstances(int version) {
     glDeleteShader(object);
 }
 
-template<class T> static void dispatchSignedArithmetic(int version) {
-    const auto name = std::to_string(version) + "-signed" + std::to_string(8 * sizeof(T)) + ".comp";
+template<class Fixture> static void dispatchReadback(int version, const std::string& kernel) {
+    const auto name = std::to_string(version) + "-" + kernel + ".comp";
     GLuint object = shader(GL_COMPUTE_SHADER, name);
     GLuint program = glCreateProgram();
     glAttachShader(program, object);
     link(program);
 
-    SignedArithmetic<T> data;
+    Fixture data;
     GLuint buffer;
     glGenBuffers(1, &buffer);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, buffer);
@@ -812,9 +813,13 @@ int main() {
         }
         for (int version : {430,440,450,460}) {
             if (version > supported) continue;
-            dispatchSignedArithmetic<int32_t>(version);
-            if (wideIntegers) dispatchSignedArithmetic<int64_t>(version);
+            dispatchReadback<SignedArithmetic<int32_t>>(version, "signed32");
+            dispatchReadback<SignedArithmetic<int32_t>>(version, "signed32-ssa");
+            if (wideIntegers) dispatchReadback<SignedArithmetic<int64_t>>(version, "signed64");
             std::printf("GLSL %d signed division and remainder passed (%s)\n", version, wideIntegers ? "32/64-bit" : "32-bit");
+            dispatchReadback<IRSwap>(version, "swap-direct");
+            dispatchReadback<IRSwap>(version, "swap-ssa");
+            std::printf("GLSL %d direct and SSA swap readbacks passed\n", version);
         }
         for (int version : {140,150,330,400,410,420,430,440,450,460}) {
             if (version > supported) continue;

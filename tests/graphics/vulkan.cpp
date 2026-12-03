@@ -29,6 +29,7 @@
 // Read back compute writes made through physical addresses and indexed storage descriptors.
 #include <vulkan/vulkan.hpp>
 #include "signed-arithmetic.h"
+#include "ir-swap.h"
 #include <array>
 #include <cstdint>
 #include <cstdio>
@@ -70,11 +71,11 @@ static uint32_t coherentMemoryType(vk::PhysicalDevice physical, uint32_t bits) {
     throw std::runtime_error("No host-visible coherent buffer memory");
 }
 
-template<class T> static void dispatchSignedArithmetic(vk::PhysicalDevice physical, vk::Device device, uint32_t family,
-                                                      const std::string& path) {
+template<class Fixture> static void dispatchReadback(vk::PhysicalDevice physical, vk::Device device, uint32_t family,
+                                                    const std::string& path) {
     constexpr auto storage = vk::DescriptorType::eStorageBuffer;
     constexpr auto stage = vk::ShaderStageFlagBits::eCompute;
-    SignedArithmetic<T> data;
+    Fixture data;
     const size_t bytes = sizeof(data.rows);
     vk::UniqueDeviceMemory memory;
     auto buffer = device.createBufferUnique({{}, bytes, vk::BufferUsageFlagBits::eStorageBuffer});
@@ -111,7 +112,7 @@ template<class T> static void dispatchSignedArithmetic(vk::PhysicalDevice physic
     std::memcpy(data.rows.data(), mapped, bytes);
     device.unmapMemory(*memory);
     data.check(path);
-    std::printf("%s: signed division and remainder passed (%s)\n", path.c_str(), physical.getProperties().deviceName.data());
+    std::printf("%s: readback passed (%s)\n", path.c_str(), physical.getProperties().deviceName.data());
 }
 
 static void testSignedArithmetic(const std::string& directory, bool native) {
@@ -153,9 +154,14 @@ static void testSignedArithmetic(const std::string& directory, bool native) {
             info.setQueueCreateInfos(queueInfo);
             auto device = physical.createDeviceUnique(info);
             const std::string suffix = native ? "-maintenance8.spv" : ".spv";
-            dispatchSignedArithmetic<int32_t>(physical, *device, family, directory + "/signed32" + suffix);
+            dispatchReadback<SignedArithmetic<int32_t>>(physical, *device, family, directory + "/signed32" + suffix);
             if (enabled.shaderInt64)
-                dispatchSignedArithmetic<int64_t>(physical, *device, family, directory + "/signed64" + suffix);
+                dispatchReadback<SignedArithmetic<int64_t>>(physical, *device, family, directory + "/signed64" + suffix);
+            if (!native) {
+                dispatchReadback<SignedArithmetic<int32_t>>(physical, *device, family, directory + "/signed32-ssa.spv");
+                dispatchReadback<IRSwap>(physical, *device, family, directory + "/swap-direct.spv");
+                dispatchReadback<IRSwap>(physical, *device, family, directory + "/swap-ssa.spv");
+            }
             return;
         }
     }

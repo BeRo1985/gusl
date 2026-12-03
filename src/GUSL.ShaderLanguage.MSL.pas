@@ -42,11 +42,17 @@ uses SysUtils,
      GUSL.ShaderLanguage.Syntax,
      GUSL.ShaderLanguage.RayTracing,
      GUSL.ShaderLanguage.Checker,
-     GUSL.ShaderLanguage.Layout;
+     GUSL.ShaderLanguage.Layout,
+     GUSL.ShaderLanguage.IR;
 
-function GUSLWriteMSL(const aProgram:TGUSLProgram):TGUSLUTF8String;
+function GUSLWriteMSL(const aProgram:TGUSLProgram):TGUSLUTF8String; overload;
+
+// A verified SSA body of the same program can supply the entry function.
+function GUSLWriteMSL(const aProgram:TGUSLProgram;const aIR:TGUSLIRFunction):TGUSLUTF8String; overload;
 
 implementation
+
+uses GUSL.ShaderLanguage.IR.Text;
 
 // Emits Metal source from a checked shader program.
 type { TGUSLMSLStorageAccess }
@@ -64,6 +70,7 @@ type { TGUSLMSLStorageAccess }
      TGUSLMSLWriter=class
       private
        fProgram:TGUSLProgram;
+       fIR:TGUSLIRFunction;
        fOutput:TStringList;
        fTextureHelpers:TStringList;
        fCallTemporaries:TStringList;
@@ -99,6 +106,8 @@ type { TGUSLMSLStorageAccess }
        procedure WriteRayQueryHelper;
        function RayCall(const aCall:TGUSLCall):TGUSLUTF8String;
        procedure WriteFunction(const aFunction:TGUSLFunction);
+       function IRDivision(const aOperator:TGUSLBinaryOperator;const aType:TGUSLType;
+                           const aLeft,aRight:TGUSLUTF8String):TGUSLUTF8String;
        function ExportsBuiltin(const aVariable:TGUSLVariable):boolean;
        function WriteStageStruct(const aKind:TGUSLVariableKind):boolean;
        function StageField(const aVariable:TGUSLVariable):TGUSLUTF8String;
@@ -2209,7 +2218,18 @@ begin
 
 end;
 
-// Emit the function signature followed by its checked body.
+// The same guarded integer arithmetic as in a direct Metal expression.
+function TGUSLMSLWriter.IRDivision(const aOperator:TGUSLBinaryOperator;const aType:TGUSLType;
+                                   const aLeft,aRight:TGUSLUTF8String):TGUSLUTF8String;
+begin
+ if aOperator=TGUSLBinaryOperator.Modulo then begin
+  result:='gusl_imod('+aLeft+','+aRight+')';
+ end else begin
+  result:='gusl_idiv<'+TypeName(aType.ScalarType)+'>('+aLeft+','+aRight+')';
+ end;
+end;
+
+// The function signature followed by its checked body.
 procedure TGUSLMSLWriter.WriteFunction(const aFunction:TGUSLFunction);
 var Index,BodyStart:TGUSLInt32;
     Head:TGUSLUTF8String;
@@ -2229,7 +2249,11 @@ begin
  fReturnType:=aFunction.ReturnType;
  BodyStart:=fOutput.Count+1;
  fCallTemporaries.Clear;
- Statement(aFunction.Body);
+ if assigned(fIR) then begin
+  GUSLWriteIRBody(fIR,fProgram,Line,TypeName,NameOf,IRDivision);
+ end else begin
+  Statement(aFunction.Body);
+ end;
  for Index:=fCallTemporaries.Count-1 downto 0 do begin
   fOutput.Insert(BodyStart,fCallTemporaries[Index]);
  end;
@@ -3049,10 +3073,16 @@ begin
 end;
 
 function GUSLWriteMSL(const aProgram:TGUSLProgram):TGUSLUTF8String;
+begin
+ result:=GUSLWriteMSL(aProgram,nil);
+end;
+
+function GUSLWriteMSL(const aProgram:TGUSLProgram;const aIR:TGUSLIRFunction):TGUSLUTF8String;
 var Writer:TGUSLMSLWriter;
 begin
  Writer:=TGUSLMSLWriter.Create(aProgram);
  try
+  Writer.fIR:=aIR;
   result:=Writer.Write;
  finally
   FreeAndNil(Writer);

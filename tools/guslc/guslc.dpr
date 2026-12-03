@@ -164,6 +164,7 @@ begin
  writeln('  -capability <name>           Enable a device capability (repeatable)');
  writeln('  -O                           Enable AST and SPIR-V dead-code optimization');
  writeln('  --ssa                        Enable SPIR-V SSA promotion');
+ writeln('  --codegen direct|ssa         Select direct code generation (default) or the experimental shared SSA IR');
  writeln('  -Od, -O0                     Disable all optimizations');
  writeln('  --stdin                      Read source from stdin (same as input -)');
  writeln('  -v, --version                Print the GUSL version');
@@ -325,6 +326,15 @@ begin
     end else if Argument='-O' then begin
      Compiler.OptimizeAST:=true;
      Compiler.OptimizeSPIRV:=true;
+    end else if Argument='--codegen' then begin
+     Value:=NextValue;
+     if Value='direct' then begin
+      Compiler.CodegenPath:=TGUSLCodegenPath.Direct;
+     end else if Value='ssa' then begin
+      Compiler.CodegenPath:=TGUSLCodegenPath.SSA;
+     end else begin
+      raise EConvertError.Create('Expected direct or ssa for '+Argument);
+     end;
     end else if Argument='--ssa' then begin
      Compiler.OptimizeSPIRVSSA:=true;
     end else if (Argument='-Od') or (Argument='-O0') then begin

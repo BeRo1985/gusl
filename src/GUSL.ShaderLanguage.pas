@@ -433,6 +433,7 @@ type // How a kernel may use a buffer
        property OptimizeAST:boolean read fOptions.OptimizeAST write fOptions.OptimizeAST;
        property OptimizeSPIRV:boolean read fOptions.OptimizeSPIRV write fOptions.OptimizeSPIRV;
        property OptimizeSPIRVSSA:boolean read fOptions.OptimizeSPIRVSSA write fOptions.OptimizeSPIRVSSA;
+       property CodegenPath:TGUSLCodegenPath read fOptions.CodegenPath write fOptions.CodegenPath;
        property Validate:boolean read fValidate write fValidate;
        // Continues after independent statement errors in the parser and checker.
        property CollectDiagnostics:boolean read fCollectDiagnostics write fCollectDiagnostics;
@@ -460,6 +461,9 @@ function GUSLWordsToBytes(const aWords:TGUSLWords):TGUSLUInt8DynamicArray;
 implementation
 
 uses GUSL.ShaderLanguage.ASTOptimizer,
+     GUSL.ShaderLanguage.IR,
+     GUSL.ShaderLanguage.IR.Builder,
+     GUSL.ShaderLanguage.IR.Verify,
      GUSL.ShaderLanguage.SPIRVSSA,
      GUSL.ShaderLanguage.SPIRVOptimizer;
 
@@ -1234,6 +1238,7 @@ end;
 // Compile the shader source and retain the first compilation diagnostic.
 function TGUSLCompiler.Compile(const aSource:TGUSLUTF8String;const aTarget:TGUSLTarget):boolean;
 var Program_:TGUSLProgram;
+    IR:TGUSLIRFunction;
     Issues:TGUSLDiagnostics;
     First:TGUSLDiagnostic;
     Capabilities_:TGUSLUInt32DynamicArray;
@@ -1259,19 +1264,24 @@ begin
    Issues:=fDiagnostics;
   end;
   Program_:=GUSLCheck(aSource,fOptions,aTarget,Issues);
-
+  IR:=nil;
   try
    if fOptions.OptimizeAST then begin
     GUSLOptimizeAST(Program_);
    end;
+   if fOptions.CodegenPath=TGUSLCodegenPath.SSA then begin
+    IR:=GUSLBuildIR(Program_);
+    GUSLVerifyIR(IR);
+   end;
+
    if aTarget=TGUSLTarget.GLSL then begin
-    fGLSL:=GUSLWriteGLSL(Program_,Extensions_);
+    fGLSL:=GUSLWriteGLSL(Program_,Extensions_,IR);
     Reflect(Program_,nil,Extensions_);
    end else if aTarget=TGUSLTarget.Metal then begin
-    fMSL:=GUSLWriteMSL(Program_);
+    fMSL:=GUSLWriteMSL(Program_,IR);
     Reflect(Program_,nil,nil);
    end else begin
-    fWords:=GUSLWriteSPIRV(Program_,Capabilities_,Extensions_);
+    fWords:=GUSLWriteSPIRV(Program_,Capabilities_,Extensions_,IR);
     if fOptions.OptimizeSPIRVSSA then begin
      fWords:=GUSLPromoteSPIRVLocals(fWords);
     end;
@@ -1281,6 +1291,7 @@ begin
     Reflect(Program_,Capabilities_,Extensions_);
    end;
   finally
+   FreeAndNil(IR);
    FreeAndNil(Program_);
   end;
 

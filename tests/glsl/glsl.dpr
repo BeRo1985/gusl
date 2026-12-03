@@ -218,6 +218,11 @@ begin
     Compiler.Capabilities:=Compiler.Capabilities+[TGUSLCapability.Int64];
     Library_.Add('signed_operands',LoadSource('../graphics/signed_operands.gusl'));
     Compile('signed32.comp',LoadSource('../graphics/signed-arithmetic.comp.gusl'));
+    Compile('swap-direct.comp',LoadSource('../ir/swap.comp.gusl'));
+    Compiler.CodegenPath:=TGUSLCodegenPath.SSA;
+    Compile('signed32-ssa.comp',LoadSource('../ir/signed.comp.gusl'));
+    Compile('swap-ssa.comp',LoadSource('../ir/swap.comp.gusl'));
+    Compiler.CodegenPath:=TGUSLCodegenPath.Direct;
     Library_.Add('signed_operands','buffer i64vec2 values[];');
     Compile('signed64.comp',LoadSource('../graphics/signed-arithmetic.comp.gusl'));
     Compile('wide.comp',LoadSource('../graphics/wide.comp.gusl'));

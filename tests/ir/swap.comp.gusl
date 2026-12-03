@@ -1,0 +1,22 @@
+buffer uvec2 values[];
+
+kernel(1) void main() {
+  uint lane = globalID.x;
+  uint base = lane * 2u;
+  uvec2 left = values[base];
+  uvec2 right = values[base + 1u];
+
+  for (uint turn = 0u; turn < lane; turn++) {
+    uvec2 previous = left;
+    left = right;
+    right = previous;
+  }
+
+  if (lane < 2u) {
+    left += uvec2(1u);
+  } else {
+    right += uvec2(3u);
+  }
+  values[base] = left;
+  values[base + 1u] = right;
+}

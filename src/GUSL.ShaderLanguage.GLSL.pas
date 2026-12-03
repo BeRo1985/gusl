@@ -34,10 +34,14 @@ unit GUSL.ShaderLanguage.GLSL;
 interface
 
 uses SysUtils,Classes,GUSL.Types,GUSL.ShaderLanguage.Lexer,GUSL.ShaderLanguage.Types,GUSL.ShaderLanguage.Syntax,
-     GUSL.ShaderLanguage.Checker,GUSL.ShaderLanguage.Layout;
+     GUSL.ShaderLanguage.Checker,GUSL.ShaderLanguage.Layout,GUSL.ShaderLanguage.IR;
 
 // The GLSL source and required extensions for the selected OpenGL target.
-function GUSLWriteGLSL(const aProgram:TGUSLProgram;out aExtensions:TGUSLUTF8StringDynamicArray):TGUSLUTF8String;
+function GUSLWriteGLSL(const aProgram:TGUSLProgram;out aExtensions:TGUSLUTF8StringDynamicArray):TGUSLUTF8String; overload;
+
+// A verified SSA body of the same program can supply the entry function.
+function GUSLWriteGLSL(const aProgram:TGUSLProgram;out aExtensions:TGUSLUTF8StringDynamicArray;
+                       const aIR:TGUSLIRFunction):TGUSLUTF8String; overload;
 
 // The GLSL name shared by a stage interface location and its reflection entry.
 function GUSLGLSLInterfaceName(const aStage:TGUSLStage;const aVariable:TGUSLVariable):TGUSLUTF8String;
@@ -56,6 +60,8 @@ function GUSLGLSLBlockName(const aStage:TGUSLStage;const aVariable:TGUSLVariable
 
 implementation
 
+uses GUSL.ShaderLanguage.IR.Text;
+
 const AssignmentSymbols:array[TGUSLAssignmentOperator] of shortstring=(
        '=','+=','-=','*=','/=','%=','&=','|=','^=','<<=','>>='
       );
@@ -65,6 +71,7 @@ type { TGUSLGLSLWriter }
      TGUSLGLSLWriter=class
       private
        fProgram:TGUSLProgram;
+       fIR:TGUSLIRFunction;
        fStage:TGUSLStage;
        fVersion:TGUSLInt32;
        fNumber:TGUSLInt32;
@@ -95,6 +102,8 @@ type { TGUSLGLSLWriter }
        function Arithmetic(const aOperation:TGUSLBinaryOperator;const aType:TGUSLType;
                            const aAssign:boolean;const aLeft:TGUSLUTF8String='a';const aRight:TGUSLUTF8String='b'):TGUSLUTF8String;
        function Binary(const aBinary:TGUSLBinary):TGUSLUTF8String;
+       function IRDivision(const aOperator:TGUSLBinaryOperator;const aType:TGUSLType;
+                           const aLeft,aRight:TGUSLUTF8String):TGUSLUTF8String;
        function Broadcast(const aCall:TGUSLCall):TGUSLUTF8String;
        function Call(const aCall:TGUSLCall):TGUSLUTF8String;
        function NarrowStorage(const aExpression:TGUSLExpression;out aType:TGUSLType):boolean;
@@ -1288,6 +1297,12 @@ begin
  end;
 end;
 
+function TGUSLGLSLWriter.IRDivision(const aOperator:TGUSLBinaryOperator;const aType:TGUSLType;
+                                    const aLeft,aRight:TGUSLUTF8String):TGUSLUTF8String;
+begin
+ result:=Arithmetic(aOperator,aType,false)+'('+aLeft+','+aRight+')';
+end;
+
 procedure TGUSLGLSLWriter.WriteFunction(const aFunction:TGUSLFunction);
 var Index:TGUSLInt32;
     Head,Types:TGUSLUTF8String;
@@ -1349,7 +1364,11 @@ begin
   Line(Head+');');
  end else begin
   Line(Head+')');
-  Statement(aFunction.Body);
+  if assigned(fIR) then begin
+   GUSLWriteIRBody(fIR,fProgram,Line,TypeName,NameOf,IRDivision);
+  end else begin
+   Statement(aFunction.Body);
+  end;
  end;
 end;
 
@@ -2080,10 +2099,17 @@ begin
 end;
 
 function GUSLWriteGLSL(const aProgram:TGUSLProgram;out aExtensions:TGUSLUTF8StringDynamicArray):TGUSLUTF8String;
+begin
+ result:=GUSLWriteGLSL(aProgram,aExtensions,nil);
+end;
+
+function GUSLWriteGLSL(const aProgram:TGUSLProgram;out aExtensions:TGUSLUTF8StringDynamicArray;
+                       const aIR:TGUSLIRFunction):TGUSLUTF8String;
 var Writer:TGUSLGLSLWriter;
 begin
  Writer:=TGUSLGLSLWriter.Create(aProgram);
  try
+  Writer.fIR:=aIR;
   result:=Writer.Write(aExtensions);
  finally
   Writer.Free;

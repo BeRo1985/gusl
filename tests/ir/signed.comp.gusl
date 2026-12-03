@@ -1,0 +1,22 @@
+buffer int values[];
+
+kernel(1) void main() {
+  uint base = globalID.x * 14u;
+  int ax = values[base];
+  int ay = values[base + 1u];
+  int bx = values[base + 2u];
+  int by = values[base + 3u];
+
+  values[base + 4u] = ax % bx;
+  values[base + 5u] = ay % by;
+  values[base + 6u] = ax / bx;
+  values[base + 7u] = ay / by;
+  values[base + 8u] = ax % bx;
+  values[base + 9u] = ay / by;
+  values[base + 10u] = ax % 3;
+  values[base + 11u] = ay / -1;
+  ay %= by;
+  ax /= bx;
+  values[base + 12u] = ay;
+  values[base + 13u] = ax;
+}

@@ -502,6 +502,12 @@ type
      TGUSLModuleSource=function(const aName:TGUSLUTF8String;out aSource:TGUSLUTF8String):boolean of object;
 
      // Target version, capabilities and import resolution for shader compilation.
+     // Selects the representation used to generate shader function bodies.
+     TGUSLCodegenPath=(
+      Direct,
+      SSA
+     );
+
      { TGUSLOptions }
 
      TGUSLOptions=record
@@ -521,6 +527,7 @@ type
        OptimizeAST:boolean;
        OptimizeSPIRV:boolean;
        OptimizeSPIRVSSA:boolean;
+       CodegenPath:TGUSLCodegenPath;
 
        // SPIR-V 1.3, no capabilities, no library, with names
        class function Default:TGUSLOptions; static;
@@ -1573,6 +1580,7 @@ begin
  result.OptimizeAST:=false;
  result.OptimizeSPIRV:=false;
  result.OptimizeSPIRVSSA:=false;
+ result.CodegenPath:=TGUSLCodegenPath.Direct;
 end;
 
 function GUSLVersionText(const aVersion:TGUSLSPIRVVersion):TGUSLUTF8String;

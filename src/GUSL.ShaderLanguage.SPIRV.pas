@@ -58,14 +58,19 @@ uses SysUtils,
      GUSL.ShaderLanguage.Syntax,
      GUSL.ShaderLanguage.RayTracing,
      GUSL.ShaderLanguage.Checker,
-     GUSL.ShaderLanguage.Layout;
+     GUSL.ShaderLanguage.Layout,
+     GUSL.ShaderLanguage.IR;
 
 type TGUSLWords=TGUSLUInt32DynamicArray;
 
 // aProgram as SPIR-V of the version its options name, with the capabilities and the extensions it declares; raises
 // EGUSLError where the program needs a capability its options do not have
 function GUSLWriteSPIRV(const aProgram:TGUSLProgram;out aCapabilities:TGUSLUInt32DynamicArray;
-                                 out aExtensions:TGUSLUTF8StringDynamicArray):TGUSLWords;
+                        out aExtensions:TGUSLUTF8StringDynamicArray):TGUSLWords; overload;
+
+// A verified SSA body of the same program can supply the entry function.
+function GUSLWriteSPIRV(const aProgram:TGUSLProgram;out aCapabilities:TGUSLUInt32DynamicArray;
+                        out aExtensions:TGUSLUTF8StringDynamicArray;const aIR:TGUSLIRFunction):TGUSLWords; overload;
 
 // How SPIR-V calls a capability, by its number
 function GUSLSPIRVCapabilityName(const aCapability:TGUSLUInt32):TGUSLUTF8String;
@@ -1676,6 +1681,7 @@ type { TGUSLSPIRVPointer }
      TGUSLSPIRVWriter=class
       private
        fProgram:TGUSLProgram;
+       fIR:TGUSLIRFunction;
        fOptions:TGUSLOptions;
        fSingleInvocationWorkgroup:boolean;
        fModule:TGUSLSPIRVModule;
@@ -1751,6 +1757,7 @@ type { TGUSLSPIRVPointer }
        function Construct(const aCall:TGUSLCall;const aArguments:TGUSLSPIRVIDs):TGUSLUInt32;
        procedure Statement(const aStatement:TGUSLStatement);
        procedure WriteFunction(const aFunction:TGUSLFunction);
+       procedure WriteIRBody(const aFirst:TGUSLUInt32);
        procedure WriteResources;
        procedure WriteRayResources;
        function RayTransformType:TGUSLUInt32;
@@ -5311,8 +5318,150 @@ begin
 
 end;
 
-// A function: its head and parameters, the first block with its variables, the parameters copied into variables
-// of their own so that they can be assigned to, its body
+// Each SSA definition maps to a SPIR-V result ID; only resource operations access storage.
+procedure TGUSLSPIRVWriter.WriteIRBody(const aFirst:TGUSLUInt32);
+var Labels,Values,Operands:TGUSLWords;
+    PhiPositions:TGUSLInt32DynamicArray;
+    BlockID,Index,Position,ID,Parent:TGUSLInt32;
+    Block:PGUSLIRBlock;
+    Instruction:PGUSLIRInstruction;
+
+ function ValueID(const aID:TGUSLInt32):TGUSLUInt32;
+ begin
+  result:=Values[fIR.Resolve(aID)];
+ end;
+
+ procedure Emit(const aID:TGUSLInt32);
+ var Item:PGUSLIRInstruction;
+     Left,Right,TypeID:TGUSLUInt32;
+     Variable:TGUSLVariable;
+     Pointer_:TGUSLSPIRVPointer;
+ begin
+  Item:=fIR.Value(aID);
+  TypeID:=fModule.TypeOf(Item^.ValueType);
+  case Item^.Opcode of
+   TGUSLIROp.Literal:begin
+    case Item^.ValueType.Base of
+     TGUSLBase.Bool:begin
+      Values[aID]:=fModule.ConstantBool(Item^.Immediate<>0);
+     end;
+     TGUSLBase.Int:begin
+      Values[aID]:=fModule.ConstantInt(TGUSLInt32(Item^.Immediate));
+     end;
+     else begin
+      Values[aID]:=fModule.ConstantUInt(Item^.Immediate);
+     end;
+    end;
+   end;
+   TGUSLIROp.Binary:begin
+    Left:=ValueID(Item^.Arguments[0]);
+    Right:=ValueID(Item^.Arguments[1]);
+    if Item^.Operator_ in [TGUSLBinaryOperator.Equal..TGUSLBinaryOperator.GreaterEqual] then begin
+     Values[aID]:=Compare(Item^.Operator_,fIR.Value(Item^.Arguments[0])^.ValueType,Item^.ValueType,Left,Right);
+    end else begin
+     Values[aID]:=Arithmetic(Item^.Operator_,Item^.ValueType,Left,Right);
+    end;
+   end;
+   TGUSLIROp.BufferLoad,TGUSLIROp.BufferStore:begin
+    Variable:=fProgram.Buffers[Item^.Slot];
+    Pointer_:=Default(TGUSLSPIRVPointer);
+    Pointer_.PointerType:=Variable.VariableType;
+    Pointer_.Storage:=fBufferStorage;
+    Pointer_.Layout:=Variable.BlockLayout;
+    Pointer_.LaidOut:=true;
+    Pointer_.MemoryQualifiers:=Variable.MemoryQualifiers;
+    TypeID:=fModule.TypePointer(Pointer_.Storage,fModule.TypeOf(Pointer_.PointerType,true,Pointer_.Layout));
+    Pointer_.ID:=Result_(SpvOpAccessChain,TypeID,[fBufferIDs[Variable.Slot],fModule.ConstantInt(0),ValueID(Item^.Arguments[0])]);
+    if Item^.Opcode=TGUSLIROp.BufferLoad then begin
+     Values[aID]:=Load(Pointer_);
+    end else begin
+     StoreTo(Pointer_,ValueID(Item^.Arguments[1]));
+    end;
+   end;
+   TGUSLIROp.GlobalID:begin
+    Values[aID]:=Result_(SpvOpLoad,TypeID,[BuiltinOf(TGUSLBuiltinVariable.GlobalID)]);
+   end;
+   TGUSLIROp.Extract:begin
+    Values[aID]:=Result_(SpvOpCompositeExtract,TypeID,[ValueID(Item^.Arguments[0]),Item^.Immediate]);
+   end;
+   TGUSLIROp.Splat:begin
+    Values[aID]:=Splat(ValueID(Item^.Arguments[0]),Item^.ValueType);
+   end;
+   else begin
+    raise EGUSLError.Create('Invalid SSA instruction in SPIR-V function body');
+   end;
+  end;
+ end;
+
+begin
+
+ SetLength(Values,fIR.ValueCount);
+ SetLength(PhiPositions,fIR.ValueCount);
+ SetLength(Labels,fIR.BlockCount);
+ Labels[0]:=aFirst;
+ for Index:=1 to fIR.BlockCount-1 do begin
+  Labels[Index]:=fModule.NewID;
+ end;
+
+ for Index:=0 to fIR.Order.Count-1 do begin
+  BlockID:=fIR.Order.Items[Index];
+  Block:=fIR.Block(BlockID);
+  if BlockID<>0 then begin
+   Label_(Labels[BlockID]);
+  end;
+
+  // Backedge definitions can appear later in the binary. Record the operand locations.
+  for Position:=0 to Block^.Phis.Count-1 do begin
+   ID:=Block^.Phis.Items[Position];
+   Instruction:=fIR.Value(ID);
+   if Instruction^.Alias<0 then begin
+    Values[ID]:=fModule.NewID;
+    SetLength(Operands,2+(2*Block^.Parents.Count));
+    Operands[0]:=fModule.TypeOf(Instruction^.ValueType);
+    Operands[1]:=Values[ID];
+    for Parent:=0 to Block^.Parents.Count-1 do begin
+     Operands[3+(2*Parent)]:=Labels[Block^.Parents.Items[Parent]];
+    end;
+    PhiPositions[ID]:=fBody.Count+3;
+    Code(SpvOpPhi,Operands);
+   end;
+  end;
+  for Position:=0 to Block^.Instructions.Count-1 do begin
+   Emit(Block^.Instructions.Items[Position]);
+  end;
+
+  case Block^.Terminator of
+   TGUSLIRTerminator.Jump:begin
+    Branch(Labels[Block^.Target]);
+   end;
+   TGUSLIRTerminator.Branch:begin
+    if Block^.ContinueTarget>=0 then begin
+     Code(SpvOpLoopMerge,[Labels[Block^.Merge],Labels[Block^.ContinueTarget],0]);
+    end else begin
+     Code(SpvOpSelectionMerge,[Labels[Block^.Merge],0]);
+    end;
+    Code(SpvOpBranchConditional,[ValueID(Block^.Condition),Labels[Block^.Target],Labels[Block^.ElseTarget]]);
+    fEnded:=true;
+   end;
+   else begin
+    Code(SpvOpReturn,[]);
+    fEnded:=true;
+   end;
+  end;
+ end;
+
+ for ID:=0 to fIR.ValueCount-1 do begin
+  Instruction:=fIR.Value(ID);
+  if (Instruction^.Opcode=TGUSLIROp.Phi) and (Instruction^.Alias<0) then begin
+   for Parent:=0 to length(Instruction^.Arguments)-1 do begin
+    fBody.Words[PhiPositions[ID]+(2*Parent)]:=ValueID(Instruction^.Arguments[Parent]);
+   end;
+  end;
+ end;
+
+end;
+
+// The function header, parameters, entry label and body in module order.
 procedure TGUSLSPIRVWriter.WriteFunction(const aFunction:TGUSLFunction);
 var Index:TGUSLInt32;
     Parameters:TGUSLSPIRVIDs;
@@ -5372,7 +5521,11 @@ begin
  end;
 
  fParameterIDs:=ParameterValues;
- Statement(aFunction.Body);
+ if assigned(fIR) then begin
+  WriteIRBody(First);
+ end else begin
+  Statement(aFunction.Body);
+ end;
 
  // A block left open ends: a void function returns, any other cannot get there
  if not fEnded then begin
@@ -6049,11 +6202,18 @@ begin
 end;
 
 function GUSLWriteSPIRV(const aProgram:TGUSLProgram;out aCapabilities:TGUSLUInt32DynamicArray;
-                                 out aExtensions:TGUSLUTF8StringDynamicArray):TGUSLWords;
+                        out aExtensions:TGUSLUTF8StringDynamicArray):TGUSLWords;
+begin
+ result:=GUSLWriteSPIRV(aProgram,aCapabilities,aExtensions,nil);
+end;
+
+function GUSLWriteSPIRV(const aProgram:TGUSLProgram;out aCapabilities:TGUSLUInt32DynamicArray;
+                        out aExtensions:TGUSLUTF8StringDynamicArray;const aIR:TGUSLIRFunction):TGUSLWords;
 var Writer:TGUSLSPIRVWriter;
 begin
  Writer:=TGUSLSPIRVWriter.Create(aProgram);
  try
+  Writer.fIR:=aIR;
   result:=Writer.Write;
   aCapabilities:=Copy(Writer.fModule.fCapabilityList,0,Writer.fModule.fCountCapabilities);
   aExtensions:=Copy(Writer.fModule.fExtensionList,0,Writer.fModule.fCountExtensions);

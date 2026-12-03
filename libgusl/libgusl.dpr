@@ -48,7 +48,8 @@ const StatusOK=0;
       FlagMSLArgumentBuffers=$10;
       FlagStripDebugNames=$20;
       FlagParamsAsPushConstants=$40;
-      AllFlags=$7f;
+      FlagCodegenSSA=$80;
+      AllFlags=$ff;
 
 type { TGUSLCCompiler }
 
@@ -168,6 +169,11 @@ begin
  aContext.fCompiler.OptimizeAST:=(aFlags and FlagOptimizeAST)<>0;
  aContext.fCompiler.OptimizeSPIRV:=(aFlags and FlagOptimizeSPIRV)<>0;
  aContext.fCompiler.OptimizeSPIRVSSA:=(aFlags and FlagOptimizeSSA)<>0;
+ if (aFlags and FlagCodegenSSA)<>0 then begin
+  aContext.fCompiler.CodegenPath:=TGUSLCodegenPath.SSA;
+ end else begin
+  aContext.fCompiler.CodegenPath:=TGUSLCodegenPath.Direct;
+ end;
  aContext.fCompiler.GLSLCompatibility:=(aFlags and FlagGLSLCompatibility)<>0;
  aContext.fCompiler.MSLArgumentBuffers:=(aFlags and FlagMSLArgumentBuffers)<>0;
  aContext.fCompiler.ParamsAsPushConstants:=(aFlags and FlagParamsAsPushConstants)<>0;

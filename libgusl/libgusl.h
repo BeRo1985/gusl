@@ -66,7 +66,8 @@ enum gusl_flags {
     GUSL_GLSL_COMPATIBILITY = 0x08,
     GUSL_MSL_ARGUMENT_BUFFERS = 0x10,
     GUSL_STRIP_DEBUG_NAMES = 0x20,
-    GUSL_PARAMS_AS_PUSH_CONSTANTS = 0x40
+    GUSL_PARAMS_AS_PUSH_CONSTANTS = 0x40,
+    GUSL_CODEGEN_SSA = 0x80
 };
 
 /* Static UTF-8 version string. Create returns NULL on allocation failure.

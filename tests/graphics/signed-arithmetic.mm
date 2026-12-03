@@ -29,10 +29,11 @@
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include "signed-arithmetic.h"
+#include "ir-swap.h"
 #include <cstdio>
 #include <cstring>
 
-template<class T> static void dispatch(id<MTLDevice> device, id<MTLCommandQueue> queue, NSString* name) {
+template<class Fixture> static void dispatch(id<MTLDevice> device, id<MTLCommandQueue> queue, NSString* name) {
     NSError* error = nil;
     NSURL* url = [NSURL fileURLWithPath:[name stringByAppendingString:@".metal.metallib"]];
     id<MTLLibrary> library = [device newLibraryWithURL:url error:&error];
@@ -42,7 +43,7 @@ template<class T> static void dispatch(id<MTLDevice> device, id<MTLCommandQueue>
     id<MTLComputePipelineState> pipeline = [device newComputePipelineStateWithFunction:entry error:&error];
     if (!pipeline) throw std::runtime_error(error.localizedDescription.UTF8String);
 
-    SignedArithmetic<T> data;
+    Fixture data;
     const size_t bytes = sizeof(data.rows);
     id<MTLBuffer> buffer = [device newBufferWithBytes:data.rows.data() length:bytes options:MTLResourceStorageModeShared];
     if (!buffer) throw std::runtime_error("Could not allocate shared readback buffer");
@@ -58,7 +59,7 @@ template<class T> static void dispatch(id<MTLDevice> device, id<MTLCommandQueue>
         throw std::runtime_error(commands.error.localizedDescription.UTF8String);
     std::memcpy(data.rows.data(), buffer.contents, bytes);
     data.check(name.UTF8String);
-    std::printf("%s: signed division and remainder passed (%s)\n", name.UTF8String, device.name.UTF8String);
+    std::printf("%s: readback passed (%s)\n", name.UTF8String, device.name.UTF8String);
 }
 
 int main() {
@@ -68,8 +69,11 @@ int main() {
             if (!device) throw std::runtime_error("No Metal device");
             id<MTLCommandQueue> queue = [device newCommandQueue];
             if (!queue) throw std::runtime_error("Could not create Metal command queue");
-            dispatch<int32_t>(device, queue, @"signed32");
-            dispatch<int64_t>(device, queue, @"signed64");
+            dispatch<SignedArithmetic<int32_t>>(device, queue, @"signed32");
+            dispatch<SignedArithmetic<int64_t>>(device, queue, @"signed64");
+            dispatch<SignedArithmetic<int32_t>>(device, queue, @"signed32-ssa");
+            dispatch<IRSwap>(device, queue, @"swap-direct");
+            dispatch<IRSwap>(device, queue, @"swap-ssa");
             return 0;
         } catch (const std::exception& error) {
             std::fprintf(stderr, "%s\n", error.what());

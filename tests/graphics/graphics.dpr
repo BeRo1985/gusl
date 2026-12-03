@@ -906,6 +906,40 @@ begin
  raise Exception.Create('Missing aligned physical load');
 end;
 
+// Both compilation paths use the same dispatch and host buffer layout.
+procedure TestSharedIR;
+var Compiler:TGUSLCompiler;
+    Path:TGUSLCodegenPath;
+    Source,Name:TGUSLUTF8String;
+begin
+ Compiler:=TGUSLCompiler.Create;
+ try
+  Source:=LoadSource('../ir/swap.comp.gusl');
+  Compiler.Version:=TGUSLSPIRVVersion.SPIRV10;
+  for Path:=low(TGUSLCodegenPath) to high(TGUSLCodegenPath) do begin
+   Compiler.CodegenPath:=Path;
+   if Path=TGUSLCodegenPath.SSA then begin
+    Name:='swap-ssa';
+   end else begin
+    Name:='swap-direct';
+   end;
+   Compile(Compiler,Source,TGUSLTarget.Metal);
+   SaveMetal(Name+'.metal',Compiler.MSL);
+   Compile(Compiler,Source,TGUSLTarget.SPIRV);
+   SaveModule(Name+'.spv',Compiler);
+  end;
+
+  Compiler.CodegenPath:=TGUSLCodegenPath.SSA;
+  Source:=LoadSource('../ir/signed.comp.gusl');
+  Compile(Compiler,Source,TGUSLTarget.Metal);
+  SaveMetal('signed32-ssa.metal',Compiler.MSL);
+  Compile(Compiler,Source,TGUSLTarget.SPIRV);
+  SaveModule('signed32-ssa.spv',Compiler);
+ finally
+  FreeAndNil(Compiler);
+ end;
+end;
+
 procedure TestSignedArithmetic;
 var Compiler:TGUSLCompiler;
     Library_:TGUSLLibrary;
@@ -1643,6 +1677,7 @@ end;
 
 begin
  TestSignedArithmetic;
+ TestSharedIR;
  TestParams;
  TestModuleGlobals;
  TestAutoParamPush;

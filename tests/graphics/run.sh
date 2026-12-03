@@ -136,13 +136,13 @@ metal_check='
   xcrun -sdk macosx clang++ -std=c++17 -fobjc-arc -framework Metal -framework Foundation signed-arithmetic.mm -o signed-arithmetic &&
     ./signed-arithmetic'
 if [[ "$(uname -s)" == Darwin ]]; then
-  cp "$graphics_dir"/signed-arithmetic.{h,mm} "$work/"
+  cp "$graphics_dir"/signed-arithmetic.{h,mm} "$graphics_dir/ir-swap.h" "$work/"
   (cd "$work" && sh -c "$metal_check")
 fi
 if [[ ${1:-} == --metal-ssh ]]; then
   (
     cd "$work"
-    tar -cf - ./*.metal -C "$graphics_dir" signed-arithmetic.h signed-arithmetic.mm
+    tar -cf - ./*.metal -C "$graphics_dir" signed-arithmetic.h signed-arithmetic.mm ir-swap.h
   ) | ssh -T -- "$2" 'set -eu
     work=$(mktemp -d)
     trap '\''rm -rf -- "$work"'\'' EXIT
