@@ -37,6 +37,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -144,6 +145,83 @@ static void drawControl(int version) {
             check(pixel[0] == 0 && pixel[1] == 255 && pixel[2] == 0, prefix + "discard changed the clear color");
         }
     }
+    glUseProgram(0);
+    glDeleteProgram(program);
+    glDeleteShader(frag);
+    glDeleteShader(vert);
+}
+
+static void drawParams(int version, bool push) {
+    const std::string prefix = std::to_string(version) + "-";
+    const std::string parameters = prefix + (push ? "push-params" : "params");
+    GLuint program = glCreateProgram();
+    GLuint vert = shader(GL_VERTEX_SHADER, prefix + "textured.vert");
+    GLuint frag = shader(GL_FRAGMENT_SHADER, parameters + ".frag");
+    glAttachShader(program, vert);
+    glAttachShader(program, frag);
+    glBindAttribLocation(program, 0, "gusl_attr0");
+    glBindFragDataLocation(program, 0, "gusl_color0");
+    link(program);
+
+    std::ifstream mapping(parameters + ".txt");
+    std::string name;
+    int size, overlayOffset, tintOffset, enabledOffset, channelsOffset, stepsOffset;
+    GLuint buffer = 0;
+    std::map<std::string, GLint> locations;
+    if (push) {
+        std::string uniform;
+        while (mapping >> name >> uniform) {
+            const auto location = glGetUniformLocation(program, uniform.c_str());
+            check(location >= 0, uniform);
+            locations.emplace(name, location);
+        }
+    } else {
+        check(bool(mapping >> name >> size >> overlayOffset >> tintOffset >> enabledOffset >> channelsOffset >> stepsOffset),
+              "parameter reflection");
+        const GLuint block = glGetUniformBlockIndex(program, name.c_str());
+        check(block != GL_INVALID_INDEX, "reflected parameter block name");
+        glUniformBlockBinding(program, block, 0);
+        glGenBuffers(1, &buffer);
+        glBindBuffer(GL_UNIFORM_BUFFER, buffer);
+        std::vector<GLubyte> initial(size, 0);
+        glBufferData(GL_UNIFORM_BUFFER, size, initial.data(), GL_DYNAMIC_DRAW);
+        glBindBufferBase(GL_UNIFORM_BUFFER, 0, buffer);
+    }
+
+    // Both draws use the same linked program. Only the four reflected RGBA components change.
+    for (float red : {0.25f, 0.75f}) {
+        const GLfloat overlay[] = {red, 1, 0, 0.5f};
+        if (push) glUniform4fv(locations.at("overlay"), 1, overlay);
+        else glBufferSubData(GL_UNIFORM_BUFFER, overlayOffset, sizeof(overlay), overlay);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        GLubyte pixel[4];
+        glReadPixels(0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+        check(std::abs(pixel[0] - red * 255) <= 1 && pixel[1] == 255 && pixel[2] == 0 &&
+              std::abs(int(pixel[3]) - 128) <= 1, prefix + "edited color parameter");
+    }
+
+    // Select the separate RGB control with a scalar and a vector boolean.
+    const GLfloat tint[] = {0, 0.5f, 1};
+    const GLuint channels[] = {0, 1};
+    const GLint one = 1;
+    if (push) {
+        glUniform1ui(locations.at("enabled"), one);
+        glUniform2uiv(locations.at("channels"), 1, channels);
+        glUniform1i(locations.at("steps"), one);
+        glUniform3fv(locations.at("tint"), 1, tint);
+    } else {
+        glBufferSubData(GL_UNIFORM_BUFFER, enabledOffset, sizeof(one), &one);
+        glBufferSubData(GL_UNIFORM_BUFFER, channelsOffset, sizeof(channels), channels);
+        glBufferSubData(GL_UNIFORM_BUFFER, stepsOffset, sizeof(one), &one);
+        glBufferSubData(GL_UNIFORM_BUFFER, tintOffset, sizeof(tint), tint);
+    }
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    GLubyte pixel[4];
+    glReadPixels(0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+    check(pixel[0] == 0 && std::abs(int(pixel[1]) - 128) <= 1 && pixel[2] == 255 && pixel[3] == 255,
+          prefix + "RGB parameter selected by bool and bvec2");
+
+    glDeleteBuffers(1, &buffer);
     glUseProgram(0);
     glDeleteProgram(program);
     glDeleteShader(frag);
@@ -711,6 +789,8 @@ int main() {
             if (version > supported) continue;
             draw(version);
             drawControl(version);
+            drawParams(version, false);
+            drawParams(version, true);
             if (supported >= 330) drawTextured(version);
             if (version >= 430) {
                 if (version >= 460 || extendedCounters) dispatchCounters(version);

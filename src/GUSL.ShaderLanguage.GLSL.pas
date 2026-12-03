@@ -1961,7 +1961,7 @@ begin
  if fProgram.Precise then begin
   NeedVersion(fProgram.EntryPoint,400,'Precise arithmetic');
  end;
- if fProgram.Modules[0].InvariantPosition then begin
+ if fProgram.InvariantPosition then begin
   Line('invariant gl_Position;');
  end;
  if fProgram.EntryPoint.Interlock<>TGUSLInterlock.None then begin

@@ -14,7 +14,7 @@ module.exports = grammar({
 
   rules: {
     source_file: $ => repeat(choice($.import_declaration, $.struct_declaration, $.buffer_reference_declaration,
-      $.global_declaration, $.block_declaration, $.function_definition, $.instruction_declaration,
+      $.global_declaration, $.param_declaration, $.block_declaration, $.function_definition, $.instruction_declaration,
       $.spirv_type_declaration, $.spirv_mode, $.spirv_global, $.subroutine_declaration, $.precision_declaration, $.invariant_declaration)),
     comment: () => token(choice(seq('//', /[^\n]*/), seq('/*', /[^*]*\*+([^/*][^*]*\*+)*/, '/'))),
     identifier: () => /[A-Za-z_][A-Za-z_0-9]*/,
@@ -22,6 +22,11 @@ module.exports = grammar({
       /([0-9]+\.[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?([lL]?[fF])?/, /[0-9]+[eE][+-]?[0-9]+([lL]?[fF])?/)),
 
     import_declaration: $ => seq('import', field('name', $.identifier), ';'),
+    param_declaration: $ => seq('param', optional('color'), field('type', $.identifier), field('name', $.identifier),
+      optional(seq('=', $._expression)), optional(seq('in', $.param_bound, '..', $.param_bound)), ';'),
+    param_bound: () => seq(optional(choice('-', '+')), choice(/0[xX][a-fA-F0-9]+[uU]?/, /[0-9]+[uU]/,
+      /([0-9]*\.[0-9]+([eE][+-]?[0-9]+)?|[0-9]+\.?[eE][+-]?[0-9]+)([lL]?[fF])?/,
+      seq(/[0-9]+/, optional(token.immediate(/\.([lL]?[fF])?/))))),
     buffer_reference_declaration: $ => seq('buffer_reference', '(', 'align', '=', $._expression, ')', optional('readonly'),
       field('type', $.identifier), field('name', $.identifier), ';'),
     struct_declaration: $ => seq('struct', field('name', $.identifier), '{', repeat($.member_declaration), '}', optional(';')),

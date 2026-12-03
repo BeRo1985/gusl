@@ -145,7 +145,8 @@ The default editor profile checks SPIR-V semantics at version 1.6 with all GUSL 
 enabled. An explicit `target` of `spirv`, `metal` or `glsl` also runs that backend. To check a
 specific device, set `capabilities` to a list of GUSL capability names. An empty list selects the
 core feature set. Profiles apply in order to matching filenames or workspace-relative paths.
-Patterns support `*` (including directory separators) and `?`.
+Patterns support `*` (including directory separators) and `?`. Set `paramsAsPushConstants`
+to check a shader with its editable parameters in push storage.
 
 For example, the following VS Code workspace settings restrict desktop fragment shaders to
 GLSL 3.30. Zed accepts the same options without the `gusl.` prefix under
@@ -254,6 +255,15 @@ fragment void main() {
 The optional pair after a resource keyword is its `(set,binding)`. Declarations without a pair
 use the first free bindings in set zero, in source order. Explicit bindings are reserved first.
 `Reflection.Bindings` lists the logical coordinates, kind and access of each descriptor.
+
+`param float speed = 1 in 0..4;` exposes an editable control. Mark RGB and RGBA controls
+explicitly with `param color vec3 tint;` or `param color vec4 overlay;`. Hosts can discover
+each control's type, default, range, color flag and buffer offset through
+`Reflection.Params` or the C API. A shader can import these controls along with its
+textures, buffers and stage interfaces. Controls share a uniform buffer by default.
+Set `Compiler.ParamsAsPushConstants:=true`, use `guslc --params-as-push-constants`,
+or pass `GUSL_PARAMS_AS_PUSH_CONSTANTS` to `gusl_set_flags` to include them in the
+shader's push data. [Host-editable parameters](LANGUAGE.md#host-editable-parameters)
 
 | Declaration | Use |
 | --- | --- |

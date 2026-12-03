@@ -7,7 +7,7 @@ let client;
 
 function options() {
   const config = vscode.workspace.getConfiguration('gusl');
-  return Object.fromEntries(['modulePaths', 'target', 'spirvVersion', 'glslVersion', 'glslCompatibility', 'capabilities', 'profiles']
+  return Object.fromEntries(['modulePaths', 'target', 'spirvVersion', 'glslVersion', 'glslCompatibility', 'paramsAsPushConstants', 'capabilities', 'profiles']
     .map(key => [key, config.get(key)]));
 }
 

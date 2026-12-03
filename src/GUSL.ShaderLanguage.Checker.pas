@@ -39,8 +39,8 @@ unit GUSL.ShaderLanguage.Checker;
 //    component masks, and ?: with a mask chooses each component.
 //  - A generic function has a specialization for each tuple of inferred scalar or vector types.
 //  - Parameters may have defaults, and arguments may name their parameter (fbm(p, octaves: 5)).
-//  - import noise; brings in the module noise of the library (the module source of the options), which may import
-//    others; a module of the library has structs, constants and functions only.
+//  - Imports share types, functions, global resources and stage interfaces. Each module contributes its
+//    declarations once, after its dependencies. The main source supplies the entry point.
 //  - % of floats is mod; an integer divided or taken modulo by nought gives nought (the output writes that).
 //  - auto takes the type of its value; a matrix is constructed and indexed by columns. In mat2(a, b, c, d), m[0] contains
 //    (a, b) and m[1] contains (c, d).
@@ -178,6 +178,8 @@ type // What the built-in functions do
        fArena:TGUSLArena;
        fOptions:TGUSLOptions;
        fModules:TGUSLModules;
+       fSPIRVModes:TGUSLSPIRVSpecifiers;
+       fInvariantPosition:boolean;
        fEntryPoint:TGUSLFunction;
        fStageVariables:TGUSLVariables;
        fStageRoots:TGUSLVariables;
@@ -209,6 +211,8 @@ type // What the built-in functions do
        fPushConstants:TGUSLVariables;
        fPushOffsets:TGUSLInt32DynamicArray;
        fPushSize:TGUSLInt32;
+       fParamBlock:TGUSLVariable;
+       fParams:TGUSLParamInfos;
        fSpecs:TGUSLVariables;
        fShareds:TGUSLVariables;
        fUsesHalfMatrix:boolean;
@@ -220,6 +224,8 @@ type // What the built-in functions do
        property Arena:TGUSLArena read fArena write fArena;
        property Options:TGUSLOptions read fOptions write fOptions;
        property Modules:TGUSLModules read fModules write fModules;
+       property SPIRVModes:TGUSLSPIRVSpecifiers read fSPIRVModes;
+       property InvariantPosition:boolean read fInvariantPosition;
        property EntryPoint:TGUSLFunction read fEntryPoint write fEntryPoint;
        property Kernel:TGUSLFunction read fEntryPoint write fEntryPoint;
        property StageVariables:TGUSLVariables read fStageVariables write fStageVariables;
@@ -251,6 +257,8 @@ type // What the built-in functions do
        property PushConstants:TGUSLVariables read fPushConstants write fPushConstants;
        property PushOffsets:TGUSLInt32DynamicArray read fPushOffsets write fPushOffsets;
        property PushSize:TGUSLInt32 read fPushSize write fPushSize;
+       property ParamBlock:TGUSLVariable read fParamBlock;
+       property Params:TGUSLParamInfos read fParams;
        property Specs:TGUSLVariables read fSpecs write fSpecs;
        property Shareds:TGUSLVariables read fShareds write fShareds;
        property UsesHalfMatrix:boolean read fUsesHalfMatrix write fUsesHalfMatrix;
@@ -797,6 +805,10 @@ type { TGUSLScope }
       private
        fProgram:TGUSLProgram;
        fModuleCount:TGUSLInt32;
+       fDependencyModules:TGUSLModules;
+       fDependencyCount:TGUSLInt32;
+       fGlobalDeclarations:TGUSLGlobalDeclarations;
+       fParamPushVariables:TGUSLVariables;
        fFunctionCount:TGUSLInt32;
        fOptions:TGUSLOptions;
        fTarget:TGUSLTarget;
@@ -850,7 +862,10 @@ type { TGUSLScope }
        procedure CheckAddressConversion(const aNode:TGUSLNode;const aType:TGUSLType);
        procedure CheckAddressCall(const aCall:TGUSLCall);
        procedure CheckGlobals;
-       procedure ResolveFeedbackBuffers(const aModule:TGUSLModule);
+       procedure PrepareParams;
+       procedure CollectModuleGlobals;
+       procedure CheckParamDefaults;
+       procedure ResolveFeedbackBuffers;
        procedure CheckEntryPoint;
        procedure CheckMeshOutputOrder;
        procedure CheckConstants;
@@ -1170,8 +1185,17 @@ begin
   end;
  end;
 
- // Parse the module into the shared syntax arena.
- Module:=GUSLParse(aSource,aName,fProgram.fArena,fDiagnostics);
+ // Resolve an imported source once, even when several modules depend on it.
+ if aName='' then begin
+  Source:=aSource;
+ end else begin
+  Found:=assigned(fOptions.ModuleSource) and fOptions.ModuleSource(aName,Source);
+  if not Found then begin
+   raise EGUSLError.CreateAt(aPosition,'There is no module "'+string(aName)+'"',aFrom);
+  end;
+ end;
+
+ Module:=GUSLParse(Source,aName,fProgram.fArena,fDiagnostics);
  fProgram.fPrecise:=fProgram.fPrecise or Module.Precise;
  if assigned(fDiagnostics) then begin
   fDiagnostics.RaiseFirst;
@@ -1183,10 +1207,6 @@ begin
 
  fProgram.fModules[fModuleCount]:=Module;
  inc(fModuleCount);
-
- if (length(aName)>0) and (length(Module.Globals)>0) then begin
-  raise EGUSLError.CreateAt(Module.Globals[0].Position,'A module of the library has no buffers, push constants, spec constants or shared arrays',aName);
- end;
 
  // Check function declarations before loading imported modules.
  for Index:=0 to length(Module.Functions)-1 do begin
@@ -1224,18 +1244,16 @@ begin
   fFunctions.AddObject(String(Module.Functions[Index].Name),Module.Functions[Index]);
  end;
 
- // Resolve the module's imports through the configured source provider.
  for Index:=0 to length(Module.Imports)-1 do begin
-
-  Found:=assigned(fOptions.ModuleSource) and fOptions.ModuleSource(Module.Imports[Index],Source);
-
-  if not Found then begin
-   raise EGUSLError.CreateAt(Module.ImportPositions[Index],'There is no module "'+String(Module.Imports[Index])+'"',aName);
-  end;
-
-  LoadModule(Module.Imports[Index],Source,Module.ImportPositions[Index],aName);
-
+  LoadModule(Module.Imports[Index],'',Module.ImportPositions[Index],aName);
  end;
+
+ // Each module contributes its declarations once, after its dependencies.
+ if fDependencyCount=length(fDependencyModules) then begin
+  SetLength(fDependencyModules,(fDependencyCount*2)+16);
+ end;
+ fDependencyModules[fDependencyCount]:=Module;
+ inc(fDependencyCount);
 
 end;
 
@@ -2009,9 +2027,9 @@ begin
   end;
  end;
 
- for ModuleIndex:=length(fProgram.fModules)-1 downto 0 do begin
+ for ModuleIndex:=0 to length(fDependencyModules)-1 do begin
 
-  Module:=fProgram.fModules[ModuleIndex];
+  Module:=fDependencyModules[ModuleIndex];
   fModule:=Module.Name;
 
   for Index:=0 to length(Module.Structs)-1 do begin
@@ -2135,7 +2153,7 @@ begin
 end;
 
 // Resolves capture strides after all output declarations are known.
-procedure TGUSLChecker.ResolveFeedbackBuffers(const aModule:TGUSLModule);
+procedure TGUSLChecker.ResolveFeedbackBuffers;
 var Declaration:TGUSLGlobalDeclaration;
     Variable,Other:TGUSLVariable;
     Stream:TGUSLFeedbackBuffer;
@@ -2145,7 +2163,7 @@ begin
 
  // A stride belongs to the binding, regardless of which declaration supplied it.
  StreamCount:=0;
- for Declaration in aModule.Globals do begin
+ for Declaration in fGlobalDeclarations do begin
   Variable:=Declaration.Variable;
   if Variable.FeedbackBuffer<0 then begin
    continue;
@@ -2218,7 +2236,160 @@ begin
 
 end;
 
-// Registers module resources and flattens stage interfaces into numbered locations.
+// The stage shares its imported declarations. Each module keeps its own syntax and source locations.
+procedure TGUSLChecker.CollectModuleGlobals;
+var Module:TGUSLModule;
+    Declaration:TGUSLGlobalDeclaration;
+    Specifier:TGUSLSPIRVSpecifier;
+    GlobalCount,ModeCount:TGUSLInt32;
+begin
+
+ GlobalCount:=0;
+ ModeCount:=0;
+ for Module in fDependencyModules do begin
+  inc(GlobalCount,length(Module.Globals));
+  inc(ModeCount,length(Module.SPIRVModes));
+  fProgram.fInvariantPosition:=fProgram.fInvariantPosition or Module.InvariantPosition;
+ end;
+ SetLength(fGlobalDeclarations,GlobalCount);
+ SetLength(fProgram.fSPIRVModes,ModeCount);
+
+ // Declaration order determines automatic bindings, specialization IDs and push offsets.
+ GlobalCount:=0;
+ ModeCount:=0;
+ for Module in fDependencyModules do begin
+  for Declaration in Module.Globals do begin
+   fGlobalDeclarations[GlobalCount]:=Declaration;
+   inc(GlobalCount);
+  end;
+  for Specifier in Module.SPIRVModes do begin
+   fProgram.fSPIRVModes[ModeCount]:=Specifier;
+   inc(ModeCount);
+  end;
+ end;
+
+end;
+
+// Runtime controls use either one uniform block or individual fields of the existing push data.
+procedure TGUSLChecker.PrepareParams;
+var Global,Block,First:TGUSLGlobalDeclaration;
+    Struct:TGUSLStructType;
+    TypeName:TGUSLUTF8String;
+    ValueType,StorageType:TGUSLType;
+    PushVariable:TGUSLVariable;
+    Info:TGUSLParamInfo;
+    Count,Index:TGUSLInt32;
+
+ function NameTaken:boolean;
+ var Declaration:TGUSLGlobalDeclaration;
+ begin
+  result:=(fStructs.IndexOf(string(TypeName))>=0) or (fFunctions.IndexOf(string(TypeName))>=0);
+  if not result then begin
+   for Declaration in fGlobalDeclarations do begin
+    if Declaration.Variable.Name=TypeName then begin
+     result:=true;
+     exit;
+    end;
+   end;
+  end;
+ end;
+
+begin
+
+ Count:=0;
+ First:=nil;
+ for Global in fGlobalDeclarations do begin
+  if Global.Variable.Kind=TGUSLVariableKind.HostParam then begin
+   if not assigned(First) then begin
+    First:=Global;
+   end;
+   inc(Count);
+  end;
+ end;
+ if Count=0 then begin
+  exit;
+ end;
+
+ Block:=nil;
+ Struct:=nil;
+ if fOptions.ParamsAsPushConstants then begin
+  SetLength(fParamPushVariables,Count);
+ end else begin
+  // GLSL 1.40 can expose the whole struct as a member of an unnamed uniform block.
+  TypeName:='GUSLParams';
+  while NameTaken do begin
+   TypeName:=TypeName+'_';
+  end;
+  Struct:=TGUSLStructType(fProgram.fArena.Own(TGUSLStructType.Create(TypeName,'')));
+  Block:=TGUSLGlobalDeclaration(NewNode(TGUSLGlobalDeclaration.Create,First));
+  Block.TypeName:=TypeName;
+  Block.Variable:=TGUSLVariable(NewNode(TGUSLVariable.Create,First));
+  Block.Variable.Name:=TypeName;
+  Block.Variable.Kind:=TGUSLVariableKind.UniformBuffer;
+  Block.Variable.ReadOnly:=true;
+  Block.Variable.VariableType:=TGUSLType.MakeStruct(Struct);
+  Block.Variable.BlockLayout:=TGUSLBlockLayout.STD140;
+  Block.Variable.BlockNames:=TGUSLBlockNames.TypeOnly;
+  Block.Variable.DescriptorBinding:=-1;
+  fProgram.fParamBlock:=Block.Variable;
+ end;
+
+ SetLength(fProgram.fParams,Count);
+ Index:=0;
+ for Global in fGlobalDeclarations do begin
+  if Global.Variable.Kind<>TGUSLVariableKind.HostParam then begin
+   continue;
+  end;
+  if ((not TGUSLType.Parse(Global.TypeName,ValueType)) or not (ValueType.IsScalar or ValueType.IsVector)) or
+     not (ValueType.Base in [TGUSLBase.Float,TGUSLBase.Int,TGUSLBase.UInt,TGUSLBase.Bool]) then begin
+   Fail(Global,'A param requires a 32-bit float, integer or boolean scalar or vector');
+  end;
+  Info:=Global.ParamInfo;
+  if Info.Color and ((ValueType.Base<>TGUSLBase.Float) or not (ValueType.Size in [3,4])) then begin
+   Fail(Global,'A color parameter requires vec3 (RGB) or vec4 (RGBA)');
+  end;
+  Info.Name:=Global.Variable.Name;
+  Info.TypeName:=Global.TypeName;
+  Info.Components:=ValueType.Size;
+  Info.BindingIndex:=-1;
+  Info.PushConstantIndex:=-1;
+  fProgram.fParams[Index]:=Info;
+  Global.Variable.VariableType:=ValueType;
+  Global.Variable.Slot:=Index;
+
+  // Host buffer booleans occupy a uint32 per component on all three targets.
+  StorageType:=ValueType;
+  if StorageType.Base=TGUSLBase.Bool then begin
+   StorageType.Base:=TGUSLBase.UInt;
+  end;
+  if assigned(Block) then begin
+   Global.Variable.BlockOwner:=Block.Variable;
+   Struct.AddMember(Info.Name,StorageType);
+  end else begin
+   PushVariable:=TGUSLVariable(NewNode(TGUSLVariable.Create,Global.Variable));
+   PushVariable.Name:=Info.Name;
+   PushVariable.Kind:=TGUSLVariableKind.Push;
+   PushVariable.ReadOnly:=true;
+   PushVariable.VariableType:=StorageType;
+   fParamPushVariables[Index]:=PushVariable;
+  end;
+  inc(Index);
+ end;
+
+ // Append the backing resource so earlier automatic binding numbers keep their meaning.
+ if not assigned(Block) then begin
+  exit;
+ end;
+ Index:=length(fProgram.fStructs);
+ SetLength(fProgram.fStructs,Index+1);
+ fProgram.fStructs[Index]:=Struct;
+ Index:=length(fGlobalDeclarations);
+ SetLength(fGlobalDeclarations,Index+1);
+ fGlobalDeclarations[Index]:=Block;
+
+end;
+
+// Register module resources and flatten stage interfaces into numbered locations.
 procedure TGUSLChecker.CheckGlobals;
 var Module:TGUSLModule;
     Index:TGUSLInt32;
@@ -2250,11 +2421,11 @@ var Module:TGUSLModule;
   end;
  end;
 
- // Explicit bindings throughout the module are reserved before automatic slots are allocated.
+ // Reserve explicit bindings from every module before allocating automatic slots.
  function Occupied(const aVariable:TGUSLVariable;const aBinding:TGUSLInt32;const aAllowImageAliases:boolean):boolean;
  var Declaration:TGUSLGlobalDeclaration;
  begin
-  for Declaration in Module.Globals do begin
+  for Declaration in fGlobalDeclarations do begin
    if (Declaration.Variable<>aVariable) and (Declaration.Variable.DescriptorSet=aVariable.DescriptorSet) and
       (Declaration.Variable.DescriptorBinding=aBinding) then begin
     // Different views into a Vulkan image table share one descriptor set layout binding.
@@ -2298,7 +2469,7 @@ var Module:TGUSLModule;
   end;
   Start:=0;
   for PreviousIndex:=0 to Index-1 do begin
-   Other:=Module.Globals[PreviousIndex].Variable;
+   Other:=fGlobalDeclarations[PreviousIndex].Variable;
    if (Other.Kind=TGUSLVariableKind.AtomicCounter) and (Other.BufferIndex=Variable.BufferIndex) then begin
     Start:=Other.CounterOffset;
     if Other.Name<>'' then begin
@@ -2514,12 +2685,11 @@ var Module:TGUSLModule;
 
 begin
 
- Module:=fProgram.fModules[0];
  NextBinding:=0;
  TextureCount:=0;
  SamplerCount:=0;
  fProgram.fUsesArgumentBuffers:=(fTarget=TGUSLTarget.Metal) and fOptions.MSLArgumentBuffers;
- SetLength(fProgram.fDescriptors,length(Module.Globals));
+ SetLength(fProgram.fDescriptors,length(fGlobalDeclarations));
  BufferCount:=0;
  PushCount:=0;
  SpecCount:=0;
@@ -2530,37 +2700,39 @@ begin
  Stage:=fProgram.fEntryPoint.Stage;
  StencilMode:=false;
  WorkgroupMode:=false;
- for Specifier in Module.SPIRVModes do begin
-  CheckSpecifier(Module,Specifier);
-  if Specifier.Name='StencilRefReplacingEXT' then begin
-   if (Stage<>TGUSLStage.Fragment) or StencilMode then begin
-    Fail(Module,'StencilRefReplacingEXT requires a fragment entry and can occur only once');
-   end;
-   StencilMode:=true;
-  end else if (Specifier.Name='LocalSize') or (Specifier.Name='LocalSizeId') or (Specifier.Name='TileShadingRateQCOM') then begin
-   if WorkgroupMode or not (Stage in [TGUSLStage.Compute,TGUSLStage.Task,TGUSLStage.Mesh]) then begin
-    Fail(Module,'A workgroup entry can have one workgroup size mode');
-   end;
-   WorkgroupMode:=true;
-   if Specifier.Name='TileShadingRateQCOM' then begin
-    if Stage<>TGUSLStage.Compute then begin
-     Fail(Module,'Tile shading rate requires a compute entry point');
+ for Module in fDependencyModules do begin
+  if Module.InvariantPosition and (Stage<>TGUSLStage.Vertex) then begin
+   Fail(Module,'invariant gl_Position requires a vertex entry point');
+  end;
+  for Specifier in Module.SPIRVModes do begin
+   CheckSpecifier(Module,Specifier);
+   if Specifier.Name='StencilRefReplacingEXT' then begin
+    if (Stage<>TGUSLStage.Fragment) or StencilMode then begin
+     Fail(Module,'StencilRefReplacingEXT requires a fragment entry and can occur only once');
     end;
-   end else begin
-    if (Specifier.Name='LocalSizeId') and (fOptions.Version<TGUSLSPIRVVersion.SPIRV16) then begin
-     Fail(Module,'LocalSizeId requires the Vulkan 1.3 target');
+    StencilMode:=true;
+   end else if ((Specifier.Name='LocalSize') or (Specifier.Name='LocalSizeId')) or (Specifier.Name='TileShadingRateQCOM') then begin
+    if WorkgroupMode or not (Stage in [TGUSLStage.Compute,TGUSLStage.Task,TGUSLStage.Mesh]) then begin
+     Fail(Module,'A workgroup entry can have one workgroup size mode');
     end;
-    for Index:=0 to 2 do begin
-     if (fProgram.EntryPoint.KernelSizes[Index].Name<>'') or
-        (fProgram.EntryPoint.KernelSizes[Index].Value<>Specifier.Arguments[Index].WordValue) then begin
-      Fail(Module,'The SPIR-V workgroup size must match the entry point dimensions');
+    WorkgroupMode:=true;
+    if Specifier.Name='TileShadingRateQCOM' then begin
+     if Stage<>TGUSLStage.Compute then begin
+      Fail(Module,'Tile shading rate requires a compute entry point');
+     end;
+    end else begin
+     if (Specifier.Name='LocalSizeId') and (fOptions.Version<TGUSLSPIRVVersion.SPIRV16) then begin
+      Fail(Module,'LocalSizeId requires the Vulkan 1.3 target');
+     end;
+     for Index:=0 to 2 do begin
+      if (fProgram.EntryPoint.KernelSizes[Index].Name<>'') or
+         (fProgram.EntryPoint.KernelSizes[Index].Value<>Specifier.Arguments[Index].WordValue) then begin
+       Fail(Module,'The SPIR-V workgroup size must match the entry point dimensions');
+      end;
      end;
     end;
    end;
   end;
- end;
- if Module.InvariantPosition and (Stage<>TGUSLStage.Vertex) then begin
-  Fail(fProgram.EntryPoint,'invariant gl_Position requires a vertex entry point');
  end;
  if Stage in GUSLRayStages then begin
   RayBuiltin('launchID',TGUSLType.Make(TGUSLBase.UInt,3),5319);
@@ -2614,11 +2786,19 @@ begin
  end;
  fModule:='';
 
- for Index:=0 to length(Module.Globals)-1 do begin
+ for Index:=0 to length(fGlobalDeclarations)-1 do begin
 
-  Global:=Module.Globals[Index];
+  Global:=fGlobalDeclarations[Index];
   Variable:=Global.Variable;
 
+  if Variable.Kind=TGUSLVariableKind.HostParam then begin
+   if (assigned(fGlobals.FindHere(Variable.Name)) or (fFunctions.IndexOf(string(Variable.Name))>=0)) or
+      (fStructs.IndexOf(string(Variable.Name))>=0) then begin
+    Fail(Variable,'Duplicate parameter name "'+string(Variable.Name)+'"');
+   end;
+   fGlobals.Add(Variable);
+   continue;
+  end;
   if Variable.Kind=TGUSLVariableKind.AtomicCounter then begin
    if (assigned(fGlobals.FindHere(Variable.Name)) or (fFunctions.IndexOf(string(Variable.Name))>=0)) or
       (fStructs.IndexOf(string(Variable.Name))>=0) then begin
@@ -2692,7 +2872,11 @@ begin
    // Resource handles can only appear as named operands of a sampling operation.
    VariableType:=TGUSLType.VoidType;
   end else begin
-   VariableType:=TypeOfName(Global,Global.TypeName);
+   if Variable=fProgram.fParamBlock then begin
+    VariableType:=Variable.VariableType;
+   end else begin
+    VariableType:=TypeOfName(Global,Global.TypeName);
+   end;
    if (Variable.BlockRowMajor and not Variable.DirectBlock) and (VariableType.Matrix or VariableType.IsStruct) then begin
     VariableType.RowMajorStorage:=true;
    end;
@@ -3085,11 +3269,11 @@ begin
      LengthVariable:=fGlobals.FindHere(Global.LengthName);
 
      if not ((assigned(LengthVariable) and (LengthVariable.Kind=TGUSLVariableKind.Spec)) and LengthVariable.VariableType.IsInteger) then begin
-      raise EGUSLError.CreateAt(Global.LengthPosition,'The length of a shared array is a number or a spec constant of an int or a uint, declared before it','');
+      raise EGUSLError.CreateAt(Global.LengthPosition,'The length of a shared array is a number or a spec constant of an int or a uint, declared before it',Global.Module);
      end;
 
      if LengthVariable.SpecInt<=0 then begin
-      raise EGUSLError.CreateAt(Global.LengthPosition,'The spec constant "'+String(Global.LengthName)+'" is nought or less by default','');
+      raise EGUSLError.CreateAt(Global.LengthPosition,'The spec constant "'+string(Global.LengthName)+'" is nought or less by default',Global.Module);
      end;
 
      Variable.ArraySpec:=LengthVariable;
@@ -3097,7 +3281,7 @@ begin
 
     end else begin
      if Global.LengthValue<=0 then begin
-      raise EGUSLError.CreateAt(Global.LengthPosition,'A shared array is longer than nought','');
+      raise EGUSLError.CreateAt(Global.LengthPosition,'A shared array is longer than nought',Global.Module);
      end;
 
      Variable.ArrayLength:=Global.LengthValue;
@@ -3108,7 +3292,9 @@ begin
   end;
 
   if Variable.BlockNames=TGUSLBlockNames.TypeOnly then begin
-   RegisterBlockMembers;
+   if Variable<>fProgram.fParamBlock then begin
+    RegisterBlockMembers;
+   end;
   end else begin
    fGlobals.Add(Variable);
   end;
@@ -3137,13 +3323,21 @@ begin
   end;
  end;
  SetLength(fProgram.fBuffers,BufferCount);
+
+ // Explicit push declarations keep their layout when the host changes the parameter storage option.
+ for Index:=0 to length(fParamPushVariables)-1 do begin
+  Variable:=fParamPushVariables[Index];
+  fProgram.fParams[Index].PushConstantIndex:=PushCount;
+  Append(fProgram.fPushConstants,PushCount);
+ end;
  SetLength(fProgram.fPushConstants,PushCount);
+
  SetLength(fProgram.fSpecs,SpecCount);
  SetLength(fProgram.fShareds,SharedCount);
  SetLength(fProgram.fStageVariables,InterfaceCount);
  SetLength(fProgram.fAtomicCounters,CounterCount);
  SetLength(fProgram.fUniformValues,UniformCount);
- ResolveFeedbackBuffers(Module);
+ ResolveFeedbackBuffers;
 
 end;
 
@@ -3423,6 +3617,112 @@ begin
  VisitFunction(fProgram.fEntryPoint,BeforeCounts);
 end;
 
+// Evaluate the initial host values after module constants have been resolved.
+procedure TGUSLChecker.CheckParamDefaults;
+var Global:TGUSLGlobalDeclaration;
+    Slot,Lane:TGUSLInt32;
+
+ function Component(const aValue:TGUSLExpression;const aLane:TGUSLInt32):TGUSLDouble;
+ var Literal:TGUSLLiteral;
+     Variable:TGUSLVariable;
+     Argument:TGUSLExpression;
+     Index,Width:TGUSLInt32;
+     InputBase:TGUSLBase;
+ begin
+  InputBase:=aValue.ExpressionType.Base;
+  if aValue is TGUSLLiteral then begin
+   Literal:=TGUSLLiteral(aValue);
+   case Literal.Kind of
+    TGUSLLiteralKind.Bool:begin
+     result:=ord(Literal.BoolValue);
+    end;
+    TGUSLLiteralKind.Float,TGUSLLiteralKind.Double_:begin
+     result:=Literal.FloatValue;
+    end;
+    else begin
+     result:=Literal.IntValue;
+    end;
+   end;
+  end else if aValue is TGUSLNameExpression then begin
+   Variable:=TGUSLNameExpression(aValue).Variable;
+   if (not Variable.ModuleConstant) or not assigned(Variable.ConstantValue) then begin
+    Fail(aValue,'A parameter default requires a constant value');
+   end;
+   result:=Component(Variable.ConstantValue,aLane);
+  end else if (aValue is TGUSLUnary) and
+              (TGUSLUnary(aValue).Operator_ in [TGUSLUnaryOperator.Negate,TGUSLUnaryOperator.Plus]) then begin
+   result:=Component(TGUSLUnary(aValue).Operand,aLane);
+   if TGUSLUnary(aValue).Operator_=TGUSLUnaryOperator.Negate then begin
+    result:=-result;
+   end;
+  end else if aValue is TGUSLConvert then begin
+   Argument:=TGUSLConvert(aValue).Value;
+   InputBase:=Argument.ExpressionType.Base;
+   result:=Component(Argument,aLane mod Argument.ExpressionType.Components);
+  end else if (aValue is TGUSLCall) and (TGUSLCall(aValue).Kind=TGUSLCallKind.Construct) then begin
+   // A single scalar fills every lane. Otherwise the arguments supply consecutive lanes.
+   Index:=aLane;
+   result:=0.0;
+   for Argument in TGUSLCall(aValue).Arguments do begin
+    Width:=Argument.ExpressionType.Components;
+    if (Index<Width) or (length(TGUSLCall(aValue).Arguments)=1) then begin
+     InputBase:=Argument.ExpressionType.Base;
+     result:=Component(Argument,Index mod Width);
+     break;
+    end;
+    dec(Index,Width);
+   end;
+  end else begin
+   Fail(aValue,'A parameter default requires numeric or boolean constants or constructors');
+   result:=0.0;
+   exit;
+  end;
+
+  // Signed and unsigned integer constructors preserve the low 32 bits.
+  case aValue.ExpressionType.Base of
+   TGUSLBase.Bool:begin
+    result:=ord(result<>0.0);
+   end;
+   TGUSLBase.Int:begin
+    if InputBase in [TGUSLBase.Int,TGUSLBase.UInt] then begin
+     result:=TGUSLInt32(trunc(result));
+    end else if (result<=-2147483649.0) or (result>=2147483648.0) then begin
+     Fail(aValue,'Parameter default exceeds the int range');
+    end;
+    result:=trunc(result);
+   end;
+   TGUSLBase.UInt:begin
+    if InputBase in [TGUSLBase.Int,TGUSLBase.UInt] then begin
+     result:=TGUSLUInt32(trunc(result));
+    end else if (result<=-1.0) or (result>=4294967296.0) then begin
+     Fail(aValue,'Parameter default exceeds the uint range');
+    end;
+    result:=trunc(result);
+   end;
+   else begin
+   end;
+  end;
+ end;
+
+begin
+
+ // Each reflected value keeps its logical type, including booleans stored in unsigned buffer fields.
+ for Global in fGlobalDeclarations do begin
+  if Global.Variable.Kind=TGUSLVariableKind.HostParam then begin
+   Slot:=Global.Variable.Slot;
+   if assigned(Global.Default) then begin
+    Global.Default:=ConvertTo(CheckExpression(Global.Default),Global.Variable.VariableType,'The parameter default');
+    for Lane:=0 to fProgram.fParams[Slot].Components-1 do begin
+     fProgram.fParams[Slot].Defaults[Lane]:=Component(Global.Default,Lane);
+    end;
+   end else begin
+    fProgram.fParams[Slot].Defaults[0]:=fProgram.fParams[Slot].Minimum;
+   end;
+  end;
+ end;
+
+end;
+
 // The constants of all modules, those of the imported ones first, each in its order
 procedure TGUSLChecker.CheckConstants;
 var ModuleIndex,Index,Count:TGUSLInt32;
@@ -3475,9 +3775,9 @@ begin
 
  Count:=0;
 
- for ModuleIndex:=length(fProgram.fModules)-1 downto 0 do begin
+ for ModuleIndex:=0 to length(fDependencyModules)-1 do begin
 
-  Module:=fProgram.fModules[ModuleIndex];
+  Module:=fDependencyModules[ModuleIndex];
   fModule:=Module.Name;
 
   for Index:=0 to length(Module.Constants)-1 do begin
@@ -3496,7 +3796,7 @@ begin
  end;
 
  SetLength(fProgram.fConstants,Count);
- for Declaration in fProgram.Modules[0].Globals do begin
+ for Declaration in fGlobalDeclarations do begin
   Variable:=Declaration.Variable;
   if (Variable.Kind=TGUSLVariableKind.UniformValue) and assigned(Declaration.Default) then begin
    Variable.ConstantValue:=ConvertTo(CheckInitializer(Declaration.Default,Variable.VariableType),Variable.VariableType,'Uniform initializer');
@@ -4222,7 +4522,7 @@ end;
 // Resolve the expression's type and whether it can be assigned to.
 function TGUSLChecker.CheckExpression(const aExpression:TGUSLExpression;const aIndexBase,aOpaqueArgument,aBlockBase:boolean):TGUSLExpression;
 var Name:TGUSLNameExpression;
-    Dimensions:TGUSLCall;
+    Dimensions,Conversion:TGUSLCall;
     Dimension,Index:TGUSLInt32;
     Variable:TGUSLVariable;
     Literal:TGUSLLiteral;
@@ -4287,8 +4587,25 @@ begin
     Variable:=Name.Variable;
    end else begin
     Variable:=fScope.Find(Name.Name);
-    if assigned(Variable) and assigned(Variable.BlockOwner) then begin
-     result:=CheckExpression(ExpandBlockMember(Name,Variable),aIndexBase,aOpaqueArgument,aBlockBase);
+    if assigned(Variable) and (assigned(Variable.BlockOwner) or (Variable.Kind=TGUSLVariableKind.HostParam)) then begin
+     if assigned(Variable.BlockOwner) then begin
+      result:=CheckExpression(ExpandBlockMember(Name,Variable),aIndexBase,aOpaqueArgument,aBlockBase);
+     end else begin
+      Name.Variable:=fParamPushVariables[Variable.Slot];
+      Name.Variable.Referenced:=true;
+      Name.ExpressionType:=Name.Variable.VariableType;
+      Name.Assignable:=false;
+      result:=Name;
+     end;
+     if (Variable.Kind=TGUSLVariableKind.HostParam) and (Variable.VariableType.Base=TGUSLBase.Bool) then begin
+      Conversion:=TGUSLCall(NewNode(TGUSLCall.Create,Name));
+      Conversion.Kind:=TGUSLCallKind.Construct;
+      Conversion.ExpressionType:=Variable.VariableType;
+      Conversion.Name:=Variable.VariableType.Name;
+      Conversion.ResizeArguments(1);
+      Conversion.Arguments[0]:=result;
+      result:=Conversion;
+     end;
      exit;
     end;
    end;
@@ -7823,6 +8140,8 @@ begin
 
   LoadModule('',aSource,TGUSLPosition.Create(1,1),'');
   SetLength(fProgram.fModules,fModuleCount);
+  SetLength(fDependencyModules,fDependencyCount);
+  CollectModuleGlobals;
   if not assigned(fProgram.fEntryPoint) then begin
    raise EGUSLError.CreateAt(TGUSLPosition.Create(1,1),'The kernel is missing, or a vertex or fragment entry point is required','');
   end;
@@ -7936,9 +8255,11 @@ begin
    AddGLSLState;
   end;
   CheckStructs;
+  PrepareParams;
   CheckPrototypes;
   CheckGlobals;
   CheckConstants;
+  CheckParamDefaults;
   CheckEntryPoint;
 
   for Index:=0 to length(fProgram.fModules[0].Functions)-1 do begin

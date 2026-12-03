@@ -89,6 +89,7 @@ type // What a word is
        Colon,
        Question,
        Dot,
+       DotDot,
        Plus,
        Minus,
        Star,
@@ -439,6 +440,9 @@ begin
   TGUSLTokenKind.Dot:begin
    result:='"."';
   end;
+  TGUSLTokenKind.DotDot:begin
+   result:='".."';
+  end;
   TGUSLTokenKind.Plus:begin
    result:='"+"';
   end;
@@ -769,7 +773,7 @@ begin
     inc(Index);
    end;
 
-   if (Index<=Length_) and (aSource[Index]='.') then begin
+   if ((Index<=Length_) and (aSource[Index]='.')) and (PeekAt(Index+1)<>'.') then begin
 
     IsFloat:=true;
     inc(Index);
@@ -873,7 +877,12 @@ begin
     Add(TGUSLTokenKind.Question,Start,1);
    end;
    '.':begin
-    Add(TGUSLTokenKind.Dot,Start,1);
+    if Next='.' then begin
+     Add(TGUSLTokenKind.DotDot,Start,2);
+     inc(Index);
+    end else begin
+     Add(TGUSLTokenKind.Dot,Start,1);
+    end;
    end;
    '~':begin
     Add(TGUSLTokenKind.Tilde,Start,1);

@@ -96,6 +96,7 @@ type TGUSLFunction=class;
        GLSLBuiltin,
        AtomicCounter,
        UniformValue,
+       HostParam,
        SPIRVGlobal
       );
 
@@ -967,6 +968,7 @@ type TGUSLFunction=class;
      TGUSLGlobalDeclaration=class(TGUSLNode)
       private
        fVariable:TGUSLVariable;
+       fParamInfo:TGUSLParamInfo;
        fTypeName:TGUSLUTF8String;
        fDefault:TGUSLExpression;
        fLengthValue:TGUSLInt64;
@@ -976,6 +978,7 @@ type TGUSLFunction=class;
        constructor Create;
        destructor Destroy; override;
        property Variable:TGUSLVariable read fVariable write fVariable;
+       property ParamInfo:TGUSLParamInfo read fParamInfo write fParamInfo;
        property TypeName:TGUSLUTF8String read fTypeName write fTypeName;
        property Default:TGUSLExpression read fDefault write fDefault;
        property LengthValue:TGUSLInt64 read fLengthValue write fLengthValue;

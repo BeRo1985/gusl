@@ -127,6 +127,7 @@ type { TGUSLIntegerConstant }
        function ParseStruct(const aModule:TGUSLModule;const aBlockVariable:TGUSLVariable=nil):TGUSLStructDeclaration;
        function ParseBufferReference:TGUSLBufferReferenceDeclaration;
        procedure ParseGlobal(const aModule:TGUSLModule;const aKind:TGUSLVariableKind;const aOverrides:PGUSLBlockDefaults=nil);
+       procedure ParseParam(const aGlobal:TGUSLGlobalDeclaration);
        procedure ParseLayoutGlobal(const aModule:TGUSLModule);
        procedure ParseKernel(const aModule:TGUSLModule);
        function ParseDeclaration(const aTypeName:TGUSLUTF8String;const aIsConst:boolean;const aPosition:TGUSLPosition;
@@ -309,7 +310,10 @@ begin
    end;
    TGUSLTokenKind.Identifier:begin
 
-    if Token.Text='precision' then begin
+    if Token.Text='param' then begin
+     ParseGlobal(result,TGUSLVariableKind.HostParam);
+     continue;
+    end else if Token.Text='precision' then begin
      inc(fIndex);
      if ((Current.Text<>'lowp') and (Current.Text<>'mediump')) and (Current.Text<>'highp') then begin
       Fail('Expected lowp, mediump or highp in a precision declaration');
@@ -1402,7 +1406,48 @@ begin
 
 end;
 
-// Reads a storage or interface declaration following its leading qualifier.
+// Defaults are shader expressions. Range endpoints are signed numeric literals.
+procedure TGUSLParser.ParseParam(const aGlobal:TGUSLGlobalDeclaration);
+var Info:TGUSLParamInfo;
+
+ function Bound:TGUSLDouble;
+ var Token:TGUSLToken;
+     Negative:boolean;
+ begin
+  Negative:=Accept(TGUSLTokenKind.Minus);
+  if not Negative then begin
+   Accept(TGUSLTokenKind.Plus);
+  end;
+  Token:=Current;
+  if not (Token.Kind in [TGUSLTokenKind.IntLiteral,TGUSLTokenKind.UIntLiteral,TGUSLTokenKind.FloatLiteral,TGUSLTokenKind.DoubleLiteral]) then begin
+   Fail(Token.Position,'Expected a numeric parameter range endpoint');
+  end;
+  inc(fIndex);
+  result:=Token.FloatValue;
+  if Negative then begin
+   result:=-result;
+  end;
+ end;
+
+begin
+ Info:=aGlobal.ParamInfo;
+ Info.Minimum:=0.0;
+ Info.Maximum:=1.0;
+ Info.HasDefault:=Accept(TGUSLTokenKind.Assign);
+ if Info.HasDefault then begin
+  aGlobal.Default:=ParseConditional;
+ end;
+ Info.HasRange:=Current.Text='in';
+ if Info.HasRange then begin
+  inc(fIndex);
+  Info.Minimum:=Bound;
+  Expect(TGUSLTokenKind.DotDot,'".." between the parameter range endpoints');
+  Info.Maximum:=Bound;
+ end;
+ aGlobal.ParamInfo:=Info;
+end;
+
+// Read a storage or interface declaration following its leading qualifier.
 procedure TGUSLParser.ParseGlobal(const aModule:TGUSLModule;const aKind:TGUSLVariableKind;const aOverrides:PGUSLBlockDefaults);
 var Token,TypeToken:TGUSLToken;
     Block:TGUSLStructDeclaration;
@@ -1419,12 +1464,19 @@ var Token,TypeToken:TGUSLToken;
     ExplicitBlock:boolean;
     ValueType:TGUSLType;
     Qualifier:TGUSLMemoryQualifier;
+    ParamInfo:TGUSLParamInfo;
 
 begin
 
  Token:=Current;
  inc(fIndex);
  Global:=TGUSLGlobalDeclaration(Node(TGUSLGlobalDeclaration.Create,Token.Position));
+ if (aKind=TGUSLVariableKind.HostParam) and (Current.Text='color') then begin
+  inc(fIndex);
+  ParamInfo:=Global.ParamInfo;
+  ParamInfo.Color:=true;
+  Global.ParamInfo:=ParamInfo;
+ end;
  Global.Default:=nil;
  Global.LengthValue:=0;
  Global.LengthName:='';
@@ -1437,7 +1489,7 @@ begin
   TGUSLTextureType.Parse(Token.Text,Family,TextureType);
   Variable.TextureType:=TextureType;
  end;
- Variable.ReadOnly:=aKind in [TGUSLVariableKind.Push,TGUSLVariableKind.Spec,TGUSLVariableKind.Input];
+ Variable.ReadOnly:=aKind in [TGUSLVariableKind.Push,TGUSLVariableKind.Spec,TGUSLVariableKind.Input,TGUSLVariableKind.HostParam];
  Variable.WriteOnly:=false;
  Variable.IsArray:=aKind in [TGUSLVariableKind.Buffer,TGUSLVariableKind.Shared];
  Variable.ArrayLength:=0;
@@ -1585,6 +1637,9 @@ begin
 
  // What follows the name: [] after a buffer, [length] after a shared array, = and the value after a spec constant
  case Variable.Kind of
+  TGUSLVariableKind.HostParam:begin
+   ParseParam(Global);
+  end;
   TGUSLVariableKind.UniformValue:begin
    Variable.Location:=-1;
    Variable.ReadOnly:=true;

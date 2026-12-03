@@ -103,7 +103,14 @@ When only unsuffixed integer literals determine a parameter, it defaults to `flo
 compatibility with float templates. Use `int(1)` or `1u` to select an integer specialization.
 
 `import noise;` asks the host for the source of the module named `noise`. A library module can
-import others and contribute structs, constants and functions.
+import others and contribute types, constants, functions and global declarations. For example,
+`import visualizer;` can supply textures, buffers, push and specialization constants, editable
+parameters and the fragment inputs and outputs used by a layer. The main source supplies the
+stage entry point. Its stage and target determine which declarations are valid.
+
+GUSL processes dependencies before their importers, following sibling imports in source order.
+A module reached through several imports contributes its declarations once. Names, explicit
+bindings and interface locations follow the same collision rules across the linked shader.
 
 ## Expressions and control flow
 
@@ -161,6 +168,49 @@ nearest switch or loop. `continue` targets the nearest loop, including inside a 
 `return` ends a function. `discard;` terminates a fragment invocation.
 
 ## Stages and storage
+
+### Host-editable parameters
+
+A global `param` declares a read-only shader input that the host can edit at runtime.
+Use `color` after `param` to mark a floating-point `vec3` as RGB or a `vec4` as RGBA.
+
+```gusl
+param float speed = 1 in 0..4;
+param vec3 direction = vec3(0, 0, 1);
+param color vec3 tint = vec3(0.25, 0.5, 1);
+param color vec4 overlay = vec4(1, 1, 1, 0.5);
+```
+
+The host can offer a color picker for both `tint` and `overlay`. It chooses the color
+space and UI. Ordinary vectors such as `direction` keep their numeric meaning.
+Scalar and vector parameters accept 32-bit `float`, `int`, `uint` and `bool` components.
+The language places no fixed count on parameters or colors. The available storage depends
+on the target and the selected parameter storage mode.
+
+The optional initializer accepts literals, signed values, constructors and named constants
+formed from them. The optional `in min..max` describes a suggested range for each component.
+The default range is 0 through 1. Omitting the initializer starts the first component at the
+minimum and the remaining components at zero. The host can inspect `HasRange` and `HasDefault`
+to distinguish explicit metadata. The range does not clamp values supplied by the host.
+
+By default all parameters, including imported ones, share one `std140` uniform buffer.
+It receives the next free binding in set zero after the shader's declared resources. After compilation,
+walk `Compiler.Reflection.Params` in declaration order. `BindingIndex` selects the block in
+`Reflection.Bindings`, and `Offset` locates the parameter in bytes. Initialize the buffer
+from `Defaults` and upload edits using the same offsets. Boolean components occupy a
+32-bit unsigned integer each, with zero for false and one for true. C hosts can retrieve
+the same metadata using `gusl_param_count` and `gusl_get_param`.
+
+Set `Compiler.ParamsAsPushConstants:=true`, pass `--params-as-push-constants` to `guslc`,
+or set the C flag `GUSL_PARAMS_AS_PUSH_CONSTANTS` to append parameters after the shader's
+explicit `push` fields. In this mode `BindingIndex` is −1 and `PushConstantIndex` selects
+the field in `Reflection.PushConstants`. In uniform-buffer mode `PushConstantIndex` is −1.
+On Vulkan, use the reflected byte offsets and check the whole `PushConstantSize` against
+the device's `maxPushConstantsSize`. Metal uses `MSLPushBufferIndex`. OpenGL exposes
+individual uniforms named by each push field's `GLSLName`. In the C API a `binding` of −1
+identifies push storage, and `glsl_block_name` then names the individual OpenGL uniform.
+
+### Stage interfaces
 
 | Entry | Interface |
 | --- | --- |

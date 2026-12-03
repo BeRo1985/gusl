@@ -2463,7 +2463,7 @@ begin
  end;
  if (fProgram.EntryPoint.Stage=TGUSLStage.Vertex) and (aKind=TGUSLVariableKind.Output) then begin
   Line('struct '+Name+' {');
-  if fProgram.Modules[0].InvariantPosition then begin
+  if fProgram.InvariantPosition then begin
    Line(' float4 clipPosition [[position, invariant]];');
   end else begin
    Line(' float4 clipPosition [[position]];');

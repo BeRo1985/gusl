@@ -23,6 +23,12 @@ spirv-dis cli.spv -o cli.spvasm
 grep -q 'OpPhi' cli.spvasm
 glslangValidator -S frag cli.glsl
 
+./guslc -V --params-as-push-constants -I"$testdir/imports" "$testdir/color.frag.gusl" -o push.spv
+spirv-val --target-env vulkan1.1 push.spv
+spirv-dis push.spv -o push.spvasm
+grep -q 'OpVariable .* PushConstant' push.spvasm
+if grep -q 'DescriptorSet' push.spvasm; then exit 1; fi
+
 # A stage mismatch or a source error must preserve an existing artifact.
 if ./guslc -I"$testdir/imports" -S vert "$testdir/color.frag.gusl" -o cli.spv; then exit 1; fi
 if ./guslc -V "$testdir/color.frag.gusl" -o cli.spv 2>diagnostics; then exit 1; fi

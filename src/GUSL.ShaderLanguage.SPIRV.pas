@@ -5651,7 +5651,7 @@ begin
  if fProgram.EntryPoint.Stage=TGUSLStage.Vertex then begin
   fPositionID:=fModule.GlobalVariable(fModule.TypeOf(TGUSLType.Vec(4)),SpvStorageOutput);
   fModule.Decorate(fPositionID,SpvDecorationBuiltIn,[SpvBuiltInPosition]);
-  if fProgram.Modules[0].InvariantPosition then begin
+  if fProgram.InvariantPosition then begin
    fModule.Decorate(fPositionID,SpvDecorationInvariant,[]);
   end;
   AddInterface(fPositionID);
@@ -5829,7 +5829,7 @@ begin
     fModule.ExecutionMode(Entry,SpvExecutionModeOutputPrimitivesEXT,[TGUSLUInt32(Kernel.MaxPrimitives)]);
    end;
    ExplicitSize:=false;
-   for Mode in fProgram.Modules[0].SPIRVModes do begin
+   for Mode in fProgram.SPIRVModes do begin
     if (Mode.Name='LocalSize') or (Mode.Name='LocalSizeId') or (Mode.Name='TileShadingRateQCOM') then begin
      ExplicitSize:=true;
      break;
@@ -5842,7 +5842,7 @@ begin
   end;
  end;
  fModule.EntryPoint(Model,Entry,Kernel.Name,Interface_);
- for Mode in fProgram.Modules[0].SPIRVModes do begin
+ for Mode in fProgram.SPIRVModes do begin
   ModeWords:=fModule.SpecifierWords(Mode,2);
   ModeWords[0]:=Entry;
   ModeWords[1]:=GUSLRegistryEnums[Mode.RegistryIndex].Code;

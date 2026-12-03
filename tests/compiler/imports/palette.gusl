@@ -1,3 +1,7 @@
+in(0) vec2 uv;
+out(0) vec4 color;
+param float intensity = 1 in 0..2;
+
 vec4 tint(float value) {
-  return vec4(value, 0.5, 0.0, 1.0);
+  return vec4(value * intensity, 0.5, 0.0, 1.0);
 }

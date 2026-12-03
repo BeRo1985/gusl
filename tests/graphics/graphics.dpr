@@ -1245,6 +1245,189 @@ begin
 end;
 
 // Exercise the Vulkan-only shader operations and their feature diagnostics.
+procedure TestParams;
+const Offsets:array[0..7] of TGUSLInt32=(0,16,32,48,64,72,80,88);
+var Compiler:TGUSLCompiler;
+    Target:TGUSLTarget;
+    Reflection:TGUSLReflection;
+    Index:TGUSLInt32;
+    Source:TGUSLUTF8String;
+begin
+
+ Compiler:=TGUSLCompiler.Create;
+ try
+  Reflection:=Compiler.Reflection;
+  Source:=LoadSource('params.frag.gusl');
+  for Target:=low(Target) to high(Target) do begin
+   Compile(Compiler,Source,Target);
+   Check(length(Reflection.Params)=8,'Missing parameter declarations');
+   Check((length(Reflection.Bindings)=1) and (Reflection.Bindings[0].Block.Size=96),'Parameter block layout');
+   for Index:=0 to high(Offsets) do begin
+    Check(Reflection.Params[Index].Offset=Offsets[Index],'Parameter offset '+IntToStr(Index));
+    Check(Reflection.Params[Index].BindingIndex=0,'Parameter binding');
+    Check(Reflection.Params[Index].Color=(Index in [2,3]),'RGB and RGBA require an explicit color modifier');
+   end;
+   Check((Reflection.IndexOfParam('tint')=2) and (Reflection.IndexOfParam('unknown')=-1),'Parameter lookup');
+   Check((Reflection.Params[0].Defaults[0]=1.0) and (Reflection.Params[0].Maximum=4.0),'Scalar default and range');
+   Check((Reflection.Params[1].Defaults[0]=-1.0) and not Reflection.Params[1].HasRange,'Signed vector default');
+   Check((Reflection.Params[3].Defaults[2]=0.75) and (Reflection.Params[3].Defaults[3]=0.5),'Nested RGBA default');
+   Check((Reflection.Params[4].Defaults[0]=1.0) and (Reflection.Params[5].Defaults[1]=1.0),'Boolean defaults');
+   Check((Reflection.Params[6].Minimum=-4.0) and (Reflection.Params[6].Defaults[0]=-2.0),'Integer range and default');
+   Check(((not Reflection.Params[7].HasDefault) and Reflection.Params[7].HasRange) and
+         ((Reflection.Params[7].Defaults[0]=-0.5) and (Reflection.Params[7].Defaults[1]=0.0)),'Implicit initial values');
+   case Target of
+    TGUSLTarget.SPIRV:begin
+     SaveModule('params.frag.spv',Compiler);
+    end;
+    TGUSLTarget.Metal:begin
+     SaveMetal('params.frag.metal',Compiler.MSL);
+    end;
+    TGUSLTarget.GLSL:begin
+     SaveMetal('params.frag',Compiler.GLSL);
+    end;
+    else begin
+    end;
+   end;
+  end;
+
+  Compiler.MSLArgumentBuffers:=true;
+  Compile(Compiler,Source,TGUSLTarget.Metal);
+  Check((Reflection.Bindings[0].ArgumentBufferIndex=0) and (Reflection.Bindings[0].ArgumentID=0),'Parameter argument buffer');
+  SaveMetal('params-arguments.frag.metal',Compiler.MSL);
+  Compiler.MSLArgumentBuffers:=false;
+
+  // Several colors and enough controls to exceed a typical push constant block.
+  Source:='buffer(0,0) uint outputData[];';
+  for Index:=1 to 128 do begin
+   Source:=Source+'param color vec4 p'+IntToStr(Index)+';';
+  end;
+  Compile(Compiler,Source+'kernel(1) void main(){outputData[0]=uint(p128.a);}',TGUSLTarget.SPIRV);
+  Check((length(Reflection.Params)=128) and (Reflection.Params[127].Offset=2032),'Large parameter block');
+  Check((Reflection.Bindings[1].Binding=1) and (Reflection.PushConstantSize=0),'Explicit resource and parameter binding');
+
+  Compile(Compiler,'const float gain=0.25; param vec3 color=vec3(gain); kernel(1) void main(){}',TGUSLTarget.SPIRV);
+  Check((Reflection.Params[0].Defaults[2]=0.25) and not Reflection.Params[0].Color,'Ordinary parameter named color');
+  Compile(Compiler,'param uint mask=uint(-1) in +0..4294967295u; param int bits=int(0xffffffffu); kernel(1) void main(){}',TGUSLTarget.SPIRV);
+  Check((Reflection.Params[0].Defaults[0]=4294967295.0) and (Reflection.Params[1].Defaults[0]=-1.0),'Integer constructor defaults');
+  Reject(Compiler,'param color vec2 tint; kernel(1) void main(){}','vec3 (RGB) or vec4 (RGBA)');
+  Reject(Compiler,'param color ivec3 tint; kernel(1) void main(){}','vec3 (RGB) or vec4 (RGBA)');
+  Reject(Compiler,'param mat3 basis; kernel(1) void main(){}','scalar or vector');
+  Reject(Compiler,'param float one; param float two=one; kernel(1) void main(){}','constant');
+  Reject(Compiler,'param float one; param float one; kernel(1) void main(){}','Duplicate');
+  Reject(Compiler,'param float one in 0..; kernel(1) void main(){}','endpoint');
+  Reject(Compiler,'param vec3 axis; kernel(1) void main(){axis.x=1;}','cannot be assigned');
+  Check(length(Reflection.Params)=0,'Failed compile retained parameters');
+ finally
+  FreeAndNil(Compiler);
+ end;
+
+end;
+
+// Two imports share controls. The entry and its helpers see one linked shader interface.
+procedure TestModuleGlobals;
+const Source='import visualizer; fragment void main(){pixel=shade(uv);}';
+var Compiler:TGUSLCompiler;
+    Library_:TGUSLLibrary;
+    Reflection:TGUSLReflection;
+    Target:TGUSLTarget;
+    PushStorage:boolean;
+    Name:string;
+begin
+
+ Compiler:=TGUSLCompiler.Create;
+ Library_:=TGUSLLibrary.Create;
+ try
+  Library_.Add('controls','const float initial=1.5; push float time; param float speed=initial in 0..4; '+
+                          'param color vec3 tint=vec3(1); param bvec2 channels=bvec2(true,false); spec uint passes=2u;');
+  Library_.Add('inputs','import controls; in(0) vec2 uv; sampler2D previous;');
+  Library_.Add('outputs','import controls; const float initialMix=initial; out(0) vec4 pixel; '+
+                         'uniform(0,0) std140 Scene {float gain;} scene;');
+  Library_.Add('visualizer','import inputs; import outputs; push uint beat; '+
+                            'vec4 shade(vec2 p){return channels.x ? sample(previous,p)*vec4(tint,1)*scene.gain '+
+                            '+vec4(speed*time+float(beat+passes)) : vec4(initialMix);}');
+  Compiler.ModuleSource:=Library_.Resolve;
+  Reflection:=Compiler.Reflection;
+
+  for PushStorage:=false to true do begin
+   Compiler.ParamsAsPushConstants:=PushStorage;
+   if PushStorage then begin
+    Name:='import-push.frag';
+   end else begin
+    Name:='import-uniform.frag';
+   end;
+   for Target:=low(Target) to high(Target) do begin
+    Compile(Compiler,Source,Target);
+    Check((length(Reflection.Inputs)=1) and (length(Reflection.Outputs)=1),'Imported fragment interface');
+    Check((length(Reflection.SpecConstants)=1) and (length(Reflection.Params)=3),'Duplicate transitive import');
+    Check((Reflection.Params[0].Defaults[0]=1.5) and Reflection.Params[1].Color,'Imported control metadata');
+    Check((Reflection.PushConstants[0].Offset=0) and (Reflection.PushConstants[1].Offset=4),'Explicit push offsets');
+    Check((Reflection.Bindings[0].Binding=1) and (Reflection.Bindings[1].Binding=0),'Explicit binding in sibling module');
+    if PushStorage then begin
+     Check((length(Reflection.Bindings)=2) and (length(Reflection.PushConstants)=5),'Push parameter storage');
+     Check((Reflection.Params[0].BindingIndex=-1) and (Reflection.Params[0].PushConstantIndex=2),'Push parameter index');
+     Check(((Reflection.Params[0].Offset=8) and (Reflection.Params[1].Offset=16)) and
+           ((Reflection.Params[2].Offset=32) and (Reflection.PushConstantSize=40)),'Push parameter packing');
+     Check(Reflection.PushConstants[4].TypeName='uvec2','Physical push type for boolean lanes');
+    end else begin
+     Check((length(Reflection.Bindings)=3) and (length(Reflection.PushConstants)=2),'Uniform parameter storage');
+     Check((Reflection.Params[0].BindingIndex=2) and (Reflection.Params[0].PushConstantIndex=-1),'Uniform parameter index');
+     Check((Reflection.Bindings[2].Binding=2) and (Reflection.Params[0].Offset=0),'Uniform parameter packing');
+    end;
+    case Target of
+     TGUSLTarget.SPIRV:begin
+      SaveModule(Name+'.spv',Compiler);
+     end;
+     TGUSLTarget.Metal:begin
+      SaveMetal(Name+'.metal',Compiler.MSL);
+     end;
+     TGUSLTarget.GLSL:begin
+      SaveMetal(Name,Compiler.GLSL);
+     end;
+    end;
+   end;
+  end;
+
+  // The compute entry supplies the stage for imported workgroup and storage declarations.
+  Library_.Add('work','spec uint count=4u; shared uint scratch[count]; buffer uint words[];');
+  Compile(Compiler,'import work; kernel(count) void main(){scratch[localIndex]=count; words[localIndex]=scratch[localIndex];}',TGUSLTarget.SPIRV);
+  SaveModule('import-work.comp.spv',Compiler);
+
+  Library_.Add('work_mode','spirv_execution_mode(LocalSize, 4, 1, 1);');
+  Compile(Compiler,'import work_mode; kernel(4) void main(){}',TGUSLTarget.SPIRV);
+  SaveModule('import-mode.comp.spv',Compiler);
+  Reject(Compiler,'import work_mode; kernel(2) void main(){}','must match');
+  Check(Compiler.ErrorModule='work_mode','Diagnostic for an imported execution mode');
+
+  Library_.Add('position','invariant gl_Position;');
+  for Target:=low(Target) to high(Target) do begin
+   Compile(Compiler,'import position; vertex vec4 main(){return vec4(1);}',Target);
+   Check(Reflection.InvariantPosition,'Imported position invariant');
+  end;
+
+  // The Vulkan runner changes these controls between dispatches through the existing push range.
+  Library_.Add('edit','buffer_reference(align=4) float Values; push Values results; '+
+                      'param float gain; param bvec2 channels;');
+  Compiler.Capabilities:=[TGUSLCapability.BufferDeviceAddress];
+  Compiler.Version:=TGUSLSPIRVVersion.SPIRV15;
+  Compile(Compiler,'import edit; kernel(1) void main(){results[0]=channels.y ? gain : -gain;}',TGUSLTarget.SPIRV);
+  Check((Reflection.Params[0].Offset=8) and (Reflection.Params[1].Offset=16),'Vulkan push readback offsets');
+  SaveModule('import-edit.comp.spv',Compiler);
+
+  Library_.Add('duplicate','import controls; param float speed;');
+  Reject(Compiler,'import duplicate; kernel(1) void main(){}','Duplicate parameter');
+  Check(Compiler.ErrorModule='duplicate','Diagnostic for an imported parameter');
+  Library_.Add('collision','buffer(0,0) uint first[]; sampler2D(0,0) second;');
+  Reject(Compiler,'import collision; fragment void main(){}','Duplicate descriptor');
+  Check(Compiler.ErrorModule='collision','Diagnostic for an imported descriptor');
+  Library_.Add('entry','vertex vec4 main(){return vec4(1);}');
+  Reject(Compiler,'import entry; fragment void main(){}','entry point');
+ finally
+  FreeAndNil(Library_);
+  FreeAndNil(Compiler);
+ end;
+
+end;
+
 procedure TestVulkanFeatures;
 var Compiler:TGUSLCompiler;
     Library_:TGUSLLibrary;
@@ -1343,6 +1526,8 @@ begin
 end;
 
 begin
+ TestParams;
+ TestModuleGlobals;
  TestVulkanFeatures;
  TestDecimalRoundTrip;
  TestImageFormats;

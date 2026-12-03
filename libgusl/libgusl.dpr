@@ -47,7 +47,8 @@ const StatusOK=0;
       FlagGLSLCompatibility=$08;
       FlagMSLArgumentBuffers=$10;
       FlagStripDebugNames=$20;
-      AllFlags=$3f;
+      FlagParamsAsPushConstants=$40;
+      AllFlags=$7f;
 
 type { TGUSLCCompiler }
 
@@ -68,6 +69,29 @@ type { TGUSLCCompiler }
      PGUSLLength=^TGUSLPtrUInt;
      PGUSLLocation=^TGUSLInt32;
      PGUSLCString=^PAnsiChar;
+
+     { TGUSLCParamInfo }
+
+     TGUSLCParamInfo=record
+      Defaults:TGUSLParamDefaults;
+      Minimum:TGUSLDouble;
+      Maximum:TGUSLDouble;
+      Name:PAnsiChar;
+      TypeName:PAnsiChar;
+      GLSLBlockName:PAnsiChar;
+      Components:TGUSLInt32;
+      HasDefault:TGUSLInt32;
+      HasRange:TGUSLInt32;
+      Color:TGUSLInt32;
+      DescriptorSet:TGUSLInt32;
+      Binding:TGUSLInt32;
+      BufferIndex:TGUSLInt32;
+      ArgumentBufferIndex:TGUSLInt32;
+      ArgumentID:TGUSLInt32;
+      Offset:TGUSLInt32;
+      BlockSize:TGUSLInt32;
+     end;
+     PGUSLCParamInfo=^TGUSLCParamInfo;
 
 { TGUSLCCompiler }
 
@@ -146,6 +170,7 @@ begin
  aContext.fCompiler.OptimizeSPIRVSSA:=(aFlags and FlagOptimizeSSA)<>0;
  aContext.fCompiler.GLSLCompatibility:=(aFlags and FlagGLSLCompatibility)<>0;
  aContext.fCompiler.MSLArgumentBuffers:=(aFlags and FlagMSLArgumentBuffers)<>0;
+ aContext.fCompiler.ParamsAsPushConstants:=(aFlags and FlagParamsAsPushConstants)<>0;
  aContext.fCompiler.DebugNames:=(aFlags and FlagStripDebugNames)=0;
  result:=StatusOK;
 end;
@@ -250,6 +275,62 @@ begin
  end;
 end;
 
+function GUSLCParamCount(aContext:TGUSLCCompiler):TGUSLPtrUInt; cdecl;
+begin
+ result:=0;
+ if assigned(aContext) and (length(aContext.fBytes)>0) then begin
+  result:=length(aContext.fCompiler.Reflection.Params);
+ end;
+end;
+
+function GUSLCGetParam(aContext:TGUSLCCompiler;aIndex:TGUSLPtrUInt;aInfo:PGUSLCParamInfo):TGUSLInt32; cdecl;
+var Reflection:TGUSLReflection;
+    Param:PGUSLParamInfo;
+    Binding:PGUSLBindingInfo;
+begin
+ result:=StatusInvalidArgument;
+ if not assigned(aInfo) then begin
+  exit;
+ end;
+ FillChar(aInfo^,SizeOf(aInfo^),#0);
+ if aIndex>=GUSLCParamCount(aContext) then begin
+  exit;
+ end;
+
+ // The strings belong to the same result as the output bytes.
+ Reflection:=aContext.fCompiler.Reflection;
+ Param:=@Reflection.Params[aIndex];
+ aInfo^.Defaults:=Param^.Defaults;
+ aInfo^.Minimum:=Param^.Minimum;
+ aInfo^.Maximum:=Param^.Maximum;
+ aInfo^.Name:=PAnsiChar(Param^.Name);
+ aInfo^.TypeName:=PAnsiChar(Param^.TypeName);
+ aInfo^.Components:=Param^.Components;
+ aInfo^.HasDefault:=ord(Param^.HasDefault);
+ aInfo^.HasRange:=ord(Param^.HasRange);
+ aInfo^.Color:=ord(Param^.Color);
+ aInfo^.Offset:=Param^.Offset;
+ if Param^.PushConstantIndex>=0 then begin
+  aInfo^.DescriptorSet:=-1;
+  aInfo^.Binding:=-1;
+  aInfo^.BufferIndex:=Reflection.MSLPushBufferIndex;
+  aInfo^.ArgumentBufferIndex:=-1;
+  aInfo^.ArgumentID:=-1;
+  aInfo^.BlockSize:=Reflection.PushConstantSize;
+  aInfo^.GLSLBlockName:=PAnsiChar(Reflection.PushConstants[Param^.PushConstantIndex].GLSLName);
+ end else begin
+  Binding:=@Reflection.Bindings[Param^.BindingIndex];
+  aInfo^.DescriptorSet:=Binding^.DescriptorSet;
+  aInfo^.Binding:=Binding^.Binding;
+  aInfo^.BufferIndex:=Binding^.BufferIndex;
+  aInfo^.ArgumentBufferIndex:=Binding^.ArgumentBufferIndex;
+  aInfo^.ArgumentID:=Binding^.ArgumentID;
+  aInfo^.BlockSize:=Binding^.Block.Size;
+  aInfo^.GLSLBlockName:=PAnsiChar(Binding^.GLSLBlockName);
+ end;
+ result:=StatusOK;
+end;
+
 function GUSLCError(aContext:TGUSLCCompiler;aModule:PGUSLCString;aLine,aColumn:PGUSLLocation):PAnsiChar; cdecl;
 begin
  result:=nil;
@@ -286,6 +367,8 @@ exports
  GUSLCAddModule name 'gusl_add_module',
  GUSLCCompile name 'gusl_compile',
  GUSLCOutput name 'gusl_output',
+ GUSLCParamCount name 'gusl_param_count',
+ GUSLCGetParam name 'gusl_get_param',
  GUSLCError name 'gusl_error';
 
 begin

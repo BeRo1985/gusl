@@ -65,7 +65,7 @@ int main(int argc, char **argv) {
     assert(gusl_set_target_version(compiler, GUSL_GLSL, 310) == GUSL_INVALID_ARGUMENT);
 
     /* A failed import identifies the module and can be corrected on the same handle. */
-    const char broken[] = "vec4 tint(float x) { return missing; }";
+    const char broken[] = "in(0) vec2 uv; out(0) vec4 color; vec4 tint(float x) { return missing; }";
     assert(gusl_add_module(compiler, "palette", broken, sizeof(broken) - 1) == GUSL_OK);
     assert(gusl_compile(compiler, GUSL_SPIRV, source, source_size) == GUSL_COMPILE_ERROR);
     assert(gusl_error(compiler, &module, &line, &column));
@@ -84,13 +84,41 @@ int main(int argc, char **argv) {
         assert(file && fwrite(bytes, 1, size, file) == size && fclose(file) == 0);
     }
 
+    const char controls[] = "param vec3 axis; param color vec4 tint=vec4(0.5) in 0..2; "
+                            "out(0) vec4 pixel; fragment void main(){pixel=tint+vec4(axis,0);}";
+    gusl_param_info param;
+    for (size_t index = 0; index < sizeof(targets) / sizeof(targets[0]); ++index) {
+        assert(gusl_set_flags(compiler, 0) == GUSL_OK);
+        assert(gusl_compile(compiler, targets[index], controls, sizeof(controls) - 1) == GUSL_OK);
+        assert(gusl_param_count(compiler) == 2);
+        assert(gusl_get_param(compiler, 0, &param) == GUSL_OK && !param.color && !param.has_default);
+        assert(gusl_get_param(compiler, 1, &param) == GUSL_OK && param.color && param.has_range);
+        assert(strcmp(param.name, "tint") == 0 && strcmp(param.type_name, "vec4") == 0);
+        assert(param.components == 4 && param.has_default && param.defaults[3] == 0.5);
+        assert(param.minimum == 0 && param.maximum == 2 && param.offset == 16 && param.block_size == 32);
+        assert(param.descriptor_set == 0 && param.binding == 0 && param.glsl_block_name[0]);
+        assert(gusl_get_param(compiler, 2, &param) == GUSL_INVALID_ARGUMENT && !param.name);
+
+        assert(gusl_set_flags(compiler, GUSL_PARAMS_AS_PUSH_CONSTANTS) == GUSL_OK);
+        assert(gusl_compile(compiler, targets[index], controls, sizeof(controls) - 1) == GUSL_OK);
+        assert(gusl_get_param(compiler, 1, &param) == GUSL_OK && param.color && param.defaults[3] == 0.5);
+        assert(param.binding == -1 && param.descriptor_set == -1 && param.offset == 16 && param.block_size == 32);
+        assert(param.argument_buffer_index == -1 && param.argument_id == -1);
+        if (targets[index] == GUSL_METAL) assert(param.buffer_index == 0);
+        if (targets[index] == GUSL_GLSL) assert(strcmp(param.glsl_block_name, "gusl_fragment_push_tint") == 0);
+    }
+
     assert(gusl_compile(compiler, UINT32_MAX, source, source_size) == GUSL_INVALID_ARGUMENT);
+    assert(!gusl_param_count(compiler) && !gusl_param_count(NULL));
+    assert(gusl_get_param(compiler, 0, &param) == GUSL_INVALID_ARGUMENT);
     assert(!gusl_output(compiler, &size) && size == 0);
     assert(gusl_error(compiler, NULL, NULL, NULL));
     assert(gusl_compile(compiler, GUSL_GLSL, NULL, 42) == GUSL_INVALID_ARGUMENT);
     assert(gusl_compile(compiler, GUSL_GLSL, source, source_size + 1) == GUSL_INVALID_ARGUMENT);
     assert(gusl_compile(compiler, GUSL_GLSL, NULL, 0) == GUSL_COMPILE_ERROR);
     assert(gusl_compile(compiler, GUSL_SPIRV, source, source_size) == GUSL_OK);
+    assert(gusl_get_param(compiler, 0, &param) == GUSL_OK && param.binding == -1);
+    assert(strcmp(param.name, "intensity") == 0 && param.defaults[0] == 1.0);
     gusl_compiler_destroy(compiler);
     gusl_compiler_destroy(NULL);
     free(source);

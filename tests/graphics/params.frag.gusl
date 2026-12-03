@@ -1,0 +1,15 @@
+param float speed = 1 in 0..4;
+param vec3 direction = vec3(-1, 0, 1);
+param color vec3 tint = vec3(0.25, 0.5, 1);
+param color vec4 overlay = vec4(vec3(0.75), 0.5);
+param bool enabled = true;
+param bvec2 channels = bvec2(false, true);
+param int steps = -2 in -4..4;
+param vec2 center in -0.5..0.5;
+
+out(0) vec4 outputColor;
+
+fragment void main() {
+  vec3 rgb = direction * speed + tint * float(steps);
+  outputColor = enabled && channels.y ? vec4(rgb + vec3(center, 0), 1) : overlay;
+}

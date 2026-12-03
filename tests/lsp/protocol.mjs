@@ -121,7 +121,7 @@ try {
   for (const label of ['texture2D', 'usamplerCubeArray', 'texture2DArrayShadow', 'image3D', 'texelFetch',
     'imageLoad', 'sampleLod', 'sampleGrad', 'dFdx', 'discard', 'switch', 'std430', 'rgba32ui',
     'texture2DRectShadow', 'column_major', 'row_major', 'offset', 'align',
-    'spirv_type', 'spirv_decorate', 'spirv_storage_class', 'spirv_execution_mode', 'spirv_by_reference',
+    'param', 'color', 'spirv_type', 'spirv_decorate', 'spirv_storage_class', 'spirv_execution_mode', 'spirv_by_reference',
     'spirv_literal', 'spirv_id', 'spirv_instruction', 'OpGroupNonUniformPartitionEXT', 'OpReadClockKHR', 'subgroupPartition', 'deviceClock',
     'launchID', 'primitiveIndices', 'rayFlagsSkipAABBs', 'hitGenerated']) {
     assert.ok(global.some(item => item.label === label), label);
@@ -222,6 +222,33 @@ try {
     const hover = await query('hover', compute, line, shader[line].indexOf(name) + 1);
     assert.equal(hover.contents.value, type + ' ' + name);
   }
+  change(compute, 11, 'param color vec3 tint=vec3(1) in 0..1;\nparam vec3 axis;\nkernel(1) void main(){vec3 x=tint+axis;}');
+  assert.match((await query('hover', compute, 0, 18)).contents.value, /param color vec3 tint/);
+  assert.match((await query('hover', compute, 1, 13)).contents.value, /param vec3 axis/);
+  assert.deepEqual(diagnostics.get(compute).diagnostics, []);
+
+  // An unsaved library supplies both the fragment output and its editable parameter.
+  const controls = pathToFileURL(path.join(directory, 'controls.gusl')).href;
+  const layer = pathToFileURL(path.join(directory, 'layer.frag.gusl')).href;
+  const layerBody = 'fragment void main(){pixel=vec4(tint,1);}';
+  open(controls, 'param color vec3 tint;\nout(0) vec4 pixel;');
+  open(layer, 'import controls;\n' + layerBody);
+  for (const paramsAsPushConstants of [false, true]) {
+    notify('workspace/didChangeConfiguration', { settings: { target: 'glsl', paramsAsPushConstants } });
+    for (const [name, declarationLine] of [['tint', 0], ['pixel', 1]]) {
+      const location = await query('definition', layer, 1, layerBody.indexOf(name) + 1);
+      assert.equal(decodeURI(location.uri), decodeURI(controls));
+      assert.equal(location.range.start.line, declarationLine);
+    }
+    assert.ok((await query('completion', layer, 1, 0)).some(item => item.label === 'tint'));
+    assert.deepEqual(diagnostics.get(layer).diagnostics, []);
+  }
+  change(controls, 2, 'param color vec2 tint;\nout(0) vec4 pixel;');
+  await query('documentSymbol', layer);
+  assert.match(diagnostics.get(controls).diagnostics[0].message, /color parameter/);
+  notify('textDocument/didClose', { textDocument: { uri: layer } });
+  notify('textDocument/didClose', { textDocument: { uri: controls } });
+
   const intrinsic = pathToFileURL(path.join(directory, 'intrinsics.comp.gusl')).href;
   notify('workspace/didChangeConfiguration', { settings: { target: 'spirv' } });
   open(intrinsic, 'spirv_instruction(OpCompositeExtract) uint lane(uvec2 v,spirv_literal uint i);\nkernel(1) void main(){uint n=lane(uvec2(0),0u); }');

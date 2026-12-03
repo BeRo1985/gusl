@@ -40,6 +40,9 @@
 (spirv_type_declaration name: (identifier) @type)
 (spirv_arguments (identifier) @constant)
 (call_expression function: (identifier) @function.builtin (#eq? @function.builtin "spirv_id"))
+(param_declaration ["param" "color"] @keyword)
+(param_declaration name: (identifier) @variable)
+(param_bound) @number
 (instruction_declaration opcode: (identifier) @constant)
 (instruction_declaration name: (identifier) @function)
 (instruction_attribute ["opcode" "capability" "extension"] @attribute)

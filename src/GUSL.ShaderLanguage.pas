@@ -282,6 +282,9 @@ type // How a kernel may use a buffer
      end;
      TGUSLRayInterfaceInfos=array of TGUSLRayInterfaceInfo;
 
+     TGUSLParamInfo=GUSL.ShaderLanguage.Types.TGUSLParamInfo;
+     TGUSLParamInfos=GUSL.ShaderLanguage.Types.TGUSLParamInfos;
+
      { TGUSLReflection }
 
      // What the host needs to know of a compiled kernel
@@ -299,6 +302,7 @@ type // How a kernel may use a buffer
        fInputs:TGUSLStageVariableInfos;
        fOutputs:TGUSLStageVariableInfos;
        fBindings:TGUSLBindingInfos;
+       fParams:TGUSLParamInfos;
        fAtomicCounters:TGUSLAtomicCounterInfos;
        fUniformValues:TGUSLUniformValueInfos;
        fSubroutines:TGUSLSubroutineInfos;
@@ -327,6 +331,7 @@ type // How a kernel may use a buffer
        procedure Clear;
        // The index of a buffer, a push constant or a spec constant by its name, -1 for none
        function IndexOfBinding(const aName:TGUSLUTF8String):TGUSLInt32;
+       function IndexOfParam(const aName:TGUSLUTF8String):TGUSLInt32;
        function IndexOfPushConstant(const aName:TGUSLUTF8String):TGUSLInt32;
        function IndexOfSpecConstant(const aName:TGUSLUTF8String):TGUSLInt32;
        // The name of the entry point, which is that of the kernel
@@ -341,6 +346,7 @@ type // How a kernel may use a buffer
        property Inputs:TGUSLStageVariableInfos read fInputs;
        property Outputs:TGUSLStageVariableInfos read fOutputs;
        property Bindings:TGUSLBindingInfos read fBindings;
+       property Params:TGUSLParamInfos read fParams;
        property AtomicCounters:TGUSLAtomicCounterInfos read fAtomicCounters;
        property UniformValues:TGUSLUniformValueInfos read fUniformValues;
        property Subroutines:TGUSLSubroutineInfos read fSubroutines;
@@ -417,6 +423,7 @@ type // How a kernel may use a buffer
        property GLSLVersion:TGUSLGLSLVersion read fOptions.GLSLVersion write fOptions.GLSLVersion;
        property GLSLCompatibility:boolean read fOptions.GLSLCompatibility write fOptions.GLSLCompatibility;
        property MSLArgumentBuffers:boolean read fOptions.MSLArgumentBuffers write fOptions.MSLArgumentBuffers;
+       property ParamsAsPushConstants:boolean read fOptions.ParamsAsPushConstants write fOptions.ParamsAsPushConstants;
        property Capabilities:TGUSLCapabilities read fOptions.Capabilities write fOptions.Capabilities;
        property SPIRVCapabilities:TGUSLUInt32DynamicArray read fOptions.SPIRVCapabilities write fOptions.SPIRVCapabilities;
        function EnableSPIRVCapability(const aName:TGUSLUTF8String):boolean;
@@ -562,6 +569,7 @@ begin
  fInputs:=nil;
  fOutputs:=nil;
  fBindings:=nil;
+ fParams:=nil;
  fAtomicCounters:=nil;
  fUniformValues:=nil;
  fSubroutines:=nil;
@@ -607,6 +615,18 @@ var Index:TGUSLInt32;
 begin
  for Index:=0 to length(fBindings)-1 do begin
   if fBindings[Index].Name=aName then begin
+   result:=Index;
+   exit;
+  end;
+ end;
+ result:=-1;
+end;
+
+function TGUSLReflection.IndexOfParam(const aName:TGUSLUTF8String):TGUSLInt32;
+var Index:TGUSLInt32;
+begin
+ for Index:=0 to length(fParams)-1 do begin
+  if fParams[Index].Name=aName then begin
    result:=Index;
    exit;
   end;
@@ -843,7 +863,7 @@ begin
  SetLength(fReflection.fOutputs,OutputCount);
 
  fReflection.fFeedbackBuffers:=copy(aProgram.FeedbackBuffers);
- fReflection.fInvariantPosition:=aProgram.Modules[0].InvariantPosition;
+ fReflection.fInvariantPosition:=aProgram.InvariantPosition;
  fReflection.fFragmentDepth:=aProgram.EntryPoint.FragmentDepth;
  fReflection.fOriginUpperLeft:=(aProgram.EntryPoint.Stage=TGUSLStage.Fragment) and
                                ((fGLSL='') or aProgram.EntryPoint.OriginUpperLeft);
@@ -1071,6 +1091,17 @@ begin
    end;
    else begin
    end;
+  end;
+ end;
+
+ fReflection.fParams:=copy(aProgram.Params);
+ for Index:=0 to length(fReflection.fParams)-1 do begin
+  if assigned(aProgram.ParamBlock) then begin
+   Binding:=@fReflection.fBindings[aProgram.ParamBlock.Binding];
+   fReflection.fParams[Index].BindingIndex:=aProgram.ParamBlock.Binding;
+   fReflection.fParams[Index].Offset:=Binding^.Block.Members[Index].Offset;
+  end else begin
+   fReflection.fParams[Index].Offset:=aProgram.PushOffsets[fReflection.fParams[Index].PushConstantIndex];
   end;
  end;
 

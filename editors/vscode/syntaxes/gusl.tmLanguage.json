@@ -2,6 +2,7 @@
   "name": "GUSL",
   "scopeName": "source.gusl",
   "patterns": [
+    { "match": "\\b(param)\\b(?:\\s+(color)\\b)?", "captures": { "1": { "name": "storage.modifier.gusl" }, "2": { "name": "storage.modifier.gusl" } } },
     { "name": "storage.modifier.gusl", "match": "\\bspirv_(?:by_reference|literal|id)\\b" },
     { "name": "meta.instruction.gusl", "begin": "\\b(spirv_(?:instruction|type|storage_class|decorate|execution_mode))\\s*\\(", "beginCaptures": { "1": { "name": "storage.modifier.gusl" } }, "end": "\\)", "patterns": [
       { "name": "string.quoted.double.gusl", "begin": "\"", "end": "\"" },

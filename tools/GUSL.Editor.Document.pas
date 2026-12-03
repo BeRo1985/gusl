@@ -362,6 +362,12 @@ begin
    Signature:='interface block '+Variable.Name;
   end else begin
    Signature:=Global.TypeName+' '+Variable.Name;
+   if Variable.Kind=TGUSLVariableKind.HostParam then begin
+    if Global.ParamInfo.Color then begin
+     Signature:='color '+Signature;
+    end;
+    Signature:='param '+Signature;
+   end;
   end;
   Add(Variable.Name,Global.TypeName,'',Signature,13,Variable.Position,Unscoped);
   if Variable.ArrayLength<>0 then begin

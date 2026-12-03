@@ -144,7 +144,7 @@ static void storageInstances(vk::PhysicalDevice physical, vk::Device device, uin
 
 static void test(vk::PhysicalDevice physical, uint32_t family, const char* pairs, const char* wide,
                  const char* fixed, const char* runtime, const char* lanes, const char* subgroupAtomic,
-                 const char* instructions, bool int64) {
+                 const char* instructions, const char* controls, bool int64) {
     const float priority = 1.0f;
     const vk::DeviceQueueCreateInfo queueInfo({}, family, 1, &priority);
     vk::PhysicalDeviceBufferDeviceAddressFeatures addresses(true);
@@ -284,6 +284,22 @@ static void test(vk::PhysicalDevice physical, uint32_t family, const char* pairs
     } else {
         std::puts("Vulkan partition and shader clock readback skipped (device features or subgroup width)");
     }
+    struct PushControls {
+        vk::DeviceAddress results;
+        float gain;
+        uint32_t padding;
+        std::array<uint32_t, 2> channels;
+    };
+    static_assert(offsetof(PushControls, gain) == 8 && offsetof(PushControls, channels) == 16 && sizeof(PushControls) == 24);
+    PushControls edit{base, 1.25f, 0, {0, 0}};
+    for (uint32_t enabled : {0u, 1u}) {
+        edit.channels[1] = enabled;
+        dispatch(controls, 1, &edit, sizeof(edit));
+        float result;
+        std::memcpy(&result, mapped, sizeof(result));
+        if (result != (enabled ? edit.gain : -edit.gain)) throw std::runtime_error("Imported push parameter readback mismatch");
+    }
+    std::puts("Vulkan imported push parameters: float and boolean vector readback passed");
     device->unmapMemory(*memory);
     if (enabled.runtimeDescriptorArray) {
         storageInstances(physical, *device, family, fixed, runtime, enabled.shaderStorageBufferArrayNonUniformIndexing ? lanes : nullptr);
@@ -293,7 +309,7 @@ static void test(vk::PhysicalDevice physical, uint32_t family, const char* pairs
 }
 
 int main(int argc, char** argv) {
-    if (argc != 8) return 2;
+    if (argc != 9) return 2;
     try {
         const vk::ApplicationInfo app("GUSL device address test", 1, nullptr, 0, VK_API_VERSION_1_2);
         auto instance = vk::createInstanceUnique({{}, &app});
@@ -304,7 +320,7 @@ int main(int argc, char** argv) {
             const auto families = physical.getQueueFamilyProperties();
             for (uint32_t family = 0; family < families.size(); ++family) {
                 if (families[family].queueFlags & vk::QueueFlagBits::eCompute) {
-                    test(physical, family, argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7],
+                    test(physical, family, argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7], argv[8],
                          features.get<vk::PhysicalDeviceFeatures2>().features.shaderInt64);
                     return 0;
                 }

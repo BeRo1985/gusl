@@ -232,6 +232,7 @@ var Root,Pattern,RelativeName,SearchPath,ModuleName:string;
    end;
   end;
   fOptions.GLSLCompatibility:=aSettings.Get('glslCompatibility',fOptions.GLSLCompatibility);
+  fOptions.ParamsAsPushConstants:=aSettings.Get('paramsAsPushConstants',fOptions.ParamsAsPushConstants);
   Caps:=aSettings.Get('capabilities',TJSONArray(nil));
   if assigned(Caps) then begin
    fOptions.Capabilities:=[];
@@ -408,6 +409,7 @@ begin
      Compiler.Version:=fOptions.Version;
      Compiler.GLSLVersion:=fOptions.GLSLVersion;
      Compiler.GLSLCompatibility:=fOptions.GLSLCompatibility;
+     Compiler.ParamsAsPushConstants:=fOptions.ParamsAsPushConstants;
      Compiler.Capabilities:=fOptions.Capabilities;
      Compiler.SPIRVCapabilities:=fOptions.SPIRVCapabilities;
      Compiler.ModuleSource:=ModuleSource;
@@ -823,6 +825,8 @@ begin
     Complete('binding','OpenGL resource binding',14);
     Complete('location','Interface or uniform location',14);
     Complete('uniform_value','OpenGL default-block uniform',14);
+    Complete('param','Host-editable runtime parameter with an optional default and range',14);
+    Complete('color','RGB or RGBA picker for a vec3 or vec4 param',14);
     Complete('subroutine','OpenGL host-selected shader function',14);
     Complete('component','First component of an interface location',14);
     Complete('index','Fragment color source or OpenGL subroutine index',14);

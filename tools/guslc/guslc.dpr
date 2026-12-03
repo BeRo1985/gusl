@@ -159,6 +159,7 @@ begin
  writeln('  --glsl-version <version>     Desktop GLSL version, e.g. 140 or 460');
  writeln('  --glsl-compatibility         Enable the desktop GLSL compatibility profile');
  writeln('  --msl-argument-buffers       Use Metal argument buffers');
+ writeln('  --params-as-push-constants   Append runtime parameters to the shader push constants');
  writeln('  -capability <name>           Enable a device capability (repeatable)');
  writeln('  -O                           Enable AST and SPIR-V dead-code optimization');
  writeln('  --ssa                        Enable SPIR-V SSA promotion');
@@ -304,6 +305,8 @@ begin
      Compiler.GLSLCompatibility:=true;
     end else if Argument='--msl-argument-buffers' then begin
      Compiler.MSLArgumentBuffers:=true;
+    end else if Argument='--params-as-push-constants' then begin
+     Compiler.ParamsAsPushConstants:=true;
     end else if Argument='-capability' then begin
      Value:=NextValue;
      if not GUSLEnableCapability(Compiler,TGUSLUTF8String(Value)) then begin

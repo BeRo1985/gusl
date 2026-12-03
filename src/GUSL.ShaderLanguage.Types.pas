@@ -470,6 +470,29 @@ type
      // Nested array dimensions for a list of declarators.
      TGUSLArrayDimensions=array of TGUSLInt32DynamicArray;
 
+     TGUSLParamDefaults=array[0..3] of TGUSLDouble;
+
+     { TGUSLParamInfo }
+
+     // Host-editable values in declaration order, with their uniform binding or push constant index.
+     TGUSLParamInfo=record
+      Name:TGUSLUTF8String;
+      TypeName:TGUSLUTF8String;
+      Components:TGUSLInt32;
+      Defaults:TGUSLParamDefaults;
+      HasDefault:boolean;
+      Minimum:TGUSLDouble;
+      Maximum:TGUSLDouble;
+      HasRange:boolean;
+      Color:boolean;
+      BindingIndex:TGUSLInt32;
+      PushConstantIndex:TGUSLInt32;
+      Offset:TGUSLInt32;
+     end;
+
+     PGUSLParamInfo=^TGUSLParamInfo;
+     TGUSLParamInfos=array of TGUSLParamInfo;
+
      // A module of a library by its name, for import; false where there is none
      TGUSLModuleSource=function(const aName:TGUSLUTF8String;out aSource:TGUSLUTF8String):boolean of object;
 
@@ -488,6 +511,7 @@ type
        // Whether the names of functions and variables go into the SPIR-V
        DebugNames:boolean;
        MSLArgumentBuffers:boolean;
+       ParamsAsPushConstants:boolean;
        OptimizeAST:boolean;
        OptimizeSPIRV:boolean;
        OptimizeSPIRVSSA:boolean;
@@ -1538,6 +1562,7 @@ begin
  result.ModuleSource:=nil;
  result.DebugNames:=true;
  result.MSLArgumentBuffers:=false;
+ result.ParamsAsPushConstants:=false;
  result.OptimizeAST:=false;
  result.OptimizeSPIRV:=false;
  result.OptimizeSPIRVSSA:=false;

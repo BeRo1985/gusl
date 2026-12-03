@@ -65,7 +65,8 @@ enum gusl_flags {
     GUSL_OPTIMIZE_SSA = 0x04,
     GUSL_GLSL_COMPATIBILITY = 0x08,
     GUSL_MSL_ARGUMENT_BUFFERS = 0x10,
-    GUSL_STRIP_DEBUG_NAMES = 0x20
+    GUSL_STRIP_DEBUG_NAMES = 0x20,
+    GUSL_PARAMS_AS_PUSH_CONSTANTS = 0x40
 };
 
 /* Static UTF-8 version string. Create returns NULL on allocation failure.
@@ -91,6 +92,27 @@ GUSL_API int32_t GUSL_CALL gusl_compile(gusl_compiler *compiler, uint32_t target
    are optional. Output is little-endian SPIR-V or UTF-8 text of exactly *length bytes.
    Use the byte count for text as well. A failed compile clears the previous output. */
 GUSL_API const void *GUSL_CALL gusl_output(const gusl_compiler *compiler, size_t *length);
+
+/* Runtime controls in declaration order. The first components entries of defaults
+   are the initial values. By default offset and block_size count bytes in a std140 block.
+   With GUSL_PARAMS_AS_PUSH_CONSTANTS, descriptor_set and binding are -1. offset and
+   block_size refer to the full push data, including explicit push declarations.
+   On Metal buffer_index selects the push buffer. On OpenGL glsl_block_name holds
+   the individual uniform name accepted by glGetUniformLocation.
+   The shader reads boolean components as 32-bit unsigned integers (0 or 1).
+   color is one for an explicitly marked RGB or RGBA parameter. */
+typedef struct gusl_param_info {
+    double defaults[4], minimum, maximum;
+    const char *name, *type_name, *glsl_block_name;
+    int32_t components, has_default, has_range, color;
+    int32_t descriptor_set, binding, buffer_index, argument_buffer_index, argument_id;
+    int32_t offset, block_size;
+} gusl_param_info;
+
+/* A failed compile clears the count. get_param returns GUSL_INVALID_ARGUMENT
+   for an invalid index or NULL info. Strings are borrowed until compile or destroy. */
+GUSL_API size_t GUSL_CALL gusl_param_count(const gusl_compiler *compiler);
+GUSL_API int32_t GUSL_CALL gusl_get_param(const gusl_compiler *compiler, size_t index, gusl_param_info *info);
 
 /* The first diagnostic as a NUL-terminated UTF-8 string, or NULL if unavailable.
    A NULL module denotes the main source. Locations are one-based, or zero if unknown. */
