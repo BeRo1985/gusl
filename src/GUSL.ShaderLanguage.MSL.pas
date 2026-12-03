@@ -439,7 +439,7 @@ begin
   end;
   TGUSLBinaryOperator.Divide:begin
    if aBinary.ExpressionType.IsInteger then begin
-    result:='gusl_idiv('+Left+','+Right+')';
+    result:='gusl_idiv<'+TypeName(aBinary.ExpressionType.ScalarType)+'>('+Left+','+Right+')';
    end else begin
     result:='('+Left+'/'+Right+')';
    end;
@@ -1568,7 +1568,7 @@ begin
      Setup:=Setup+Value+'=gusl_imod('+Value+','+Operand+'),';
     end;
    end else if (Assignment.Operator_=TGUSLAssignmentOperator.Divide) and aExpression.ExpressionType.IsInteger then begin
-    Setup:=Setup+Value+'=gusl_idiv('+Value+','+Operand+'),';
+    Setup:=Setup+Value+'=gusl_idiv<'+TypeName(aExpression.ExpressionType.ScalarType)+'>('+Value+','+Operand+'),';
    end else if (Assignment.Operator_=TGUSLAssignmentOperator.Multiply) and aExpression.ExpressionType.Matrix then begin
     Setup:=Setup+Value+'=('+Value+'*'+Operand+'),';
    end else begin
@@ -1589,8 +1589,8 @@ begin
             Expression(TGUSLAssignment(aExpression).Value)+'))';
    end;
   end else if (TGUSLAssignment(aExpression).Operator_=TGUSLAssignmentOperator.Divide) and (aExpression.ExpressionType.IsInteger) then begin
-   result:='('+Expression(TGUSLAssignment(aExpression).Target,true)+'=gusl_idiv('+Expression(TGUSLAssignment(aExpression).Target)+','+
-           Expression(TGUSLAssignment(aExpression).Value)+'))';
+   result:='('+Expression(Assignment.Target,true)+'=gusl_idiv<'+TypeName(aExpression.ExpressionType.ScalarType)+'>('+
+           Expression(Assignment.Target)+','+Expression(Assignment.Value)+'))';
   end else if (TGUSLAssignment(aExpression).Operator_=TGUSLAssignmentOperator.Multiply) and aExpression.ExpressionType.Matrix then begin
    result:='gusl_matrix_mul_assign('+Expression(Assignment.Target,true)+','+Expression(Assignment.Value)+')';
   end else begin
@@ -2969,8 +2969,10 @@ begin
  Line('template<typename T> T gusl_degrees(T x) {');
  Line('  return x * T(57.29577951308232f);');
  Line('}');
- Line('template<typename T> T gusl_idiv(T a, T b) {');
- Line('  return select(a / select(b, T(1), b == T(0)), T(0), b == T(0));');
+ Line('template<typename Scalar, typename T> T gusl_idiv(T a, T b) {');
+ Line('  auto overflow = (a == T(metal::numeric_limits<Scalar>::lowest())) && (b == T(-1));');
+ Line('  T divisor = select(b, T(1), (b == T(0)) || overflow);');
+ Line('  return select(a / divisor, T(0), b == T(0));');
  Line('}');
  Line('template<typename T> T gusl_imod(T a, T b) {');
  // Truncating division defines the signed remainder on Metal. A divisor of zero or signed minus one gives zero.

@@ -2871,10 +2871,10 @@ end;
 
 // Select the arithmetic instruction for the operand types.
 function TGUSLSPIRVWriter.Arithmetic(const aOperator:TGUSLBinaryOperator;const aType:TGUSLType;const aLeft,aRight:TGUSLUInt32):TGUSLUInt32;
-var TypeID,BoolID,Zero,One,MinusOne,IsZero,IsMinusOne,Guard,Safe,Opcode:TGUSLUInt32;
+var TypeID,BoolID,Zero,One,MinusOne,IsZero,IsMinusOne,Guard,Divisor,Opcode:TGUSLUInt32;
     Columns:TGUSLSPIRVIDs;
     Index:TGUSLInt32;
-    IsFloat,SignedRemainder:boolean;
+    IsFloat,SignedInteger,SignedRemainder:boolean;
 begin
 
  TypeID:=fModule.TypeOf(aType);
@@ -2921,10 +2921,10 @@ begin
     end;
    end else begin
 
-    // By nought gives nought: divided by one there, and nought chosen; a divisor that is a number other than nought
-    // needs none of it. A signed remainder by minus one is nought, and its divisor is one there too, since OpSRem
-    // leaves the lowest number by minus one undefined
-    if aType.Base in [TGUSLBase.UInt,TGUSLBase.UInt64_] then begin
+    // Both operands have already been evaluated. The guards work independently in each vector lane.
+    SignedInteger:=aType.Base in [TGUSLBase.Int,TGUSLBase.Int64_];
+    SignedRemainder:=SignedInteger and (aOperator=TGUSLBinaryOperator.Modulo);
+    if not SignedInteger then begin
 
      if aOperator=TGUSLBinaryOperator.Divide then begin
       Opcode:=SpvOpUDiv;
@@ -2934,37 +2934,56 @@ begin
 
      Zero:=Convert(fModule.ConstantUInt(0),TGUSLType.UIntType,aType);
      One:=Convert(fModule.ConstantUInt(1),TGUSLType.UIntType,aType);
-     SignedRemainder:=false;
 
     end else begin
 
-     if aOperator=TGUSLBinaryOperator.Divide then begin
-      Opcode:=SpvOpSDiv;
-     end else begin
+     if SignedRemainder and (TGUSLCapability.Maintenance8 in fOptions.Capabilities) then begin
       Opcode:=SpvOpSRem;
+     end else begin
+      Opcode:=SpvOpSDiv;
      end;
 
      Zero:=Convert(fModule.ConstantInt(0),TGUSLType.IntType,aType);
      One:=Convert(fModule.ConstantInt(1),TGUSLType.IntType,aType);
-     SignedRemainder:=aOperator=TGUSLBinaryOperator.Modulo;
 
     end;
 
-    if SignedRemainder and fModule.IsMinusOneConstant(aRight) then begin
-     result:=Zero;
-    end else if fModule.IsNonZeroConstant(aRight) then begin
-     result:=Result_(Opcode,TypeID,[aLeft,aRight]);
-    end else begin
+    if SignedInteger and fModule.IsMinusOneConstant(aRight) then begin
+     if SignedRemainder then begin
+      result:=Zero;
+     end else begin
+      result:=Result_(SpvOpISub,TypeID,[Zero,aLeft]);
+     end;
+     exit;
+    end;
+
+    Divisor:=aRight;
+    IsZero:=0;
+    IsMinusOne:=0;
+    if not fModule.IsNonZeroConstant(aRight) then begin
      BoolID:=fModule.TypeOf(TGUSLType.Make(TGUSLBase.Bool,aType.Size));
      IsZero:=Result_(SpvOpIEqual,BoolID,[aRight,Zero]);
      Guard:=IsZero;
-     if SignedRemainder then begin
+     if SignedInteger then begin
       MinusOne:=Convert(fModule.ConstantInt(-1),TGUSLType.IntType,aType);
       IsMinusOne:=Result_(SpvOpIEqual,BoolID,[aRight,MinusOne]);
       Guard:=Result_(SpvOpLogicalOr,BoolID,[IsZero,IsMinusOne]);
      end;
-     Safe:=Result_(SpvOpSelect,TypeID,[Guard,One,aRight]);
-     result:=Result_(Opcode,TypeID,[aLeft,Safe]);
+     Divisor:=Result_(SpvOpSelect,TypeID,[Guard,One,aRight]);
+    end;
+
+    // Without maintenance8 Vulkan only defines OpSRem for non-negative operands.
+    result:=Result_(Opcode,TypeID,[aLeft,Divisor]);
+    if SignedRemainder then begin
+     if Opcode=SpvOpSDiv then begin
+      result:=Result_(SpvOpIMul,TypeID,[result,Divisor]);
+      result:=Result_(SpvOpISub,TypeID,[aLeft,result]);
+     end;
+    end else if IsZero<>0 then begin
+     if IsMinusOne<>0 then begin
+      // Subtraction wraps at the operand width, including negation of the minimum signed integer.
+      result:=Result_(SpvOpSelect,TypeID,[IsMinusOne,Result_(SpvOpISub,TypeID,[Zero,aLeft]),result]);
+     end;
      result:=Result_(SpvOpSelect,TypeID,[IsZero,Zero,result]);
     end;
 

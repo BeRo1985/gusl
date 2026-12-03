@@ -216,6 +216,10 @@ begin
     Reject('buffer uint data[]; fragment void main() {data[0]=1u;}','430');
    end else begin
     Compiler.Capabilities:=Compiler.Capabilities+[TGUSLCapability.Int64];
+    Library_.Add('signed_operands',LoadSource('../graphics/signed_operands.gusl'));
+    Compile('signed32.comp',LoadSource('../graphics/signed-arithmetic.comp.gusl'));
+    Library_.Add('signed_operands','buffer i64vec2 values[];');
+    Compile('signed64.comp',LoadSource('../graphics/signed-arithmetic.comp.gusl'));
     Compile('wide.comp',LoadSource('../graphics/wide.comp.gusl'));
     Compile('decompose.comp',LoadSource('../graphics/decompose.comp.gusl'));
     Compile('resources.comp',LoadSource('../graphics/resources.comp.gusl'));

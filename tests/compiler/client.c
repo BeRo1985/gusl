@@ -57,6 +57,7 @@ int main(int argc, char **argv) {
     gusl_compiler *compiler = gusl_compiler_create();
     assert(compiler);
     assert(gusl_enable_capability(compiler, "Float64") == GUSL_OK);
+    assert(gusl_enable_capability(compiler, "Maintenance8") == GUSL_OK);
     assert(gusl_enable_capability(compiler, "no-such-capability") == GUSL_INVALID_ARGUMENT);
     assert(gusl_set_flags(compiler, UINT32_MAX) == GUSL_INVALID_ARGUMENT);
     assert(gusl_set_flags(compiler, GUSL_OPTIMIZE_SSA) == GUSL_OK);

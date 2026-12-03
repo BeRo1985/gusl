@@ -31,6 +31,7 @@
 #include <GL/gl.h>
 #include <GL/glext.h>
 #include <EGL/egl.h>
+#include "../graphics/signed-arithmetic.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstdint>
@@ -395,6 +396,30 @@ static void dispatchStorageInstances(int version) {
     check(results[5] == 43 && results[6] == 4, "multidimensional storage block binding order");
     glDeleteBuffers(4, banks);
     glDeleteBuffers(3, buffers);
+    glUseProgram(0);
+    glDeleteProgram(program);
+    glDeleteShader(object);
+}
+
+template<class T> static void dispatchSignedArithmetic(int version) {
+    const auto name = std::to_string(version) + "-signed" + std::to_string(8 * sizeof(T)) + ".comp";
+    GLuint object = shader(GL_COMPUTE_SHADER, name);
+    GLuint program = glCreateProgram();
+    glAttachShader(program, object);
+    link(program);
+
+    SignedArithmetic<T> data;
+    GLuint buffer;
+    glGenBuffers(1, &buffer);
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, buffer);
+    glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(data.rows), data.rows.data(), GL_DYNAMIC_READ);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, buffer);
+    glDispatchCompute(data.rows.size(), 1, 1);
+    glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
+    glGetBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, sizeof(data.rows), data.rows.data());
+    data.check(name);
+
+    glDeleteBuffers(1, &buffer);
     glUseProgram(0);
     glDeleteProgram(program);
     glDeleteShader(object);
@@ -784,6 +809,12 @@ int main() {
             std::string extension(reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS, index)));
             if (extension == "GL_ARB_gpu_shader_int64") wideIntegers = true;
             if (extension == "GL_ARB_shader_atomic_counter_ops") extendedCounters = true;
+        }
+        for (int version : {430,440,450,460}) {
+            if (version > supported) continue;
+            dispatchSignedArithmetic<int32_t>(version);
+            if (wideIntegers) dispatchSignedArithmetic<int64_t>(version);
+            std::printf("GLSL %d signed division and remainder passed (%s)\n", version, wideIntegers ? "32/64-bit" : "32-bit");
         }
         for (int version : {140,150,330,400,410,420,430,440,450,460}) {
             if (version > supported) continue;

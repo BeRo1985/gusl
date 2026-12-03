@@ -1,0 +1,21 @@
+import signed_operands;
+
+T constantDivision<T>(T a) { return a / T(-1); }
+T constantRemainder<T>(T a) { return a % T(3); }
+
+kernel(1) void main() {
+  uint base = globalID.x * 7u;
+  auto a = values[base];
+  auto b = values[base + 1u];
+  values[base + 2u] = a % b;
+  values[base + 3u] = a / b;
+  values[base + 4u].x = a.x % b.x;
+  values[base + 4u].y = a.y / b.y;
+  values[base + 5u].x = constantRemainder(a.x);
+  values[base + 5u].y = constantDivision(a.y);
+  a %= b;
+  b = values[base];
+  b /= values[base + 1u];
+  values[base + 6u].x = a.y;
+  values[base + 6u].y = b.x;
+}

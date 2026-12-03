@@ -69,6 +69,13 @@ and C hosts call `gusl_set_target_version(compiler, GUSL_SPIRV, 10)`. The 1.0 wr
 `Uniform` storage with `BufferBlock` for storage buffers, so ordinary vertex, fragment
 and compute shaders can use them on a core Vulkan 1.0 device.
 
+Signed integer remainder uses truncating division on Vulkan. A host that enables
+`VkPhysicalDeviceMaintenance8FeaturesKHR.maintenance8` on its logical device can add
+`TGUSLCapability.Maintenance8` to `Compiler.Capabilities` to emit native `OpSRem`.
+The equivalent build options are `-capability Maintenance8` in guslc and
+`gusl_enable_capability(compiler, "Maintenance8")` in C. The default works on devices
+with the feature disabled. [Vulkan SPIR-V environment](https://docs.vulkan.org/spec/latest/appendices/spirvenv.html)
+
 An explicit `-target` selects the backend. The suffixes
 `.metal` and `.glsl` on `-o` also select those backends when the target is implicit.
 With file input, omitting `-o` replaces its last extension with the target suffix. Use `-`
@@ -571,7 +578,9 @@ Run `bash tests/graphics/run.sh` with FPC and SPIRV-Tools to compile the shader 
 check their reflection, and validate the generated modules. On macOS the script also compiles
 the generated Metal shaders with Apple's compiler. From another host, run
 `bash tests/graphics/run.sh --metal-ssh user@mac-host` to compile and link the generated
-Metal stages on a Mac with the Metal toolchain.
+Metal stages on a Mac with the Metal toolchain. The Metal run also dispatches the 32-bit
+and 64-bit signed arithmetic kernels and checks their results. The Vulkan and OpenGL
+runtime suites exercise the same input vectors.
 
 ## Ray tracing
 

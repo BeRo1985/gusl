@@ -31,6 +31,19 @@ spirv-dis "$work/wide0.spv" -o "$work/wide0.spvasm"
 grep -q 'OpDecorate .* BufferBlock$' "$work/wide0.spvasm"
 grep -q 'OpDecorate .* Block$' "$work/wide0.spvasm"
 if grep -q 'SPV_KHR_storage_buffer_storage_class' "$work/wide0.spvasm"; then exit 1; fi
+for width in 32 64; do
+  for suffix in '' -maintenance8; do
+    module="$work/signed$width$suffix"
+    spirv-val --target-env vulkan1.0 "$module.spv"
+    spirv-dis "$module.spv" -o "$module.spvasm"
+    if [[ -n $suffix ]]; then
+      grep -q 'OpSRem ' "$module.spvasm"
+    elif grep -Eq 'OpS(Rem|Mod) ' "$module.spvasm"; then
+      echo "Unexpected native signed remainder in $module.spv" >&2
+      exit 1
+    fi
+  done
+done
 spirv-val --target-env vulkan1.1 "$work/std140.spv"
 spirv-val --target-env vulkan1.1 "$work/params.frag.spv"
 glslangValidator "$work/params.frag"
@@ -99,7 +112,7 @@ glslangValidator "$work/atomics64.comp"
 glslangValidator "$work/tables.comp"
 if [[ ${1:-} == --vulkan ]]; then
   "${CXX:-c++}" -std=c++17 -O2 "$graphics_dir/vulkan.cpp" -lvulkan -o "$work/vulkan"
-  "$work/vulkan" "$work/bda3.spv" "$work/bdawide3.spv" "$work/storage-instances3.spv" "$work/storage-runtime3.spv" "$work/storage-lanes3.spv" "$work/vulkan-readback.comp.spv" "$work/vulkan-instructions.comp.spv" "$work/import-edit.comp.spv"
+  "$work/vulkan" "$work/bda3.spv" "$work/bdawide3.spv" "$work/storage-instances3.spv" "$work/storage-runtime3.spv" "$work/storage-lanes3.spv" "$work/vulkan-readback.comp.spv" "$work/vulkan-instructions.comp.spv" "$work/import-edit.comp.spv" "$work"
 fi
 metal_check='
   failed=0
@@ -119,14 +132,17 @@ metal_check='
   if [ "$failed" -ne 0 ]; then
     echo "Metal compilation or linking failed for $failed shader(s)" >&2
     exit 1
-  fi'
+  fi
+  xcrun -sdk macosx clang++ -std=c++17 -fobjc-arc -framework Metal -framework Foundation signed-arithmetic.mm -o signed-arithmetic &&
+    ./signed-arithmetic'
 if [[ "$(uname -s)" == Darwin ]]; then
+  cp "$graphics_dir"/signed-arithmetic.{h,mm} "$work/"
   (cd "$work" && sh -c "$metal_check")
 fi
 if [[ ${1:-} == --metal-ssh ]]; then
   (
     cd "$work"
-    tar -cf - ./*.metal
+    tar -cf - ./*.metal -C "$graphics_dir" signed-arithmetic.h signed-arithmetic.mm
   ) | ssh -T -- "$2" 'set -eu
     work=$(mktemp -d)
     trap '\''rm -rf -- "$work"'\'' EXIT

@@ -427,7 +427,7 @@ end;
 function TGUSLGLSLWriter.Arithmetic(const aOperation:TGUSLBinaryOperator;const aType:TGUSLType;
                                     const aAssign:boolean;const aLeft,aRight:TGUSLUTF8String):TGUSLUTF8String;
 var Index:TGUSLInt32;
-    ValueTypeName,Body,Component,Term,Symbol,Left,Right,Zero:TGUSLUTF8String;
+    ValueTypeName,Body,Component,Term,Symbol,Left,Right,Zero,Minimum:TGUSLUTF8String;
 begin
 
  ValueTypeName:=TypeName(aType);
@@ -469,8 +469,17 @@ begin
    end else begin
     Zero:='0';
    end;
-   if (aType.Base in [TGUSLBase.Int,TGUSLBase.Int64_]) and (aOperation=TGUSLBinaryOperator.Modulo) then begin
-    Term:=Right+' == -1 ? '+Zero+' : '+Left+'-('+Left+'/'+Right+')*'+Right;
+   if aType.Base in [TGUSLBase.Int,TGUSLBase.Int64_] then begin
+    if aOperation=TGUSLBinaryOperator.Modulo then begin
+     Term:=Right+' == -1 ? '+Zero+' : '+Left+'-('+Left+'/'+Right+')*'+Right;
+    end else begin
+     if aType.Base=TGUSLBase.Int64_ then begin
+      Minimum:='(-9223372036854775807l-1l)';
+     end else begin
+      Minimum:='(-2147483647-1)';
+     end;
+     Term:='('+Left+' == '+Minimum+' && '+Right+' == -1) ? '+Left+' : '+Left+'/'+Right;
+    end;
    end else begin
     Term:=Left+Symbol+Right;
    end;

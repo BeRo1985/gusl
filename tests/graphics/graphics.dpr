@@ -906,6 +906,46 @@ begin
  raise Exception.Create('Missing aligned physical load');
 end;
 
+procedure TestSignedArithmetic;
+var Compiler:TGUSLCompiler;
+    Library_:TGUSLLibrary;
+    Source,Name:TGUSLUTF8String;
+    Wide:boolean;
+begin
+
+ Compiler:=TGUSLCompiler.Create;
+ Library_:=TGUSLLibrary.Create;
+ try
+  Compiler.ModuleSource:=Library_.Resolve;
+  Compiler.Version:=TGUSLSPIRVVersion.SPIRV10;
+  Source:=LoadSource('signed-arithmetic.comp.gusl');
+
+  for Wide:=false to true do begin
+   if Wide then begin
+    Compiler.Capabilities:=[TGUSLCapability.Int64];
+    Library_.Add('signed_operands','buffer i64vec2 values[];');
+    Name:='signed64';
+   end else begin
+    Compiler.Capabilities:=[];
+    Library_.Add('signed_operands',LoadSource('signed_operands.gusl'));
+    Name:='signed32';
+   end;
+
+   Compile(Compiler,Source,TGUSLTarget.Metal);
+   SaveMetal(Name+'.metal',Compiler.MSL);
+   Compile(Compiler,Source,TGUSLTarget.SPIRV);
+   SaveModule(Name+'.spv',Compiler);
+   Compiler.Capabilities:=Compiler.Capabilities+[TGUSLCapability.Maintenance8];
+   Compile(Compiler,Source,TGUSLTarget.SPIRV);
+   SaveModule(Name+'-maintenance8.spv',Compiler);
+  end;
+ finally
+  FreeAndNil(Library_);
+  FreeAndNil(Compiler);
+ end;
+
+end;
+
 // Device addresses have no descriptor bindings and can be passed as two words on a 32-bit integer profile.
 procedure TestDeviceAddress;
 const WideSource='buffer_reference(align=4) uint Words; push uint64 address; kernel(1) void main(){'+
@@ -1602,6 +1642,7 @@ begin
 end;
 
 begin
+ TestSignedArithmetic;
  TestParams;
  TestModuleGlobals;
  TestAutoParamPush;

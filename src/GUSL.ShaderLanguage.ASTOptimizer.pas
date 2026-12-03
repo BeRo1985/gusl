@@ -147,7 +147,11 @@ begin
    if Right=0 then begin
     Value:=0;
    end else if (Left=low(TGUSLInt32)) and (Right=-1) then begin
-    exit;
+    if aBinary.Operator_=TGUSLBinaryOperator.Divide then begin
+     result:=aBinary.Left;
+     exit;
+    end;
+    Value:=0;
    end else if aBinary.Operator_=TGUSLBinaryOperator.Divide then begin
     Value:=Left div Right;
    end else begin

@@ -459,7 +459,8 @@ type
        ShaderImageFloat32Atomics,ShaderImageFloat32AtomicAdd,ShaderImageFloat32AtomicMinMax,
        SubgroupPartitioned,
        ShaderSubgroupClock,
-       ShaderDeviceClock
+       ShaderDeviceClock,
+       Maintenance8
       );
 
      TGUSLCapabilities=set of TGUSLCapability;
@@ -1727,6 +1728,9 @@ begin
   end;
   TGUSLCapability.ShaderDeviceClock:begin
    result:='ShaderDeviceClock';
+  end;
+  TGUSLCapability.Maintenance8:begin
+   result:='Maintenance8';
   end;
   TGUSLCapability.SubgroupShuffleRelative:begin
    result:='SubgroupShuffleRelative';

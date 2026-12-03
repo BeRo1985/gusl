@@ -32,6 +32,16 @@ for module in vertex10 fragment10; do
 done
 grep -q 'OpPhi' fragment10.spvasm
 
+# Optimized modules retain the signed-remainder path selected for the logical device.
+./guslc --target-env vulkan1.0 -O --ssa "$root/tests/graphics/signed-arithmetic.comp.gusl" -o portable.spv
+./guslc --target-env vulkan1.0 -O --ssa -capability Maintenance8 "$root/tests/graphics/signed-arithmetic.comp.gusl" -o native.spv
+for module in portable native; do
+    spirv-val --target-env vulkan1.0 "$module.spv"
+    spirv-dis "$module.spv" -o "$module.spvasm"
+done
+if grep -q 'OpSRem ' portable.spvasm; then exit 1; fi
+grep -q 'OpSRem ' native.spvasm
+
 ./guslc -V --params-as-push-constants -I"$testdir/imports" "$testdir/color.frag.gusl" -o push.spv
 spirv-val --target-env vulkan1.1 push.spv
 spirv-dis push.spv -o push.spvasm

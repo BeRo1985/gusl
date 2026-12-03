@@ -28,6 +28,7 @@
 
 // Read back compute writes made through physical addresses and indexed storage descriptors.
 #include <vulkan/vulkan.hpp>
+#include "signed-arithmetic.h"
 #include <array>
 #include <cstdint>
 #include <cstdio>
@@ -67,6 +68,99 @@ static uint32_t coherentMemoryType(vk::PhysicalDevice physical, uint32_t bits) {
         if ((bits & (1u << type)) && (properties.memoryTypes[type].propertyFlags & flags) == flags) return type;
     }
     throw std::runtime_error("No host-visible coherent buffer memory");
+}
+
+template<class T> static void dispatchSignedArithmetic(vk::PhysicalDevice physical, vk::Device device, uint32_t family,
+                                                      const std::string& path) {
+    constexpr auto storage = vk::DescriptorType::eStorageBuffer;
+    constexpr auto stage = vk::ShaderStageFlagBits::eCompute;
+    SignedArithmetic<T> data;
+    const size_t bytes = sizeof(data.rows);
+    vk::UniqueDeviceMemory memory;
+    auto buffer = device.createBufferUnique({{}, bytes, vk::BufferUsageFlagBits::eStorageBuffer});
+    const auto requirements = device.getBufferMemoryRequirements(*buffer);
+    memory = device.allocateMemoryUnique({requirements.size, coherentMemoryType(physical, requirements.memoryTypeBits)});
+    device.bindBufferMemory(*buffer, *memory, 0);
+    auto* mapped = device.mapMemory(*memory, 0, bytes);
+    std::memcpy(mapped, data.rows.data(), bytes);
+
+    const vk::DescriptorSetLayoutBinding binding(0, storage, 1, stage);
+    auto descriptors = device.createDescriptorSetLayoutUnique({{}, binding});
+    auto layout = device.createPipelineLayoutUnique({{}, *descriptors});
+    const vk::DescriptorPoolSize poolSize(storage, 1);
+    auto pool = device.createDescriptorPoolUnique({{}, 1, poolSize});
+    const auto set = device.allocateDescriptorSets({*pool, *descriptors}).front();
+    const vk::DescriptorBufferInfo range(*buffer, 0, bytes);
+    device.updateDescriptorSets(vk::WriteDescriptorSet(set, 0, 0, 1, storage, nullptr, &range), {});
+
+    const auto words = readModule(path.c_str());
+    auto module = device.createShaderModuleUnique({{}, words.size() * sizeof(uint32_t), words.data()});
+    auto pipeline = device.createComputePipelineUnique({}, {{}, {{}, stage, *module, "main"}, *layout}).value;
+    auto commands = device.createCommandPoolUnique({{}, family});
+    const auto cmd = device.allocateCommandBuffers({*commands, vk::CommandBufferLevel::ePrimary, 1}).front();
+    cmd.begin(vk::CommandBufferBeginInfo{});
+    cmd.bindPipeline(vk::PipelineBindPoint::eCompute, *pipeline);
+    cmd.bindDescriptorSets(vk::PipelineBindPoint::eCompute, *layout, 0, set, {});
+    cmd.dispatch(data.rows.size(), 1, 1);
+    const vk::MemoryBarrier host(vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eHostRead);
+    cmd.pipelineBarrier(vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eHost, {}, host, {}, {});
+    cmd.end();
+    auto queue = device.getQueue(family, 0);
+    queue.submit(vk::SubmitInfo({}, {}, cmd));
+    queue.waitIdle();
+    std::memcpy(data.rows.data(), mapped, bytes);
+    device.unmapMemory(*memory);
+    data.check(path);
+    std::printf("%s: signed division and remainder passed (%s)\n", path.c_str(), physical.getProperties().deviceName.data());
+}
+
+static void testSignedArithmetic(const std::string& directory, bool native) {
+    const vk::ApplicationInfo app("GUSL signed arithmetic", 1, nullptr, 0, native ? VK_API_VERSION_1_1 : VK_API_VERSION_1_0);
+    auto instance = vk::createInstanceUnique({{}, &app});
+    for (auto physical : instance->enumeratePhysicalDevices()) {
+        const auto features = physical.getFeatures();
+        vk::PhysicalDeviceFeatures enabled;
+        enabled.shaderInt64 = features.shaderInt64;
+        vk::DeviceCreateInfo info;
+        info.pEnabledFeatures = &enabled;
+
+        const char* extension = "VK_KHR_maintenance8";
+#ifdef VK_KHR_maintenance8
+        vk::PhysicalDeviceMaintenance8FeaturesKHR maintenance;
+#endif
+        if (native) {
+#ifdef VK_KHR_maintenance8
+            if (physical.getProperties().apiVersion < VK_API_VERSION_1_1) continue;
+            bool advertised = false;
+            for (const auto& entry : physical.enumerateDeviceExtensionProperties())
+                if (std::strcmp(entry.extensionName, extension) == 0) advertised = true;
+            if (!advertised) continue;
+            const auto supported = physical.getFeatures2<vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceMaintenance8FeaturesKHR>();
+            if (!supported.get<vk::PhysicalDeviceMaintenance8FeaturesKHR>().maintenance8) continue;
+            maintenance.maintenance8 = true;
+            info.pNext = &maintenance;
+            info.setPEnabledExtensionNames(extension);
+#else
+            continue;
+#endif
+        }
+
+        const auto families = physical.getQueueFamilyProperties();
+        for (uint32_t family = 0; family < families.size(); ++family) {
+            if (!(families[family].queueFlags & vk::QueueFlagBits::eCompute)) continue;
+            const float priority = 1.0f;
+            const vk::DeviceQueueCreateInfo queueInfo({}, family, 1, &priority);
+            info.setQueueCreateInfos(queueInfo);
+            auto device = physical.createDeviceUnique(info);
+            const std::string suffix = native ? "-maintenance8.spv" : ".spv";
+            dispatchSignedArithmetic<int32_t>(physical, *device, family, directory + "/signed32" + suffix);
+            if (enabled.shaderInt64)
+                dispatchSignedArithmetic<int64_t>(physical, *device, family, directory + "/signed64" + suffix);
+            return;
+        }
+    }
+    if (!native) throw std::runtime_error("No Vulkan compute queue for signed arithmetic");
+    std::puts("Vulkan signed arithmetic: native remainder skipped (maintenance8 unavailable)");
 }
 
 static void storageInstances(vk::PhysicalDevice physical, vk::Device device, uint32_t family,
@@ -309,8 +403,10 @@ static void test(vk::PhysicalDevice physical, uint32_t family, const char* pairs
 }
 
 int main(int argc, char** argv) {
-    if (argc != 9) return 2;
+    if (argc != 10) return 2;
     try {
+        testSignedArithmetic(argv[9], false);
+        testSignedArithmetic(argv[9], true);
         const vk::ApplicationInfo app("GUSL device address test", 1, nullptr, 0, VK_API_VERSION_1_2);
         auto instance = vk::createInstanceUnique({{}, &app});
         for (auto physical : instance->enumeratePhysicalDevices()) {

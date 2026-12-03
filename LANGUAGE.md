@@ -156,8 +156,11 @@ The desktop GLSL backend exposes OpenGL's implementation limits under their nati
 `gl_DepthRange.near`, `.far` and `.diff`. The legacy OpenGL `noise1` through `noise4`
 built-ins return zero from GLSL 4.40 onward.
 
-Integer division and remainder by zero yield zero. Signed remainder follows truncating
-division. Floating-point `%` uses `x - y * floor(x / y)`. Vector swizzles use one of
+Integer division and remainder by zero yield zero. Signed division truncates toward zero.
+Dividing the minimum signed integer by `-1` returns that minimum at the operand width.
+A nonzero signed remainder has the sign of the dividend, so `-7 % 3` is `-1` and
+`-8 % -3` is `-2`. These rules apply per vector component. Floating-point `%` uses
+`x - y * floor(x / y)`. Vector swizzles use one of
 `xyzw`, `rgba` or `stpq`. A writable swizzle must select distinct components.
 
 `if/else`, `for`, `while` and `do { ... } while (condition);` take scalar Boolean
