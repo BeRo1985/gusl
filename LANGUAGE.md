@@ -210,6 +210,23 @@ the device's `maxPushConstantsSize`. Metal uses `MSLPushBufferIndex`. OpenGL exp
 individual uniforms named by each push field's `GLSLName`. In the C API a `binding` of −1
 identifies push storage, and `glsl_block_name` then names the individual OpenGL uniform.
 
+For automatic selection, give the compiler a byte budget before compiling the stage.
+For example, set `Compiler.AutoParamPushLimit:=128`, pass `--auto-param-push 128` to
+`guslc`, or call `gusl_set_auto_param_push_limit(compiler, 128)` from C. On Vulkan the
+host can supply its pipeline's available push range, up to the device limit.
+
+GUSL measures the complete push layout, including explicit fields, imported parameters
+and alignment padding. An exact fit uses push storage. If the total exceeds the budget,
+all editable parameters share the usual uniform buffer. Explicit `push` fields keep their
+offsets in either case. If those fields alone exceed the budget, the host still needs a
+push range large enough for them. For example, with `push float time;` and `param vec4 tint;`,
+`tint` starts at byte 16 in push storage. A budget of 32 bytes fits both fields, while
+31 puts `tint` in the uniform buffer and leaves `time` at push offset zero.
+
+The default budget of zero disables automatic selection. Forced push storage takes
+precedence over the budget. The host can inspect `BindingIndex` or `PushConstantIndex`
+after each compilation to see which storage was selected.
+
 ### Stage interfaces
 
 | Entry | Interface |

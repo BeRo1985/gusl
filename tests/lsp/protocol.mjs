@@ -233,8 +233,8 @@ try {
   const layerBody = 'fragment void main(){pixel=vec4(tint,1);}';
   open(controls, 'param color vec3 tint;\nout(0) vec4 pixel;');
   open(layer, 'import controls;\n' + layerBody);
-  for (const paramsAsPushConstants of [false, true]) {
-    notify('workspace/didChangeConfiguration', { settings: { target: 'glsl', paramsAsPushConstants } });
+  for (const storage of [{}, { paramsAsPushConstants: true }, { autoParamPushLimit: 12 }, { autoParamPushLimit: 11 }]) {
+    notify('workspace/didChangeConfiguration', { settings: { target: 'glsl', ...storage } });
     for (const [name, declarationLine] of [['tint', 0], ['pixel', 1]]) {
       const location = await query('definition', layer, 1, layerBody.indexOf(name) + 1);
       assert.equal(decodeURI(location.uri), decodeURI(controls));

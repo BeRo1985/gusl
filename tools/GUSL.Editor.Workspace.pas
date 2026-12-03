@@ -206,6 +206,7 @@ var Root,Pattern,RelativeName,SearchPath,ModuleName:string;
 
  procedure Apply(const aSettings:TJSONObject);
  var Target,Version:string;
+     PushLimit:TGUSLInt64;
      Capability:TGUSLCapability;
      GLSLVersion:TGUSLGLSLVersion;
      Caps:TJSONArray;
@@ -233,6 +234,10 @@ var Root,Pattern,RelativeName,SearchPath,ModuleName:string;
   end;
   fOptions.GLSLCompatibility:=aSettings.Get('glslCompatibility',fOptions.GLSLCompatibility);
   fOptions.ParamsAsPushConstants:=aSettings.Get('paramsAsPushConstants',fOptions.ParamsAsPushConstants);
+  PushLimit:=aSettings.Get('autoParamPushLimit',TGUSLInt64(fOptions.AutoParamPushLimit));
+  if (PushLimit>=0) and (PushLimit<=high(TGUSLUInt32)) then begin
+   fOptions.AutoParamPushLimit:=TGUSLUInt32(PushLimit);
+  end;
   Caps:=aSettings.Get('capabilities',TJSONArray(nil));
   if assigned(Caps) then begin
    fOptions.Capabilities:=[];
@@ -410,6 +415,7 @@ begin
      Compiler.GLSLVersion:=fOptions.GLSLVersion;
      Compiler.GLSLCompatibility:=fOptions.GLSLCompatibility;
      Compiler.ParamsAsPushConstants:=fOptions.ParamsAsPushConstants;
+     Compiler.AutoParamPushLimit:=fOptions.AutoParamPushLimit;
      Compiler.Capabilities:=fOptions.Capabilities;
      Compiler.SPIRVCapabilities:=fOptions.SPIRVCapabilities;
      Compiler.ModuleSource:=ModuleSource;

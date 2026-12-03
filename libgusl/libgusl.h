@@ -80,6 +80,10 @@ GUSL_API void GUSL_CALL gusl_compiler_destroy(gusl_compiler *compiler);
    For SPIR-V, version is 13, 14, 15 or 16. For GLSL use 140, 150, 330, 400,
    410, 420, 430, 440, 450 or 460. Defaults are SPIR-V 1.3 and GLSL 1.40. */
 GUSL_API int32_t GUSL_CALL gusl_set_flags(gusl_compiler *compiler, uint32_t flags);
+/* A positive byte budget enables automatic parameter storage. An exact fit uses push
+   storage. Otherwise all parameters use one uniform buffer. Zero disables automatic
+   selection (the default). GUSL_PARAMS_AS_PUSH_CONSTANTS always forces push storage. */
+GUSL_API int32_t GUSL_CALL gusl_set_auto_param_push_limit(gusl_compiler *compiler, uint32_t bytes);
 GUSL_API int32_t GUSL_CALL gusl_set_target_version(gusl_compiler *compiler, uint32_t target, uint32_t version);
 GUSL_API int32_t GUSL_CALL gusl_enable_capability(gusl_compiler *compiler, const char *name);
 
@@ -95,7 +99,7 @@ GUSL_API const void *GUSL_CALL gusl_output(const gusl_compiler *compiler, size_t
 
 /* Runtime controls in declaration order. The first components entries of defaults
    are the initial values. By default offset and block_size count bytes in a std140 block.
-   With GUSL_PARAMS_AS_PUSH_CONSTANTS, descriptor_set and binding are -1. offset and
+   When parameters use push storage, descriptor_set and binding are -1. offset and
    block_size refer to the full push data, including explicit push declarations.
    On Metal buffer_index selects the push buffer. On OpenGL glsl_block_name holds
    the individual uniform name accepted by glGetUniformLocation.

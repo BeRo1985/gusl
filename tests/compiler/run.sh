@@ -29,6 +29,18 @@ spirv-dis push.spv -o push.spvasm
 grep -q 'OpVariable .* PushConstant' push.spvasm
 if grep -q 'DescriptorSet' push.spvasm; then exit 1; fi
 
+# The imported float occupies four bytes. Compare the selected modules byte for byte.
+./guslc -V --auto-param-push 4 -I"$testdir/imports" "$testdir/color.frag.gusl" -o auto.spv
+cmp push.spv auto.spv
+./guslc -V -I"$testdir/imports" "$testdir/color.frag.gusl" -o uniform.spv
+for budget in 3 0; do
+    ./guslc -V --auto-param-push "$budget" -I"$testdir/imports" "$testdir/color.frag.gusl" -o auto.spv
+    cmp uniform.spv auto.spv
+done
+for budget in -1 4294967296 invalid; do
+    if ./guslc --auto-param-push "$budget" -I"$testdir/imports" "$testdir/color.frag.gusl" -o auto.spv; then exit 1; fi
+done
+
 # A stage mismatch or a source error must preserve an existing artifact.
 if ./guslc -I"$testdir/imports" -S vert "$testdir/color.frag.gusl" -o cli.spv; then exit 1; fi
 if ./guslc -V "$testdir/color.frag.gusl" -o cli.spv 2>diagnostics; then exit 1; fi

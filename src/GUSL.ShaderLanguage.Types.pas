@@ -512,6 +512,7 @@ type
        DebugNames:boolean;
        MSLArgumentBuffers:boolean;
        ParamsAsPushConstants:boolean;
+       AutoParamPushLimit:TGUSLUInt32;
        OptimizeAST:boolean;
        OptimizeSPIRV:boolean;
        OptimizeSPIRVSSA:boolean;
@@ -1563,6 +1564,7 @@ begin
  result.DebugNames:=true;
  result.MSLArgumentBuffers:=false;
  result.ParamsAsPushConstants:=false;
+ result.AutoParamPushLimit:=0;
  result.OptimizeAST:=false;
  result.OptimizeSPIRV:=false;
  result.OptimizeSPIRVSSA:=false;

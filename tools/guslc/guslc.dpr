@@ -160,6 +160,7 @@ begin
  writeln('  --glsl-compatibility         Enable the desktop GLSL compatibility profile');
  writeln('  --msl-argument-buffers       Use Metal argument buffers');
  writeln('  --params-as-push-constants   Append runtime parameters to the shader push constants');
+ writeln('  --auto-param-push <bytes>    Use push storage if all push data fits in this budget');
  writeln('  -capability <name>           Enable a device capability (repeatable)');
  writeln('  -O                           Enable AST and SPIR-V dead-code optimization');
  writeln('  --ssa                        Enable SPIR-V SSA promotion');
@@ -213,6 +214,7 @@ var Compiler:TGUSLCompiler;
     Stage:TGUSLStage;
     Argument,Value,InputName,OutputName,FileName:string;
     Index,IssueIndex,Version:TGUSLInt32;
+    PushLimit:TGUSLInt64;
     Issue:TGUSLDiagnostic;
     Source:TGUSLUTF8String;
     ExplicitTarget,Positional:boolean;
@@ -307,6 +309,12 @@ begin
      Compiler.MSLArgumentBuffers:=true;
     end else if Argument='--params-as-push-constants' then begin
      Compiler.ParamsAsPushConstants:=true;
+    end else if Argument='--auto-param-push' then begin
+     Value:=NextValue;
+     if ((not TryStrToInt64(Value,PushLimit)) or (PushLimit<0)) or (PushLimit>high(TGUSLUInt32)) then begin
+      raise EConvertError.Create('Expected a push budget from 0 to 4294967295 bytes for '+Argument);
+     end;
+     Compiler.AutoParamPushLimit:=TGUSLUInt32(PushLimit);
     end else if Argument='-capability' then begin
      Value:=NextValue;
      if not GUSLEnableCapability(Compiler,TGUSLUTF8String(Value)) then begin

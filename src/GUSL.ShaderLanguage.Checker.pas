@@ -286,6 +286,8 @@ function GUSLSwizzleIndex(const aCharacter:AnsiChar;out aSet:TGUSLInt32):TGUSLIn
 
 implementation
 
+uses GUSL.ShaderLanguage.Layout;
+
 type TGUSLBuiltinTable=array of TGUSLBuiltin;
 
 // Made once when the unit is loaded, unchanged after
@@ -2294,12 +2296,51 @@ var Global,Block,First:TGUSLGlobalDeclaration;
   end;
  end;
 
+ // Explicit push fields precede all controls, including when a later import declares a push field.
+ function ParamsFitPush:boolean;
+ var Declaration:TGUSLGlobalDeclaration;
+     PushType:TGUSLType;
+     PushLayout:TGUSLPushLayout;
+     DeclaredStruct:TGUSLStructType;
+     StructsReady:boolean;
+ begin
+
+  PushLayout:=default(TGUSLPushLayout);
+  StructsReady:=false;
+  for Declaration in fGlobalDeclarations do begin
+   if Declaration.Variable.Kind=TGUSLVariableKind.Push then begin
+    PushType:=TypeOfName(Declaration,Declaration.TypeName);
+    if PushType.IsStruct and not StructsReady then begin
+     for DeclaredStruct in fProgram.fStructs do begin
+      GUSLLayoutStruct(DeclaredStruct);
+     end;
+     StructsReady:=true;
+    end;
+    PushLayout.Add(PushType);
+   end;
+  end;
+
+  // Logical bools and their physical uint representation have the same size and alignment.
+  for Declaration in fGlobalDeclarations do begin
+   if Declaration.Variable.Kind=TGUSLVariableKind.HostParam then begin
+    PushLayout.Add(Declaration.Variable.VariableType);
+   end;
+  end;
+  result:=(PushLayout.Size<=fOptions.AutoParamPushLimit) and (PushLayout.Size<=high(TGUSLInt32));
+
+ end;
+
 begin
 
  Count:=0;
  First:=nil;
  for Global in fGlobalDeclarations do begin
   if Global.Variable.Kind=TGUSLVariableKind.HostParam then begin
+   if ((not TGUSLType.Parse(Global.TypeName,ValueType)) or not (ValueType.IsScalar or ValueType.IsVector)) or
+      not (ValueType.Base in [TGUSLBase.Float,TGUSLBase.Int,TGUSLBase.UInt,TGUSLBase.Bool]) then begin
+    Fail(Global,'A param requires a 32-bit float, integer or boolean scalar or vector');
+   end;
+   Global.Variable.VariableType:=ValueType;
    if not assigned(First) then begin
     First:=Global;
    end;
@@ -2312,7 +2353,7 @@ begin
 
  Block:=nil;
  Struct:=nil;
- if fOptions.ParamsAsPushConstants then begin
+ if fOptions.ParamsAsPushConstants or ((fOptions.AutoParamPushLimit>0) and ParamsFitPush) then begin
   SetLength(fParamPushVariables,Count);
  end else begin
   // GLSL 1.40 can expose the whole struct as a member of an unnamed uniform block.
@@ -2340,10 +2381,7 @@ begin
   if Global.Variable.Kind<>TGUSLVariableKind.HostParam then begin
    continue;
   end;
-  if ((not TGUSLType.Parse(Global.TypeName,ValueType)) or not (ValueType.IsScalar or ValueType.IsVector)) or
-     not (ValueType.Base in [TGUSLBase.Float,TGUSLBase.Int,TGUSLBase.UInt,TGUSLBase.Bool]) then begin
-   Fail(Global,'A param requires a 32-bit float, integer or boolean scalar or vector');
-  end;
+  ValueType:=Global.Variable.VariableType;
   Info:=Global.ParamInfo;
   if Info.Color and ((ValueType.Base<>TGUSLBase.Float) or not (ValueType.Size in [3,4])) then begin
    Fail(Global,'A color parameter requires vec3 (RGB) or vec4 (RGBA)');
@@ -2354,7 +2392,6 @@ begin
   Info.BindingIndex:=-1;
   Info.PushConstantIndex:=-1;
   fProgram.fParams[Index]:=Info;
-  Global.Variable.VariableType:=ValueType;
   Global.Variable.Slot:=Index;
 
   // Host buffer booleans occupy a uint32 per component on all three targets.

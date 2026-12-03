@@ -424,6 +424,7 @@ type // How a kernel may use a buffer
        property GLSLCompatibility:boolean read fOptions.GLSLCompatibility write fOptions.GLSLCompatibility;
        property MSLArgumentBuffers:boolean read fOptions.MSLArgumentBuffers write fOptions.MSLArgumentBuffers;
        property ParamsAsPushConstants:boolean read fOptions.ParamsAsPushConstants write fOptions.ParamsAsPushConstants;
+       property AutoParamPushLimit:TGUSLUInt32 read fOptions.AutoParamPushLimit write fOptions.AutoParamPushLimit;
        property Capabilities:TGUSLCapabilities read fOptions.Capabilities write fOptions.Capabilities;
        property SPIRVCapabilities:TGUSLUInt32DynamicArray read fOptions.SPIRVCapabilities write fOptions.SPIRVCapabilities;
        function EnableSPIRVCapability(const aName:TGUSLUTF8String):boolean;

@@ -28,7 +28,7 @@ done
 spirv-val --target-env vulkan1.1 "$work/std140.spv"
 spirv-val --target-env vulkan1.1 "$work/params.frag.spv"
 glslangValidator "$work/params.frag"
-for shader in import-push.frag import-uniform.frag; do
+for shader in import-push.frag import-uniform.frag auto-fit.frag auto-fallback.frag; do
   spirv-val --target-env vulkan1.1 "$work/$shader.spv"
   glslangValidator "$work/$shader"
 done

@@ -1407,6 +1407,8 @@ begin
   // The Vulkan runner changes these controls between dispatches through the existing push range.
   Library_.Add('edit','buffer_reference(align=4) float Values; push Values results; '+
                       'param float gain; param bvec2 channels;');
+  Compiler.ParamsAsPushConstants:=false;
+  Compiler.AutoParamPushLimit:=24;
   Compiler.Capabilities:=[TGUSLCapability.BufferDeviceAddress];
   Compiler.Version:=TGUSLSPIRVVersion.SPIRV15;
   Compile(Compiler,'import edit; kernel(1) void main(){results[0]=channels.y ? gain : -gain;}',TGUSLTarget.SPIRV);
@@ -1421,6 +1423,77 @@ begin
   Check(Compiler.ErrorModule='collision','Diagnostic for an imported descriptor');
   Library_.Add('entry','vertex vec4 main(){return vec4(1);}');
   Reject(Compiler,'import entry; fragment void main(){}','entry point');
+ finally
+  FreeAndNil(Library_);
+  FreeAndNil(Compiler);
+ end;
+
+end;
+
+// Imported controls come after the complete explicit push layout, even when declared first.
+procedure TestAutoParamPush;
+const Source='import controls; struct View {mat2x3 basis; uint marker;}; '+
+             'struct Frame {View view; float exposure;}; push Frame frame; push float level; '+
+             'out(0) vec4 pixel; fragment void main(){pixel=vec4(tint,gain+frame.exposure+level);}';
+var Compiler:TGUSLCompiler;
+    Library_:TGUSLLibrary;
+    Target:TGUSLTarget;
+    Reflection:TGUSLReflection;
+
+ // The target validators also check the emitted declarations and their layouts.
+ procedure SaveOutput(const aName:string);
+ begin
+  case Target of
+   TGUSLTarget.SPIRV:begin
+    SaveModule(aName+'.spv',Compiler);
+   end;
+   TGUSLTarget.GLSL:begin
+    SaveMetal(aName,Compiler.GLSL);
+   end;
+   TGUSLTarget.Metal:begin
+    SaveMetal(aName+'.metal',Compiler.MSL);
+   end;
+   else begin
+   end;
+  end;
+ end;
+
+begin
+
+ Compiler:=TGUSLCompiler.Create;
+ Library_:=TGUSLLibrary.Create;
+ try
+  Library_.Add('controls','param color vec3 tint; param float gain;');
+  Compiler.ModuleSource:=Library_.Resolve;
+  Reflection:=Compiler.Reflection;
+
+  for Target:=low(Target) to high(Target) do begin
+   // The final scalar fits in the fourth lane after tint. A budget of 96 bytes is exact.
+   Compiler.AutoParamPushLimit:=96;
+   Compile(Compiler,Source,Target);
+   Check((Reflection.PushConstantSize=96) and (length(Reflection.Bindings)=0),'Exact automatic push fit');
+   Check((Reflection.Params[0].Offset=80) and (Reflection.Params[1].Offset=92),'Automatic push alignment');
+   Check((Reflection.Params[0].PushConstantIndex=2) and (Reflection.Params[1].PushConstantIndex=3),'Automatic push indices');
+   SaveOutput('auto-fit.frag');
+
+   // One byte short moves both controls to the same UBO. The explicit fields still occupy 68 bytes.
+   Compiler.AutoParamPushLimit:=95;
+   Compile(Compiler,Source,Target);
+   Check((Reflection.PushConstantSize=68) and (length(Reflection.Bindings)=1),'Automatic buffer fallback');
+   Check((Reflection.Params[0].BindingIndex=0) and (Reflection.Params[1].BindingIndex=0),'Whole parameter block fallback');
+   Check((Reflection.Params[0].PushConstantIndex=-1) and (Reflection.Params[1].PushConstantIndex=-1),'Fallback push indices');
+   Check((Reflection.PushConstants[1].Offset=64) and Reflection.Params[0].Color,'Explicit layout and metadata after fallback');
+   SaveOutput('auto-fallback.frag');
+
+   // A budget smaller than the explicit fields still leaves their layout to the host.
+   Compiler.AutoParamPushLimit:=1;
+   Compile(Compiler,Source,Target);
+   Check((Reflection.PushConstantSize=68) and (Reflection.Params[0].BindingIndex=0),'Explicit push fields exceed budget');
+   Compiler.ParamsAsPushConstants:=true;
+   Compile(Compiler,Source,Target);
+   Check((Reflection.PushConstantSize=96) and (length(Reflection.Bindings)=0),'Forced push with a budget');
+   Compiler.ParamsAsPushConstants:=false;
+  end;
  finally
   FreeAndNil(Library_);
   FreeAndNil(Compiler);
@@ -1528,6 +1601,7 @@ end;
 begin
  TestParams;
  TestModuleGlobals;
+ TestAutoParamPush;
  TestVulkanFeatures;
  TestDecimalRoundTrip;
  TestImageFormats;

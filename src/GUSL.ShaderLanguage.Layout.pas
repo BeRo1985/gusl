@@ -54,6 +54,17 @@ uses SysUtils,
      GUSL.ShaderLanguage.Lexer,
      GUSL.ShaderLanguage.Checker;
 
+type { TGUSLPushLayout }
+
+     // The same layout measures candidate push data and places the fields written by the backends.
+     TGUSLPushLayout=record
+      private
+       fEnd:TGUSLInt64;
+      public
+       function Add(const aType:TGUSLType):TGUSLInt64;
+       function Size:TGUSLInt64;
+     end;
+
 // The alignment and the size of a type by std430, and the stride of an array of it
 function GUSLAlignment(const aType:TGUSLType):TGUSLInt32;
 function GUSLSize(const aType:TGUSLType):TGUSLInt32;
@@ -88,6 +99,23 @@ procedure GUSLNameFunctions(const aProgram:TGUSLProgram);
 implementation
 
 uses PasDblStrUtils;
+
+{ TGUSLPushLayout }
+
+// Each field starts at its natural alignment. A following scalar can use the fourth lane of a vec3.
+function TGUSLPushLayout.Add(const aType:TGUSLType):TGUSLInt64;
+var Mask:TGUSLInt64;
+begin
+ Mask:=GUSLAlignment(aType)-1;
+ result:=(fEnd+Mask) and not Mask;
+ fEnd:=result+GUSLSize(aType);
+end;
+
+// Push ranges occupy whole words. Keep the candidate size wide until the storage decision.
+function TGUSLPushLayout.Size:TGUSLInt64;
+begin
+ result:=(fEnd+3) and not TGUSLInt64(3);
+end;
 
 function LayoutSize(const aValue:TGUSLInt64):TGUSLInt32;
 begin
@@ -379,7 +407,8 @@ end;
 
 // Calculate member offsets, alignments and buffer layouts for the checked program.
 procedure GUSLLayoutProgram(const aProgram:TGUSLProgram;const aTarget:TGUSLTarget);
-var Index,Offset,Alignment:TGUSLInt32;
+var Index:TGUSLInt32;
+    PushLayout:TGUSLPushLayout;
     PushOffsets:TGUSLInt32DynamicArray;
     Variable:TGUSLVariable;
 begin
@@ -398,18 +427,13 @@ begin
  // The push constants as the members of one struct, the size rounded up to whole words
  PushOffsets:=nil;
  SetLength(PushOffsets,length(aProgram.PushConstants));
- Offset:=0;
-
+ PushLayout:=default(TGUSLPushLayout);
  for Index:=0 to length(aProgram.PushConstants)-1 do begin
-  Variable:=aProgram.PushConstants[Index];
-  Alignment:=GUSLAlignment(Variable.VariableType);
-  Offset:=RoundUp(Offset,Alignment);
-  PushOffsets[Index]:=Offset;
-  Offset:=LayoutSize(TGUSLInt64(Offset)+GUSLSize(Variable.VariableType));
+  PushOffsets[Index]:=LayoutSize(PushLayout.Add(aProgram.PushConstants[Index].VariableType));
  end;
 
  aProgram.PushOffsets:=PushOffsets;
- aProgram.PushSize:=RoundUp(Offset,4);
+ aProgram.PushSize:=LayoutSize(PushLayout.Size);
 
 end;
 

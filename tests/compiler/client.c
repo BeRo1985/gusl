@@ -87,6 +87,7 @@ int main(int argc, char **argv) {
     const char controls[] = "param vec3 axis; param color vec4 tint=vec4(0.5) in 0..2; "
                             "out(0) vec4 pixel; fragment void main(){pixel=tint+vec4(axis,0);}";
     gusl_param_info param;
+    assert(gusl_set_auto_param_push_limit(NULL, 32) == GUSL_INVALID_ARGUMENT);
     for (size_t index = 0; index < sizeof(targets) / sizeof(targets[0]); ++index) {
         assert(gusl_set_flags(compiler, 0) == GUSL_OK);
         assert(gusl_compile(compiler, targets[index], controls, sizeof(controls) - 1) == GUSL_OK);
@@ -99,6 +100,13 @@ int main(int argc, char **argv) {
         assert(param.descriptor_set == 0 && param.binding == 0 && param.glsl_block_name[0]);
         assert(gusl_get_param(compiler, 2, &param) == GUSL_INVALID_ARGUMENT && !param.name);
 
+        assert(gusl_set_auto_param_push_limit(compiler, 32) == GUSL_OK);
+        assert(gusl_compile(compiler, targets[index], controls, sizeof(controls) - 1) == GUSL_OK);
+        assert(gusl_get_param(compiler, 1, &param) == GUSL_OK && param.binding == -1 && param.block_size == 32);
+        assert(gusl_set_auto_param_push_limit(compiler, 31) == GUSL_OK);
+        assert(gusl_compile(compiler, targets[index], controls, sizeof(controls) - 1) == GUSL_OK);
+        assert(gusl_get_param(compiler, 1, &param) == GUSL_OK && param.binding == 0 && param.color);
+
         assert(gusl_set_flags(compiler, GUSL_PARAMS_AS_PUSH_CONSTANTS) == GUSL_OK);
         assert(gusl_compile(compiler, targets[index], controls, sizeof(controls) - 1) == GUSL_OK);
         assert(gusl_get_param(compiler, 1, &param) == GUSL_OK && param.color && param.defaults[3] == 0.5);
@@ -106,6 +114,7 @@ int main(int argc, char **argv) {
         assert(param.argument_buffer_index == -1 && param.argument_id == -1);
         if (targets[index] == GUSL_METAL) assert(param.buffer_index == 0);
         if (targets[index] == GUSL_GLSL) assert(strcmp(param.glsl_block_name, "gusl_fragment_push_tint") == 0);
+        assert(gusl_set_auto_param_push_limit(compiler, 0) == GUSL_OK);
     }
 
     assert(gusl_compile(compiler, UINT32_MAX, source, source_size) == GUSL_INVALID_ARGUMENT);

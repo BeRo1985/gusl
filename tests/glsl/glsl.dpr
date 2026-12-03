@@ -180,6 +180,7 @@ begin
    Compile('control.vert','in(0) vec2 p; out(0) vec2 uv; vertex vec4 main(){uv=p; return vec4(p,0,1);}');
    Compile('control.frag',LoadSource('../graphics/control.frag.gusl'));
    Compile('textured.vert','in(0) vec2 p; vertex vec4 main(){return vec4(p,0,1);}');
+   Compiler.AutoParamPushLimit:=1;
    Compile('params.frag',LoadSource('../graphics/params.frag.gusl'));
    Mapping.Clear;
    Mapping.Add(Compiler.Reflection.Bindings[0].GLSLBlockName);
@@ -190,14 +191,14 @@ begin
    Mapping.Add(IntToStr(Compiler.Reflection.Params[Compiler.Reflection.IndexOfParam('channels')].Offset));
    Mapping.Add(IntToStr(Compiler.Reflection.Params[Compiler.Reflection.IndexOfParam('steps')].Offset));
    Mapping.SaveToFile(IncludeTrailingPathDelimiter(ParamStr(2))+Prefix+'params.txt');
-   Compiler.ParamsAsPushConstants:=true;
+   Compiler.AutoParamPushLimit:=128;
    Compile('push-params.frag',LoadSource('../graphics/params.frag.gusl'));
    Mapping.Clear;
    for Push in Compiler.Reflection.PushConstants do begin
     Mapping.Add(Push.Name+' '+Push.GLSLName);
    end;
    Mapping.SaveToFile(IncludeTrailingPathDelimiter(ParamStr(2))+Prefix+'push-params.txt');
-   Compiler.ParamsAsPushConstants:=false;
+   Compiler.AutoParamPushLimit:=0;
    Compile('textured.frag',LoadSource('../graphics/textured.frag.gusl'));
    Check(length(Compiler.Reflection.SamplingPairs)=3,'Combined sampler uniforms');
    Mapping.Clear;

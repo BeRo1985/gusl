@@ -175,6 +175,17 @@ begin
  result:=StatusOK;
 end;
 
+// The budget applies to the combined explicit push fields and editable controls.
+function GUSLCSetAutoParamPushLimit(aContext:TGUSLCCompiler;aBytes:TGUSLUInt32):TGUSLInt32; cdecl;
+begin
+ if assigned(aContext) then begin
+  aContext.fCompiler.AutoParamPushLimit:=aBytes;
+  result:=StatusOK;
+ end else begin
+  result:=StatusInvalidArgument;
+ end;
+end;
+
 function GUSLCSetVersion(aContext:TGUSLCCompiler;aTarget,aVersion:TGUSLUInt32):TGUSLInt32; cdecl;
 var Target:TGUSLTarget;
 begin
@@ -362,6 +373,7 @@ exports
  GUSLCCreate name 'gusl_compiler_create',
  GUSLCDestroy name 'gusl_compiler_destroy',
  GUSLCSetFlags name 'gusl_set_flags',
+ GUSLCSetAutoParamPushLimit name 'gusl_set_auto_param_push_limit',
  GUSLCSetVersion name 'gusl_set_target_version',
  GUSLCEnableCapability name 'gusl_enable_capability',
  GUSLCAddModule name 'gusl_add_module',

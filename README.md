@@ -146,7 +146,8 @@ enabled. An explicit `target` of `spirv`, `metal` or `glsl` also runs that backe
 specific device, set `capabilities` to a list of GUSL capability names. An empty list selects the
 core feature set. Profiles apply in order to matching filenames or workspace-relative paths.
 Patterns support `*` (including directory separators) and `?`. Set `paramsAsPushConstants`
-to check a shader with its editable parameters in push storage.
+to check a shader with its editable parameters in push storage, or supply `autoParamPushLimit`
+in bytes to use automatic selection.
 
 For example, the following VS Code workspace settings restrict desktop fragment shaders to
 GLSL 3.30. Zed accepts the same options without the `gusl.` prefix under
@@ -263,7 +264,10 @@ each control's type, default, range, color flag and buffer offset through
 textures, buffers and stage interfaces. Controls share a uniform buffer by default.
 Set `Compiler.ParamsAsPushConstants:=true`, use `guslc --params-as-push-constants`,
 or pass `GUSL_PARAMS_AS_PUSH_CONSTANTS` to `gusl_set_flags` to include them in the
-shader's push data. [Host-editable parameters](LANGUAGE.md#host-editable-parameters)
+shader's push data. For automatic selection, set `Compiler.AutoParamPushLimit` to the
+available bytes or pass, for example, `--auto-param-push 128`. If explicit push fields and
+all editable parameters fit together, GUSL uses push storage. Otherwise it puts the
+parameters in the uniform buffer. [Host-editable parameters](LANGUAGE.md#host-editable-parameters)
 
 | Declaration | Use |
 | --- | --- |
