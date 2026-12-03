@@ -1,4 +1,6 @@
 buffer uvec2 values[];
+const uint stride = 1u;
+uint stepWidth = stride;
 
 bool advance(inout uint count) {
   count++;
@@ -13,6 +15,22 @@ uint increment(uint lane, bool first) {
     amount = lane < 2u ? 0u : 3u;
   }
   return amount;
+}
+
+// A fall-through contributes three, the next case one, and continue skips the third.
+uint caseDelta(uint lane) {
+  uint count = 0u;
+  for (uint i = 0u; i < lane; ++i) {
+    switch (i % 3u) {
+      case 0u: count += 2u;
+      case 1u: count += stepWidth; break;
+      default: continue;
+    }
+  }
+  uint expected = (lane / 3u) * 4u;
+  if ((lane % 3u) > 0u) expected += 3u;
+  if ((lane % 3u) > 1u) expected += 1u;
+  return count - expected;
 }
 
 kernel(1) void main() {
@@ -36,7 +54,7 @@ kernel(1) void main() {
 
   // The unselected arm must not advance calls. Each lane advances it exactly once.
   bool taken = (lane < 2u && advance(calls)) || advance(calls);
-  uint check = taken ? calls - 1u : 99u;
+  uint check = (taken ? calls - 1u : 99u) + caseDelta(lane);
   values[base] = left + uvec2(increment(lane, true) + check);
   values[base + 1u] = right + uvec2(increment(lane, false) + check);
 }

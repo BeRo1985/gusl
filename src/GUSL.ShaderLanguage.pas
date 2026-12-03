@@ -1278,7 +1278,7 @@ begin
      GUSLVerifyIR(IR);
     end else begin
      IRModule:=TGUSLIRModule.Create(Program_);
-     IRModule.PrepareGlobals;
+     IRModule.Verify;
     end;
    end;
 
@@ -1290,9 +1290,7 @@ begin
     Reflect(Program_,nil,nil);
    end else begin
     fWords:=GUSLWriteSPIRV(Program_,Capabilities_,Extensions_,IR,IRModule);
-    // The structured IR shares storage for incoming versions. Recover register phis
-    // during SPIR-V legalization, including loop backedges and switch fall-through.
-    if fOptions.OptimizeSPIRVSSA or assigned(IRModule) then begin
+    if fOptions.OptimizeSPIRVSSA then begin
      fWords:=GUSLPromoteSPIRVLocals(fWords);
     end;
     if fOptions.OptimizeSPIRV then begin

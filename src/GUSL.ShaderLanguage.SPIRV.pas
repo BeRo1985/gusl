@@ -81,6 +81,7 @@ function GUSLSPIRVCapabilityName(const aCapability:TGUSLUInt32):TGUSLUTF8String;
 function GUSLSPIRVVersionWord(const aVersion:TGUSLSPIRVVersion):TGUSLUInt32;
 
 const // The numbers of the instructions written
+      SpvOpUndef=1;
       SpvOpName=5;
       SpvOpMemberName=6;
       SpvOpExtension=10;
@@ -1685,6 +1686,8 @@ type { TGUSLSPIRVPointer }
        fProgram:TGUSLProgram;
        fIR:TGUSLIRFunction;
        fIRModule:TGUSLIRModule;
+       fIRVersions:TGUSLIRLocalVersions;
+       fIRValues:TGUSLSPIRVIDs;
        fOptions:TGUSLOptions;
        fSingleInvocationWorkgroup:boolean;
        fModule:TGUSLSPIRVModule;
@@ -1714,8 +1717,8 @@ type { TGUSLSPIRVPointer }
        fInterface:TGUSLSPIRVIDs;
        fCountInterface:TGUSLInt32;
        // What is written now, for where a fault stands
-       fNode:TGUSLNode;
-       fUpdateTarget:TGUSLExpression;
+       fNode:TGUSLIRSource;
+       fUpdateTarget:TGUSLOperand;
        fUpdatePointer:TGUSLSPIRVPointer;
        procedure Fail(const aMessage:string);
        procedure RequireFloat16;
@@ -1733,32 +1736,33 @@ type { TGUSLSPIRVPointer }
        function ConvertStruct(const aValue:TGUSLUInt32;const aType:TGUSLType;const aFromLaidOut:boolean;const aLayout:TGUSLBlockLayout=TGUSLBlockLayout.STD430):TGUSLUInt32;
        function HalfConstant(const aValue:TGUSLFloat):TGUSLUInt32;
        function Select(const aCondition:TGUSLUInt32;const aConditionType:TGUSLType;const aIfTrue,aIfFalse:TGUSLUInt32;const aType:TGUSLType):TGUSLUInt32;
-       function HasPointer(const aExpression:TGUSLExpression):boolean;
+       function HasPointer(const aExpression:TGUSLOperand):boolean;
        function StagePointer(const aType:TGUSLType;const aSlot:TGUSLInt32;const aIndex:TGUSLUInt32):TGUSLSPIRVPointer;
        function StageMember(const aPointer:TGUSLSPIRVPointer;const aMember:TGUSLInt32):TGUSLSPIRVPointer;
-       function PointerOf(const aExpression:TGUSLExpression):TGUSLSPIRVPointer;
-       procedure PrepareUpdate(const aTarget:TGUSLExpression);
+       function PointerOf(const aExpression:TGUSLOperand):TGUSLSPIRVPointer;
+       procedure PrepareUpdate(const aTarget:TGUSLOperand);
+       function PreviousValue(const aTarget:TGUSLOperand):TGUSLUInt32;
        function PhysicalPointer(const aAddress,aIndex:TGUSLUInt32;const aElement:TGUSLType;
                                 const aAlignment:TGUSLUInt32;const aWordPair:boolean):TGUSLSPIRVPointer;
        function Load(const aPointer:TGUSLSPIRVPointer):TGUSLUInt32;
        procedure StoreTo(const aPointer:TGUSLSPIRVPointer;const aValue:TGUSLUInt32);
-       procedure Store(const aTarget:TGUSLExpression;const aValue:TGUSLUInt32);
+       procedure Store(const aTarget:TGUSLOperand;const aValue:TGUSLUInt32);
        function Arithmetic(const aOperator:TGUSLBinaryOperator;const aType:TGUSLType;const aLeft,aRight:TGUSLUInt32):TGUSLUInt32;
        function Shift(const aOperator:TGUSLBinaryOperator;const aType,aShiftType:TGUSLType;const aLeft,aRight:TGUSLUInt32):TGUSLUInt32;
        function Compare(const aOperator:TGUSLBinaryOperator;const aOperandType:TGUSLType;const aResultType:TGUSLType;const aLeft,aRight:TGUSLUInt32):TGUSLUInt32;
-       function Expression(const aExpression:TGUSLExpression):TGUSLUInt32;
-       function Binary(const aBinary:TGUSLBinary):TGUSLUInt32;
-       function Logical(const aBinary:TGUSLBinary):TGUSLUInt32;
-       function ConditionalValue(const aConditional:TGUSLConditional):TGUSLUInt32;
-       function Call(const aCall:TGUSLCall):TGUSLUInt32;
-       function Sample(const aCall:TGUSLCall):TGUSLUInt32;
-       function ResourceValue(const aOperand:TGUSLExpression;const aAddressOnly:boolean=false):TGUSLUInt32;
+       function Expression(const aExpression:TGUSLOperand):TGUSLUInt32;
+       function Binary(const aBinary:TGUSLOperand):TGUSLUInt32;
+       function Logical(const aBinary:TGUSLOperand):TGUSLUInt32;
+       function ConditionalValue(const aConditional:TGUSLOperand):TGUSLUInt32;
+       function Call(const aCall:TGUSLOperand):TGUSLUInt32;
+       function Sample(const aCall:TGUSLOperand):TGUSLUInt32;
+       function ResourceValue(const aOperand:TGUSLOperand;const aAddressOnly:boolean=false):TGUSLUInt32;
        function UniformPointer(const aVariable:TGUSLVariable;const aIndex:TGUSLUInt32):TGUSLSPIRVPointer;
-       function Atomic(const aCall:TGUSLCall):TGUSLUInt32;
-       procedure CooperativeMatrix(const aCall:TGUSLCall);
-       function Builtin(const aCall:TGUSLCall;const aArguments:TGUSLSPIRVIDs):TGUSLUInt32;
+       function Atomic(const aCall:TGUSLOperand):TGUSLUInt32;
+       procedure CooperativeMatrix(const aCall:TGUSLOperand);
+       function Builtin(const aCall:TGUSLOperand;const aArguments:TGUSLSPIRVIDs):TGUSLUInt32;
        function DotPacked(const aSigned:boolean;const aLeft,aRight:TGUSLUInt32):TGUSLUInt32;
-       function Construct(const aCall:TGUSLCall;const aArguments:TGUSLSPIRVIDs):TGUSLUInt32;
+       function Construct(const aCall:TGUSLOperand;const aArguments:TGUSLSPIRVIDs):TGUSLUInt32;
        procedure Statement(const aStatement:TGUSLStatement);
        procedure WriteFunction(const aFunction:TGUSLFunction);
        procedure WriteIRBody(const aFirst:TGUSLUInt32);
@@ -1767,7 +1771,7 @@ type { TGUSLSPIRVPointer }
        procedure WriteRayResources;
        function RayTransformType:TGUSLUInt32;
        function ExpandRayTransform(const aMatrix:TGUSLUInt32):TGUSLUInt32;
-       function RayCall(const aCall:TGUSLCall):TGUSLUInt32;
+       function RayCall(const aCall:TGUSLOperand):TGUSLUInt32;
        procedure WriteStageInterface;
        procedure WriteEntry;
       public
@@ -1819,7 +1823,7 @@ begin
 
  fInterface:=nil;
  fCountInterface:=0;
- fNode:=nil;
+ fNode:=Default(TGUSLIRSource);
 
 end;
 
@@ -1831,7 +1835,7 @@ end;
 
 procedure TGUSLSPIRVWriter.Fail(const aMessage:string);
 begin
- if assigned(fNode) then begin
+ if fNode.Position.Line>0 then begin
   raise EGUSLError.CreateAt(fNode.Position,aMessage,fNode.Module);
  end else begin
   raise EGUSLError.CreateAt(TGUSLPosition.Create(1,1),aMessage,'');
@@ -2324,55 +2328,69 @@ end;
 
 // Whether an expression stands somewhere a pointer reaches: a variable, an element of a buffer or a shared array, a
 // push constant, a value of the device, a member, a component or a column of one of them
-function TGUSLSPIRVWriter.HasPointer(const aExpression:TGUSLExpression):boolean;
-var Member:TGUSLMember;
-    Index:TGUSLIndex;
+function TGUSLSPIRVWriter.HasPointer(const aExpression:TGUSLOperand):boolean;
+var Member:TGUSLOperand;
+    Index:TGUSLOperand;
 begin
- if aExpression is TGUSLNameExpression then begin
-  if fProgram.EntryPoint.PixelCenterInteger and (TGUSLNameExpression(aExpression).Variable=fProgram.Builtins[TGUSLBuiltinVariable.FragCoord]) then begin
+ if aExpression.Op=TGUSLIRValueOp.Symbol then begin
+  if aExpression.LocalVersion>0 then begin
    result:=false;
    exit;
   end;
-  if (TGUSLNameExpression(aExpression).Variable.Kind=TGUSLVariableKind.RayBuiltin) and aExpression.ExpressionType.Matrix then begin
+  if fProgram.EntryPoint.PixelCenterInteger and (aExpression.Variable=fProgram.Builtins[TGUSLBuiltinVariable.FragCoord]) then begin
    result:=false;
    exit;
   end;
-  result:=TGUSLNameExpression(aExpression).Variable.Kind in [TGUSLVariableKind.Buffer,TGUSLVariableKind.Shared,TGUSLVariableKind.UniformBuffer,TGUSLVariableKind.Local,TGUSLVariableKind.Parameter,
+  if (aExpression.Variable.Kind=TGUSLVariableKind.RayBuiltin) and aExpression.ExpressionType.Matrix then begin
+   result:=false;
+   exit;
+  end;
+  result:=aExpression.Variable.Kind in [TGUSLVariableKind.Buffer,TGUSLVariableKind.Shared,TGUSLVariableKind.UniformBuffer,TGUSLVariableKind.Local,TGUSLVariableKind.Parameter,
                                                                       TGUSLVariableKind.Constant,TGUSLVariableKind.Push,TGUSLVariableKind.SPIRVGlobal,
                                                                       TGUSLVariableKind.Builtin,TGUSLVariableKind.Input,TGUSLVariableKind.Output,TGUSLVariableKind.Payload,TGUSLVariableKind.AccelerationStructure..TGUSLVariableKind.RayBuiltin];
- end else if aExpression is TGUSLIndex then begin
-  Index:=TGUSLIndex(aExpression);
-  result:=assigned(Index.AddressReference) or
-          (((Index.Target is TGUSLNameExpression) and TGUSLNameExpression(Index.Target).Variable.IsArray) or HasPointer(Index.Target));
- end else if aExpression is TGUSLMember then begin
-  Member:=TGUSLMember(aExpression);
-  result:=((Member.MemberIndex>=0) or ((Member.Count=1) and not Member.Target.ExpressionType.IsScalar)) and HasPointer(Member.Target);
+ end else if aExpression.Op=TGUSLIRValueOp.Index then begin
+  Index:=aExpression;
+  result:=assigned(Index.Data.AddressReference) or
+          (((Index.Input(0).Op=TGUSLIRValueOp.Symbol) and Index.Input(0).Variable.IsArray) or HasPointer(Index.Input(0)));
+ end else if aExpression.Op=TGUSLIRValueOp.Member then begin
+  Member:=aExpression;
+  result:=((Member.Data.MemberIndex>=0) or ((Member.Data.ComponentCount=1) and not Member.Input(0).ExpressionType.IsScalar)) and HasPointer(Member.Input(0));
  end else begin
   result:=false;
  end;
 end;
 
 // Capture an indexed address once for both halves of a read-modify-write.
-procedure TGUSLSPIRVWriter.PrepareUpdate(const aTarget:TGUSLExpression);
-var Target:TGUSLExpression;
+procedure TGUSLSPIRVWriter.PrepareUpdate(const aTarget:TGUSLOperand);
+var Target:TGUSLOperand;
 begin
  Target:=aTarget;
- while (Target is TGUSLMember) or (Target is TGUSLIndex) do begin
-  if Target is TGUSLMember then begin
-   Target:=TGUSLMember(Target).Target;
-  end else if TGUSLIndex(Target).StorageBlockElement then begin
+ while (Target.Op=TGUSLIRValueOp.Member) or (Target.Op=TGUSLIRValueOp.Index) do begin
+  if Target.Op=TGUSLIRValueOp.Member then begin
+   Target:=Target.Input(0);
+  end else if Target.Data.StorageBlockElement then begin
    break;
   end else begin
-   Target:=TGUSLIndex(Target).Target;
+   Target:=Target.Input(0);
   end;
  end;
- if (Target is TGUSLIndex) or assigned(GUSLPhysicalElement(aTarget)) then begin
+ if (Target.Op=TGUSLIRValueOp.Index) or aTarget.PhysicalElement.Valid then begin
   Target:=aTarget;
-  if (Target is TGUSLMember) and not HasPointer(Target) then begin
-   Target:=TGUSLMember(Target).Target;
+  if (Target.Op=TGUSLIRValueOp.Member) and not HasPointer(Target) then begin
+   Target:=Target.Input(0);
   end;
   fUpdatePointer:=PointerOf(Target);
   fUpdateTarget:=Target;
+ end;
+end;
+
+// Read-modify-write instructions refer to the definition preceding their result.
+function TGUSLSPIRVWriter.PreviousValue(const aTarget:TGUSLOperand):TGUSLUInt32;
+begin
+ if aTarget.LocalVersion>0 then begin
+  result:=fIRValues[fIRVersions[fIRVersions[aTarget.LocalVersion].Previous].Representative];
+ end else begin
+  result:=Expression(aTarget);
  end;
 end;
 
@@ -2528,12 +2546,12 @@ begin
  end;
 end;
 
-function TGUSLSPIRVWriter.PointerOf(const aExpression:TGUSLExpression):TGUSLSPIRVPointer;
+function TGUSLSPIRVWriter.PointerOf(const aExpression:TGUSLOperand):TGUSLSPIRVPointer;
 var Target:TGUSLSPIRVPointer;
     Index,Address,Alignment,Stride:TGUSLUInt32;
     Reference:PGUSLBufferReferenceType;
     Variable:TGUSLVariable;
-    Member:TGUSLMember;
+    Member:TGUSLOperand;
 begin
 
  if aExpression=fUpdateTarget then begin
@@ -2542,9 +2560,9 @@ begin
  end;
  result.Layout:=TGUSLBlockLayout.STD430;
  result.NonUniform:=false;
- if aExpression is TGUSLNameExpression then begin
+ if aExpression.Op=TGUSLIRValueOp.Symbol then begin
 
-  Variable:=TGUSLNameExpression(aExpression).Variable;
+  Variable:=aExpression.Variable;
 
   case Variable.Kind of
    TGUSLVariableKind.SPIRVGlobal:begin
@@ -2621,30 +2639,30 @@ begin
    end;
   end;
 
- end else if aExpression is TGUSLIndex then begin
+ end else if aExpression.Op=TGUSLIRValueOp.Index then begin
 
-  Reference:=TGUSLIndex(aExpression).AddressReference;
+  Reference:=aExpression.Data.AddressReference;
   if assigned(Reference) then begin
-   Address:=Expression(TGUSLIndex(aExpression).Target);
-   Index:=Expression(TGUSLIndex(aExpression).Index);
+   Address:=Expression(aExpression.Input(0));
+   Index:=Expression(aExpression.Input(1));
    Alignment:=Reference^.Alignment;
-   if (not (TGUSLIndex(aExpression).Index is TGUSLLiteral)) or (TGUSLLiteral(TGUSLIndex(aExpression).Index).IntValue<>0) then begin
+   if (not (aExpression.Input(1).Op=TGUSLIRValueOp.Literal)) or (aExpression.Input(1).Data.IntegerValue<>0) then begin
     Stride:=GUSLArrayStride(Reference^.ElementType);
     Alignment:=Min(Alignment,Stride and (0-Stride));
    end;
    result:=PhysicalPointer(Address,Index,Reference^.ElementType,Alignment,true);
    exit;
   end;
-  Index:=Expression(TGUSLIndex(aExpression).Index);
+  Index:=Expression(aExpression.Input(1));
 
-  Variable:=GUSLResourceVariable(aExpression);
+  Variable:=aExpression.ResourceVariable;
   if (assigned(Variable) and (Variable.Kind=TGUSLVariableKind.Buffer)) and (Variable.DescriptorLength<>0) then begin
    result.Layout:=Variable.BlockLayout;
    result.LaidOut:=true;
    result.Storage:=fBufferStorage;
    result.PointerType:=Variable.VariableType;
    result.MemoryQualifiers:=Variable.MemoryQualifiers;
-   if not (TGUSLIndex(aExpression).Index is TGUSLLiteral) then begin
+   if not (aExpression.Input(1).Op=TGUSLIRValueOp.Literal) then begin
     // A workgroup with one invocation always agrees on the descriptor, even for a computed index.
     result.NonUniform:=not fSingleInvocationWorkgroup;
     if result.NonUniform then begin
@@ -2661,11 +2679,11 @@ begin
                       [fBufferIDs[Variable.Slot],Index]);
   end else if (assigned(Variable) and (Variable.Kind=TGUSLVariableKind.UniformBuffer)) and (Variable.DescriptorLength<>0) then begin
    result:=UniformPointer(Variable,Index);
-  end else if (TGUSLIndex(aExpression).Target is TGUSLNameExpression) and
-     TGUSLNameExpression(TGUSLIndex(aExpression).Target).Variable.IsArray then begin
+  end else if (aExpression.Input(0).Op=TGUSLIRValueOp.Symbol) and
+     aExpression.Input(0).Variable.IsArray then begin
 
    // An element of a buffer, the array the first member of its block, or of a shared array
-   Variable:=TGUSLNameExpression(TGUSLIndex(aExpression).Target).Variable;
+   Variable:=aExpression.Input(0).Variable;
    result.PointerType:=Variable.VariableType;
 
    if Variable.Kind=TGUSLVariableKind.Output then begin
@@ -2683,7 +2701,7 @@ begin
     result.ID:=Result_(SpvOpAccessChain,fModule.TypePointer(SpvStorageWorkgroup,fModule.TypeOf(Variable.VariableType)),[fSharedIDs[Variable.Slot],Index]);
    end;
   end else begin
-   Target:=PointerOf(TGUSLIndex(aExpression).Target);
+   Target:=PointerOf(aExpression.Input(0));
    result.PointerType:=aExpression.ExpressionType;
    result.Storage:=Target.Storage;
    result.LaidOut:=Target.LaidOut;
@@ -2696,12 +2714,12 @@ begin
    result.ID:=Result_(SpvOpAccessChain,fModule.TypePointer(Target.Storage,fModule.TypeOf(result.PointerType,Target.LaidOut,Target.Layout)),[Target.ID,Index]);
   end;
 
- end else if aExpression is TGUSLMember then begin
+ end else if aExpression.Op=TGUSLIRValueOp.Member then begin
 
-  Member:=TGUSLMember(aExpression);
-  Target:=PointerOf(Member.Target);
+  Member:=aExpression;
+  Target:=PointerOf(Member.Input(0));
   if Target.ID=0 then begin
-   result:=StageMember(Target,Member.MemberIndex);
+   result:=StageMember(Target,Member.Data.MemberIndex);
    exit;
   end;
   result.PointerType:=aExpression.ExpressionType;
@@ -2714,12 +2732,12 @@ begin
    result.Alignment:=Min(Target.Alignment,TGUSLUInt32(GUSLAlignment(result.PointerType)));
   end;
 
-  if Member.MemberIndex>=0 then begin
+  if Member.Data.MemberIndex>=0 then begin
    result.ID:=Result_(SpvOpAccessChain,fModule.TypePointer(Target.Storage,fModule.TypeOf(result.PointerType,Target.LaidOut,Target.Layout)),
-                      [Target.ID,fModule.ConstantInt(Member.MemberIndex)]);
+                      [Target.ID,fModule.ConstantInt(Member.Data.MemberIndex)]);
   end else begin
    result.ID:=Result_(SpvOpAccessChain,fModule.TypePointer(Target.Storage,fModule.TypeOf(result.PointerType,Target.LaidOut,Target.Layout)),
-                      [Target.ID,fModule.ConstantInt(Member.Swizzle[0])]);
+                      [Target.ID,fModule.ConstantInt(Member.Data.Swizzle[0])]);
   end;
 
  end else begin
@@ -2853,26 +2871,28 @@ end;
 
 // A value stored where it goes: straight, or into the components a swizzle names one by one, the others untouched
 // and not read
-procedure TGUSLSPIRVWriter.Store(const aTarget:TGUSLExpression;const aValue:TGUSLUInt32);
+procedure TGUSLSPIRVWriter.Store(const aTarget:TGUSLOperand;const aValue:TGUSLUInt32);
 var Target,Component:TGUSLSPIRVPointer;
-    Member:TGUSLMember;
+    Member:TGUSLOperand;
     Index:TGUSLInt32;
     ScalarType:TGUSLType;
 begin
 
- if ((aTarget is TGUSLMember) and (TGUSLMember(aTarget).MemberIndex<0)) and (TGUSLMember(aTarget).Count>1) then begin
+ if aTarget.LocalVersion>0 then begin
+  fIRValues[aTarget.LocalVersion]:=aValue;
+ end else if ((aTarget.Op=TGUSLIRValueOp.Member) and (aTarget.Data.MemberIndex<0)) and (aTarget.Data.ComponentCount>1) then begin
 
-  Member:=TGUSLMember(aTarget);
-  Target:=PointerOf(Member.Target);
-  ScalarType:=Member.Target.ExpressionType.ScalarType;
+  Member:=aTarget;
+  Target:=PointerOf(Member.Input(0));
+  ScalarType:=Member.Input(0).ExpressionType.ScalarType;
 
-  for Index:=0 to Member.Count-1 do begin
+  for Index:=0 to Member.Data.ComponentCount-1 do begin
    Component:=Target;
    Component.PointerType:=ScalarType;
    if Target.Storage=SpvStoragePhysicalStorageBuffer then begin
     Component.Alignment:=Min(Target.Alignment,TGUSLUInt32(ScalarType.ScalarBytes));
    end;
-   Component.ID:=Result_(SpvOpAccessChain,fModule.TypePointer(Target.Storage,fModule.TypeOf(ScalarType)),[Target.ID,fModule.ConstantInt(Member.Swizzle[Index])]);
+   Component.ID:=Result_(SpvOpAccessChain,fModule.TypePointer(Target.Storage,fModule.TypeOf(ScalarType)),[Target.ID,fModule.ConstantInt(Member.Data.Swizzle[Index])]);
    StoreTo(Component,Result_(SpvOpCompositeExtract,fModule.TypeOf(ScalarType),[aValue,TGUSLUInt32(Index)]));
   end;
 
@@ -3134,12 +3154,12 @@ begin
 end;
 
 // && and ||: the left side into a variable, the right one only worked out where it decides
-function TGUSLSPIRVWriter.Logical(const aBinary:TGUSLBinary):TGUSLUInt32;
+function TGUSLSPIRVWriter.Logical(const aBinary:TGUSLOperand):TGUSLUInt32;
 var Temporary,Left,Right,Merge,RightBlock:TGUSLUInt32;
 begin
 
  Temporary:=LocalVariable(TGUSLType.BoolType);
- Left:=Expression(aBinary.Left);
+ Left:=Expression(aBinary.Input(0));
  Code(SpvOpStore,[Temporary,Left]);
 
  // Where the left side decides, straight to the merge, else into the block of the right side
@@ -3147,7 +3167,7 @@ begin
  Merge:=fModule.NewID;
  Code(SpvOpSelectionMerge,[Merge,0]);
 
- if aBinary.Operator_=TGUSLBinaryOperator.LogicalAnd then begin
+ if aBinary.Data.BinaryOperator=TGUSLBinaryOperator.LogicalAnd then begin
   Code(SpvOpBranchConditional,[Left,RightBlock,Merge]);
  end else begin
   Code(SpvOpBranchConditional,[Left,Merge,RightBlock]);
@@ -3157,7 +3177,7 @@ begin
 
  // The right side decides where the left one does not; the result in the variable after both ways
  Label_(RightBlock);
- Right:=Expression(aBinary.Right);
+ Right:=Expression(aBinary.Input(1));
  Code(SpvOpStore,[Temporary,Right]);
  Branch(Merge);
  Label_(Merge);
@@ -3166,12 +3186,12 @@ begin
 end;
 
 // Scalar conditionals evaluate one arm. A vector mask selects individual components of both values.
-function TGUSLSPIRVWriter.ConditionalValue(const aConditional:TGUSLConditional):TGUSLUInt32;
+function TGUSLSPIRVWriter.ConditionalValue(const aConditional:TGUSLOperand):TGUSLUInt32;
 var Condition,Temporary,TrueBlock,FalseBlock,Merge:TGUSLUInt32;
     TrueValue,FalseValue,TrueParent,FalseParent:TGUSLUInt32;
     Phi:boolean;
 
- procedure WriteArm(const aLabel:TGUSLUInt32;const aExpression:TGUSLExpression;out aValue,aParent:TGUSLUInt32);
+ procedure WriteArm(const aLabel:TGUSLUInt32;const aExpression:TGUSLOperand;out aValue,aParent:TGUSLUInt32);
  begin
   Label_(aLabel);
   aValue:=Expression(aExpression);
@@ -3184,10 +3204,10 @@ var Condition,Temporary,TrueBlock,FalseBlock,Merge:TGUSLUInt32;
 
 begin
 
- Condition:=Expression(aConditional.Condition);
- if aConditional.Condition.ExpressionType.Size>1 then begin
-  result:=Select(Condition,aConditional.Condition.ExpressionType,Expression(aConditional.IfTrue),
-                 Expression(aConditional.IfFalse),aConditional.ExpressionType);
+ Condition:=Expression(aConditional.Input(0));
+ if aConditional.Input(0).ExpressionType.Size>1 then begin
+  result:=Select(Condition,aConditional.Input(0).ExpressionType,Expression(aConditional.Input(1)),
+                 Expression(aConditional.Input(2)),aConditional.ExpressionType);
   exit;
  end;
 
@@ -3204,8 +3224,8 @@ begin
  Code(SpvOpBranchConditional,[Condition,TrueBlock,FalseBlock]);
  fEnded:=true;
 
- WriteArm(TrueBlock,aConditional.IfTrue,TrueValue,TrueParent);
- WriteArm(FalseBlock,aConditional.IfFalse,FalseValue,FalseParent);
+ WriteArm(TrueBlock,aConditional.Input(1),TrueValue,TrueParent);
+ WriteArm(FalseBlock,aConditional.Input(2),FalseValue,FalseParent);
  Label_(Merge);
  if Phi then begin
   // An incoming expression can itself branch. Its final label owns the edge.
@@ -3219,7 +3239,7 @@ begin
 end;
 
 // Emit the binary operation with the target language's arithmetic semantics.
-function TGUSLSPIRVWriter.Binary(const aBinary:TGUSLBinary):TGUSLUInt32;
+function TGUSLSPIRVWriter.Binary(const aBinary:TGUSLOperand):TGUSLUInt32;
 var Left,Right:TGUSLUInt32;
     LeftType,RightType:TGUSLType;
 
@@ -3293,39 +3313,39 @@ var Left,Right:TGUSLUInt32;
 
 begin
 
- if aBinary.Operator_ in [TGUSLBinaryOperator.LogicalAnd,TGUSLBinaryOperator.LogicalOr] then begin
+ if aBinary.Data.BinaryOperator in [TGUSLBinaryOperator.LogicalAnd,TGUSLBinaryOperator.LogicalOr] then begin
   result:=Logical(aBinary);
   exit;
  end;
 
  // Evaluate both operands before selecting their binary instruction.
- Left:=Expression(aBinary.Left);
- Right:=Expression(aBinary.Right);
- if aBinary.Operator_=TGUSLBinaryOperator.Sequence then begin
+ Left:=Expression(aBinary.Input(0));
+ Right:=Expression(aBinary.Input(1));
+ if aBinary.Data.BinaryOperator=TGUSLBinaryOperator.Sequence then begin
   result:=Right;
   exit;
- end else if aBinary.Operator_=TGUSLBinaryOperator.LogicalXor then begin
+ end else if aBinary.Data.BinaryOperator=TGUSLBinaryOperator.LogicalXor then begin
   result:=Result_(SpvOpLogicalNotEqual,fModule.TypeOf(TGUSLType.BoolType),[Left,Right]);
   exit;
  end;
- LeftType:=aBinary.Left.ExpressionType;
- RightType:=aBinary.Right.ExpressionType;
- if (aBinary.Operator_ in [TGUSLBinaryOperator.Equal,TGUSLBinaryOperator.NotEqual]) and
+ LeftType:=aBinary.Input(0).ExpressionType;
+ RightType:=aBinary.Input(1).ExpressionType;
+ if (aBinary.Data.BinaryOperator in [TGUSLBinaryOperator.Equal,TGUSLBinaryOperator.NotEqual]) and
     (aBinary.ExpressionType.IsScalar and not LeftType.IsScalar) then begin
   result:=EqualValues(LeftType,Left,Right);
-  if aBinary.Operator_=TGUSLBinaryOperator.NotEqual then begin
+  if aBinary.Data.BinaryOperator=TGUSLBinaryOperator.NotEqual then begin
    result:=Result_(SpvOpLogicalNot,fModule.TypeOf(TGUSLType.BoolType),[result]);
   end;
   exit;
  end;
 
- if aBinary.Operator_ in [TGUSLBinaryOperator.ShiftLeft,TGUSLBinaryOperator.ShiftRight] then begin
-  result:=Shift(aBinary.Operator_,aBinary.ExpressionType,RightType,Left,Right);
+ if aBinary.Data.BinaryOperator in [TGUSLBinaryOperator.ShiftLeft,TGUSLBinaryOperator.ShiftRight] then begin
+  result:=Shift(aBinary.Data.BinaryOperator,aBinary.ExpressionType,RightType,Left,Right);
   exit;
  end;
 
  // Matrix products preserve their source operand order.
- if aBinary.MatrixProduct then begin
+ if aBinary.Data.MatrixProduct then begin
   if LeftType.Matrix and RightType.Matrix then begin
    result:=Result_(SpvOpMatrixTimesMatrix,fModule.TypeOf(aBinary.ExpressionType),[Left,Right]);
   end else if LeftType.Matrix then begin
@@ -3340,7 +3360,7 @@ begin
  // The other operations of matrices: a sum and a difference of two, a product with a scalar
  if LeftType.Matrix or RightType.Matrix then begin
   if LeftType.Matrix and RightType.Matrix then begin
-   result:=Arithmetic(aBinary.Operator_,aBinary.ExpressionType,Left,Right);
+   result:=Arithmetic(aBinary.Data.BinaryOperator,aBinary.ExpressionType,Left,Right);
   end else if LeftType.Matrix then begin
    result:=Result_(SpvOpMatrixTimesScalar,fModule.TypeOf(aBinary.ExpressionType),[Left,Right]);
   end else begin
@@ -3350,17 +3370,17 @@ begin
   exit;
  end;
 
- if aBinary.Operator_ in [TGUSLBinaryOperator.Equal,TGUSLBinaryOperator.NotEqual,TGUSLBinaryOperator.Less,TGUSLBinaryOperator.LessEqual,
+ if aBinary.Data.BinaryOperator in [TGUSLBinaryOperator.Equal,TGUSLBinaryOperator.NotEqual,TGUSLBinaryOperator.Less,TGUSLBinaryOperator.LessEqual,
                           TGUSLBinaryOperator.Greater,TGUSLBinaryOperator.GreaterEqual] then begin
-  result:=Compare(aBinary.Operator_,LeftType,aBinary.ExpressionType,Left,Right);
+  result:=Compare(aBinary.Data.BinaryOperator,LeftType,aBinary.ExpressionType,Left,Right);
  end else begin
-  result:=Arithmetic(aBinary.Operator_,aBinary.ExpressionType,Left,Right);
+  result:=Arithmetic(aBinary.Data.BinaryOperator,aBinary.ExpressionType,Left,Right);
  end;
 
 end;
 
 // Build the scalar, vector, matrix or struct value from its arguments.
-function TGUSLSPIRVWriter.Construct(const aCall:TGUSLCall;const aArguments:TGUSLSPIRVIDs):TGUSLUInt32;
+function TGUSLSPIRVWriter.Construct(const aCall:TGUSLOperand;const aArguments:TGUSLSPIRVIDs):TGUSLUInt32;
 var Target,Argument:TGUSLType;
     Parts:TGUSLWords;
     Index,Component,Column,Count:TGUSLInt32;
@@ -3490,7 +3510,7 @@ begin
 end;
 
 // Lower the checked built-in call to SPIR-V instructions.
-function TGUSLSPIRVWriter.Builtin(const aCall:TGUSLCall;const aArguments:TGUSLSPIRVIDs):TGUSLUInt32;
+function TGUSLSPIRVWriter.Builtin(const aCall:TGUSLOperand;const aArguments:TGUSLSPIRVIDs):TGUSLUInt32;
 var Info:TGUSLBuiltin;
     TypeID,Opcode,GroupOperation,PairID,WordID,SubgroupScope:TGUSLUInt32;
     ResultType:TGUSLType;
@@ -3500,7 +3520,7 @@ var Info:TGUSLBuiltin;
  end;
 begin
 
- Info:=GUSLBuiltinAt(aCall.Builtin);
+ Info:=GUSLBuiltinAt(aCall.Info.Builtin);
  ResultType:=aCall.ExpressionType;
  TypeID:=fModule.TypeOf(ResultType);
 
@@ -4152,7 +4172,7 @@ end;
 
 // An atomic operation on the element its first argument names, of a buffer at the scope of the device, of a shared
 // array at that of the workgroup, without ordering; the value before it
-function TGUSLSPIRVWriter.Atomic(const aCall:TGUSLCall):TGUSLUInt32;
+function TGUSLSPIRVWriter.Atomic(const aCall:TGUSLOperand):TGUSLUInt32;
 var Target:TGUSLSPIRVPointer;
     Info:TGUSLBuiltin;
     Scope,Semantics,TypeID,Value,Comparator,SampleIndex,Capability,Opcode:TGUSLUInt32;
@@ -4161,13 +4181,13 @@ var Target:TGUSLSPIRVPointer;
     Signed:boolean;
 begin
 
- Info:=GUSLBuiltinAt(aCall.Builtin);
- if aCall.Kind=TGUSLCallKind.ImageAtomic then begin
-  Element:=GUSLResourceVariable(aCall.Arguments[0]).VariableType.ScalarType;
+ Info:=GUSLBuiltinAt(aCall.Info.Builtin);
+ if aCall.Info.Kind=TGUSLCallKind.ImageAtomic then begin
+  Element:=aCall.Arguments[0].ResourceVariable.VariableType.ScalarType;
   Target.Storage:=SpvStorageImage;
-  Target.MemoryQualifiers:=GUSLResourceVariable(aCall.Arguments[0]).MemoryQualifiers;
+  Target.MemoryQualifiers:=aCall.Arguments[0].ResourceVariable.MemoryQualifiers;
   ValueIndex:=2;
-  if GUSLResourceVariable(aCall.Arguments[0]).TextureType.Multisampled then begin
+  if aCall.Arguments[0].ResourceVariable.TextureType.Multisampled then begin
    SampleIndex:=Expression(aCall.Arguments[2]);
    inc(ValueIndex);
   end else begin
@@ -4175,7 +4195,7 @@ begin
   end;
   Target.ID:=Result_(SpvOpImageTexelPointer,fModule.TypePointer(SpvStorageImage,fModule.TypeOf(Element)),
                      [ResourceValue(aCall.Arguments[0],true),Expression(aCall.Arguments[1]),SampleIndex]);
-  if aCall.Arguments[0] is TGUSLIndex then begin
+  if aCall.Arguments[0].Op=TGUSLIRValueOp.Index then begin
    fModule.Decorate(Target.ID,SpvDecorationNonUniform,[]);
   end;
  end else begin
@@ -4276,7 +4296,7 @@ begin
 end;
 
 // Multiply a row-major signed byte tile by a column-major signed byte tile, storing the row-major product
-procedure TGUSLSPIRVWriter.CooperativeMatrix(const aCall:TGUSLCall);
+procedure TGUSLSPIRVWriter.CooperativeMatrix(const aCall:TGUSLOperand);
 var Rows,Columns,Depth,Stride,ByteType,LeftType,RightType,ProductType,RowMajor,ColumnMajor:TGUSLUInt32;
     Left,Right,Product:TGUSLUInt32;
     Destination:TGUSLSPIRVPointer;
@@ -4292,7 +4312,7 @@ begin
  Depth:=Expression(aCall.Arguments[5]);
 
  if aCall.Arguments[0].ExpressionType.Base=TGUSLBase.UInt then begin
-  Stride:=fModule.ConstantUInt(TGUSLUInt32(TGUSLLiteral(aCall.Arguments[5]).IntValue) div 4);
+  Stride:=fModule.ConstantUInt(TGUSLUInt32(aCall.Arguments[5].Data.IntegerValue) div 4);
  end else begin
   Stride:=Depth;
  end;
@@ -4339,7 +4359,7 @@ begin
  result:=Result_(SpvOpCompositeConstruct,fModule.TypeOf(TGUSLType.MakeMatrix(TGUSLBase.Float,4,4)),Columns);
 end;
 
-function TGUSLSPIRVWriter.RayCall(const aCall:TGUSLCall):TGUSLUInt32;
+function TGUSLSPIRVWriter.RayCall(const aCall:TGUSLOperand):TGUSLUInt32;
 var Operation:TGUSLRayOperation;
     Info:TGUSLRayOperationInfo;
     Arguments:TGUSLSPIRVIDs;
@@ -4348,12 +4368,12 @@ var Operation:TGUSLRayOperation;
     TypeID,RayIndex,Selector:TGUSLUInt32;
 begin
 
- Operation:=TGUSLRayOperation(aCall.Builtin);
+ Operation:=TGUSLRayOperation(aCall.Info.Builtin);
  Info:=GUSLRayOperations[Operation];
  TypeID:=fModule.TypeOf(aCall.ExpressionType);
 
  // A query object, ray payload or callable data operand is passed by pointer.
- SetLength(Arguments,length(aCall.Arguments));
+ SetLength(Arguments,aCall.ArgumentCount);
  for Index:=0 to length(Arguments)-1 do begin
   if (((Operation>=TGUSLRayOperation.Init) and (Index=0)) or ((Operation=TGUSLRayOperation.Trace) and (Index=2))) or
      ((Operation=TGUSLRayOperation.Execute) and (Index=1)) then begin
@@ -4403,18 +4423,18 @@ begin
 end;
 
 // Load the image or sampler descriptor selected by the invocation.
-function TGUSLSPIRVWriter.ResourceValue(const aOperand:TGUSLExpression;const aAddressOnly:boolean):TGUSLUInt32;
+function TGUSLSPIRVWriter.ResourceValue(const aOperand:TGUSLOperand;const aAddressOnly:boolean):TGUSLUInt32;
 var Variable:TGUSLVariable;
     Address,Element,Index:TGUSLUInt32;
     Indexed:boolean;
 begin
 
- Variable:=GUSLResourceVariable(aOperand);
+ Variable:=aOperand.ResourceVariable;
  Address:=fDescriptorIDs[Variable.Binding];
- Indexed:=aOperand is TGUSLIndex;
+ Indexed:=aOperand.Op=TGUSLIRValueOp.Index;
  Index:=0;
  if Indexed then begin
-  Index:=Expression(TGUSLIndex(aOperand).Index);
+  Index:=Expression(aOperand.Input(1));
   fModule.Capability(SpvCapabilityShaderNonUniform);
  end;
 
@@ -4444,7 +4464,7 @@ begin
 end;
 
 // The sampled-image instruction and its consumer must belong to the same basic block.
-function TGUSLSPIRVWriter.Sample(const aCall:TGUSLCall):TGUSLUInt32;
+function TGUSLSPIRVWriter.Sample(const aCall:TGUSLOperand):TGUSLUInt32;
 var Pair:TGUSLSamplingPair;
     CoordinateIndex:TGUSLInt32;
     Coordinates,Image,Sampler,CombinedType,ResultType,Opcode:TGUSLUInt32;
@@ -4458,16 +4478,16 @@ var Pair:TGUSLSamplingPair;
      Index,VectorIndex:TGUSLInt32;
      OffsetType:TGUSLType;
  begin
-  OffsetType:=aCall.Arguments[aCall.OffsetArgument].ExpressionType;
+  OffsetType:=aCall.Arguments[aCall.Info.OffsetArgument].ExpressionType;
   if OffsetType.Size=1 then begin
-   result:=fModule.ConstantInt(aCall.OffsetValues[0]);
+   result:=fModule.ConstantInt(aCall.Info.OffsetValues[0]);
    exit;
   end;
   SetLength(Components,OffsetType.Size);
-  SetLength(Vectors,length(aCall.OffsetValues) div OffsetType.Size);
+  SetLength(Vectors,length(aCall.Info.OffsetValues) div OffsetType.Size);
   for VectorIndex:=0 to length(Vectors)-1 do begin
    for Index:=0 to length(Components)-1 do begin
-    Components[Index]:=fModule.ConstantInt(aCall.OffsetValues[(VectorIndex*OffsetType.Size)+Index]);
+    Components[Index]:=fModule.ConstantInt(aCall.Info.OffsetValues[(VectorIndex*OffsetType.Size)+Index]);
    end;
    Vectors[VectorIndex]:=fModule.ConstantComposite(fModule.TypeOf(OffsetType.ElementType),Components);
   end;
@@ -4478,14 +4498,14 @@ var Pair:TGUSLSamplingPair;
   end;
  end;
 begin
- Pair:=fProgram.SamplingPairs[aCall.SamplingPair];
+ Pair:=fProgram.SamplingPairs[aCall.Info.SamplingPair];
  CoordinateIndex:=1+ord(Pair.Texture<>Pair.Sampler);
  Coordinates:=0;
- if CoordinateIndex<length(aCall.Arguments) then begin
+ if CoordinateIndex<aCall.ArgumentCount then begin
   Coordinates:=Expression(aCall.Arguments[CoordinateIndex]);
  end;
  ResultType:=fModule.TypeOf(aCall.ExpressionType);
- if aCall.Kind in [TGUSLCallKind.TextureSize,TGUSLCallKind.TexelFetch,TGUSLCallKind.TextureSamples,TGUSLCallKind.TextureQueryLevels] then begin
+ if aCall.Info.Kind in [TGUSLCallKind.TextureSize,TGUSLCallKind.TexelFetch,TGUSLCallKind.TextureSamples,TGUSLCallKind.TextureQueryLevels] then begin
   Image:=ResourceValue(aCall.Arguments[0]);
   if Pair.Texture.Kind=TGUSLVariableKind.SampledImage then begin
    Image:=Result_(SpvOpImage,fModule.TextureType(TGUSLVariableKind.Texture,Pair.Texture.TextureType,Pair.Texture.ImageFormat),[Image]);
@@ -4493,21 +4513,21 @@ begin
     fModule.Decorate(Image,SpvDecorationNonUniform,[]);
    end;
   end;
-  if aCall.Kind=TGUSLCallKind.TextureSize then begin
+  if aCall.Info.Kind=TGUSLCallKind.TextureSize then begin
    fModule.Capability(50); // ImageQuery
    if Coordinates=0 then begin
     result:=Result_(SpvOpImageQuerySize,ResultType,[Image]);
    end else begin
     result:=Result_(SpvOpImageQuerySizeLod,ResultType,[Image,Coordinates]);
    end;
-  end else if aCall.Kind in [TGUSLCallKind.TextureSamples,TGUSLCallKind.TextureQueryLevels] then begin
+  end else if aCall.Info.Kind in [TGUSLCallKind.TextureSamples,TGUSLCallKind.TextureQueryLevels] then begin
    fModule.Capability(50);
-   result:=Result_(SpvOpImageQueryLevels+ord(aCall.Kind=TGUSLCallKind.TextureSamples),ResultType,[Image]);
+   result:=Result_(SpvOpImageQueryLevels+ord(aCall.Info.Kind=TGUSLCallKind.TextureSamples),ResultType,[Image]);
   end else if Pair.Texture.TextureType.Shape=TGUSLTextureShape.TextureBuffer then begin
    result:=Result_(SpvOpImageFetch,ResultType,[Image,Coordinates]);
   end else if Pair.Texture.TextureType.Multisampled then begin
    result:=Result_(SpvOpImageFetch,ResultType,[Image,Coordinates,64,Expression(aCall.Arguments[CoordinateIndex+1])]);
-  end else if aCall.OffsetArgument>=0 then begin
+  end else if aCall.Info.OffsetArgument>=0 then begin
    result:=Result_(SpvOpImageFetch,ResultType,[Image,Coordinates,2 or 8,Expression(aCall.Arguments[CoordinateIndex+1]),OffsetID]);
   end else begin
    result:=Result_(SpvOpImageFetch,ResultType,[Image,Coordinates,2,Expression(aCall.Arguments[CoordinateIndex+1])]);
@@ -4517,7 +4537,7 @@ begin
 
  SetLength(Operands,8);
  OriginalCoordinates:=Coordinates;
- if aCall.Projected then begin
+ if aCall.Info.Projected then begin
   // SPIR-V expects q immediately after the texture dimensions. GLSL accepts q in w as well.
   Width:=Pair.Texture.TextureType.CoordinateSize;
     if aCall.Arguments[CoordinateIndex].ExpressionType.Size<>(Width+1) then begin
@@ -4534,11 +4554,11 @@ begin
  Operands[1]:=Coordinates;
  ArgumentIndex:=CoordinateIndex+1;
  Count:=2;
- if aCall.Kind=TGUSLCallKind.TextureQueryLod then begin
+ if aCall.Info.Kind=TGUSLCallKind.TextureQueryLod then begin
   fModule.Capability(50);
   Opcode:=SpvOpImageQueryLod;
  end else if Pair.Texture.TextureType.Shadow then begin
-  if aCall.Projected then begin
+  if aCall.Info.Projected then begin
    Operands[Count]:=Result_(SpvOpCompositeExtract,fModule.TypeFloat,[OriginalCoordinates,2]);
   end else begin
    Operands[Count]:=Expression(aCall.Arguments[ArgumentIndex]);
@@ -4549,34 +4569,34 @@ begin
  end else begin
   Opcode:=SpvOpImageSampleImplicitLod;
  end;
- if aCall.Kind=TGUSLCallKind.Gather then begin
+ if aCall.Info.Kind=TGUSLCallKind.Gather then begin
   if Pair.Texture.TextureType.Shadow then begin
    Opcode:=SpvOpImageDrefGather;
   end else begin
    Opcode:=SpvOpImageGather;
-   Operands[Count]:=fModule.ConstantInt(aCall.GatherComponent);
+   Operands[Count]:=fModule.ConstantInt(aCall.Info.GatherComponent);
    inc(Count);
   end;
  end;
  MaskIndex:=Count;
- if aCall.Projected then begin
+ if aCall.Info.Projected then begin
   if Pair.Texture.TextureType.Shadow then begin
    Opcode:=SpvOpImageSampleProjDrefImplicitLod;
   end else begin
    Opcode:=SpvOpImageSampleProjImplicitLod;
   end;
  end;
- if aCall.ZeroLod then begin
+ if aCall.Info.ZeroLod then begin
   Operands[Count]:=2;
   Operands[Count+1]:=fModule.ConstantFloat(0.0);
   inc(Count,2);
   inc(Opcode);
- end else if aCall.BiasArgument>=0 then begin
+ end else if aCall.Info.BiasArgument>=0 then begin
   Operands[Count]:=1;
-  Operands[Count+1]:=Expression(aCall.Arguments[aCall.BiasArgument]);
+  Operands[Count+1]:=Expression(aCall.Arguments[aCall.Info.BiasArgument]);
   inc(Count,2);
- end else if not (aCall.Kind in [TGUSLCallKind.Sample,TGUSLCallKind.TextureQueryLod,TGUSLCallKind.Gather]) then begin
-  case aCall.Kind of
+ end else if not (aCall.Info.Kind in [TGUSLCallKind.Sample,TGUSLCallKind.TextureQueryLod,TGUSLCallKind.Gather]) then begin
+  case aCall.Info.Kind of
    TGUSLCallKind.SampleBias:begin
     Operands[Count]:=1;
    end;
@@ -4590,18 +4610,18 @@ begin
    end;
   end;
   inc(Count);
-  while (ArgumentIndex<length(aCall.Arguments)) and (ArgumentIndex<>aCall.OffsetArgument) do begin
+  while (ArgumentIndex<aCall.ArgumentCount) and (ArgumentIndex<>aCall.Info.OffsetArgument) do begin
    Operands[Count]:=Expression(aCall.Arguments[ArgumentIndex]);
    inc(Count);
    inc(ArgumentIndex);
   end;
  end;
- if aCall.OffsetArgument>=0 then begin
+ if aCall.Info.OffsetArgument>=0 then begin
   if Count=MaskIndex then begin
    Operands[MaskIndex]:=0;
    inc(Count);
   end;
-  if aCall.Name='textureGatherOffsets' then begin
+  if aCall.Info.Name='textureGatherOffsets' then begin
    fModule.Capability(25); // ImageGatherExtended
    Operands[MaskIndex]:=Operands[MaskIndex] or 32;
   end else begin
@@ -4624,13 +4644,13 @@ begin
  result:=Result_(Opcode,ResultType,Operands);
 end;
 
-function TGUSLSPIRVWriter.Call(const aCall:TGUSLCall):TGUSLUInt32;
+function TGUSLSPIRVWriter.Call(const aCall:TGUSLOperand):TGUSLUInt32;
 var Arguments:TGUSLSPIRVIDs;
     Instruction:TGUSLInstructionInfo;
     Extension:TGUSLUTF8String;
     Destinations:TGUSLSPIRVPointers;
-    Bases:TGUSLExpressions;
-    SavedTarget:TGUSLExpression;
+    Bases:TGUSLOperands;
+    SavedTarget:TGUSLOperand;
     SavedPointer:TGUSLSPIRVPointer;
     Pointer_:TGUSLSPIRVPointer;
     Index:TGUSLInt32;
@@ -4638,26 +4658,26 @@ var Arguments:TGUSLSPIRVIDs;
     Operands:TGUSLWords;
 begin
 
- if aCall.Kind=TGUSLCallKind.SPIRVInstruction then begin
-  Instruction:=GUSLInstruction(aCall.Builtin);
+ if aCall.Info.Kind=TGUSLCallKind.SPIRVInstruction then begin
+  Instruction:=GUSLInstruction(aCall.Info.Builtin);
   if Instruction.Capability<>0 then begin
    fModule.Capability(Instruction.Capability);
   end;
   Extension:=Instruction.Extension;
-  if assigned(aCall.Callee) and (aCall.Callee.InstructionExtension<>'') then begin
-   Extension:=aCall.Callee.InstructionExtension;
+  if assigned(aCall.Info.Callee) and (aCall.Info.Callee.InstructionExtension<>'') then begin
+   Extension:=aCall.Info.Callee.InstructionExtension;
   end;
   if Extension<>'' then begin
    fModule.Extension(Extension);
   end;
 
-  SetLength(Operands,length(aCall.Arguments));
+  SetLength(Operands,aCall.ArgumentCount);
   for Index:=0 to length(Operands)-1 do begin
-   if assigned(aCall.Callee) and aCall.Callee.Parameters[Index].SPIRVByReference then begin
+   if assigned(aCall.Info.Callee) and aCall.Info.Callee.Parameters[Index].SPIRVByReference then begin
     Operands[Index]:=PointerOf(aCall.Arguments[Index]).ID;
-   end else if assigned(aCall.Callee) and aCall.Callee.Parameters[Index].SPIRVLiteral then begin
-    Operands[Index]:=TGUSLLiteral(aCall.Arguments[Index]).IntValue;
-   end else if (Index<length(aCall.SPIRVOperandKinds)) and (aCall.SPIRVOperandKinds[Index+1]='T') then begin
+   end else if assigned(aCall.Info.Callee) and aCall.Info.Callee.Parameters[Index].SPIRVLiteral then begin
+    Operands[Index]:=aCall.Arguments[Index].Data.IntegerValue;
+   end else if (Index<length(aCall.Info.SPIRVOperandKinds)) and (aCall.Info.SPIRVOperandKinds[Index+1]='T') then begin
     Operands[Index]:=fModule.TypeOf(aCall.Arguments[Index].ExpressionType);
    end else begin
     Operands[Index]:=Expression(aCall.Arguments[Index]);
@@ -4670,95 +4690,95 @@ begin
    result:=Result_(Instruction.Opcode,fModule.TypeOf(aCall.ExpressionType),Operands);
   end;
   exit;
- end else if aCall.Kind=TGUSLCallKind.ArrayLength then begin
-  BufferPointer:=fBufferIDs[aCall.LengthBuffer.Slot];
+ end else if aCall.Info.Kind=TGUSLCallKind.ArrayLength then begin
+  BufferPointer:=fBufferIDs[aCall.Info.LengthBuffer.Slot];
   Index:=0;
-  if aCall.Arguments[0] is TGUSLMember then begin
-   Index:=TGUSLMember(aCall.Arguments[0]).MemberIndex;
-   if aCall.LengthBuffer.DescriptorLength<>0 then begin
-    Pointer_:=PointerOf(TGUSLMember(aCall.Arguments[0]).Target);
+  if aCall.Arguments[0].Op=TGUSLIRValueOp.Member then begin
+   Index:=aCall.Arguments[0].Data.MemberIndex;
+   if aCall.Info.LengthBuffer.DescriptorLength<>0 then begin
+    Pointer_:=PointerOf(aCall.Arguments[0].Input(0));
     BufferPointer:=Pointer_.ID;
    end;
   end;
   result:=Result_(SpvOpArrayLength,fModule.TypeUInt,[BufferPointer,TGUSLUInt32(Index)]);
   result:=Result_(SpvOpBitcast,fModule.TypeInt,[result]);
   exit;
- end else if aCall.Kind=TGUSLCallKind.AddressCast then begin
+ end else if aCall.Info.Kind=TGUSLCallKind.AddressCast then begin
   result:=Expression(aCall.Arguments[0]);
   if fModule.TypeOf(aCall.ExpressionType)<>fModule.TypeOf(aCall.Arguments[0].ExpressionType) then begin
    result:=Result_(SpvOpBitcast,fModule.TypeOf(aCall.ExpressionType),[result]);
   end;
   exit;
- end else if aCall.Kind in [TGUSLCallKind.AddressLoad,TGUSLCallKind.AddressStore] then begin
-  Pointer_:=PhysicalPointer(Expression(aCall.Arguments[0]),fModule.ConstantUInt(0),aCall.AddressElement,
-                            aCall.AddressElement.ScalarAlignment,aCall.Arguments[0].ExpressionType.IsVector);
-  if aCall.Kind=TGUSLCallKind.AddressLoad then begin
+ end else if aCall.Info.Kind in [TGUSLCallKind.AddressLoad,TGUSLCallKind.AddressStore] then begin
+  Pointer_:=PhysicalPointer(Expression(aCall.Arguments[0]),fModule.ConstantUInt(0),aCall.Info.AddressElement,
+                            aCall.Info.AddressElement.ScalarAlignment,aCall.Arguments[0].ExpressionType.IsVector);
+  if aCall.Info.Kind=TGUSLCallKind.AddressLoad then begin
    result:=Load(Pointer_);
   end else begin
    StoreTo(Pointer_,Expression(aCall.Arguments[1]));
    result:=0;
   end;
   exit;
- end else if aCall.Kind in [TGUSLCallKind.Sample..TGUSLCallKind.TextureSize] then begin
+ end else if aCall.Info.Kind in [TGUSLCallKind.Sample..TGUSLCallKind.TextureSize] then begin
   result:=Sample(aCall);
   exit;
- end else if aCall.Kind=TGUSLCallKind.Interpolate then begin
+ end else if aCall.Info.Kind=TGUSLCallKind.Interpolate then begin
   fModule.Capability(52); // InterpolationFunction
-  SetLength(Operands,length(aCall.Arguments));
-  Operands[0]:=fStageIDs[aCall.Interpolant.Slot];
+  SetLength(Operands,aCall.ArgumentCount);
+  Operands[0]:=fStageIDs[aCall.Info.Interpolant.Slot];
   if length(Operands)>1 then begin
    Operands[1]:=Expression(aCall.Arguments[1]);
   end;
-  result:=ExtInst(fModule.TypeOf(aCall.ExpressionType),76+ord(aCall.Name='interpolateAtSample')+(2*ord(aCall.Name='interpolateAtOffset')),Operands);
+  result:=ExtInst(fModule.TypeOf(aCall.ExpressionType),76+ord(aCall.Info.Name='interpolateAtSample')+(2*ord(aCall.Info.Name='interpolateAtOffset')),Operands);
   exit;
- end else if aCall.Kind=TGUSLCallKind.SubpassLoad then begin
+ end else if aCall.Info.Kind=TGUSLCallKind.SubpassLoad then begin
   SetLength(Operands,2);
   Operands[0]:=ResourceValue(aCall.Arguments[0]);
   Operands[1]:=fModule.ConstantComposite(fModule.TypeOf(TGUSLType.Make(TGUSLBase.Int,2)),
                                          [fModule.ConstantInt(0),fModule.ConstantInt(0)]);
-  if length(aCall.Arguments)=2 then begin
+  if aCall.ArgumentCount=2 then begin
    SetLength(Operands,4);
    Operands[2]:=64; // Sample
    Operands[3]:=Expression(aCall.Arguments[1]);
   end;
   result:=Result_(SpvOpImageRead,fModule.TypeOf(aCall.ExpressionType),Operands);
   exit;
- end else if aCall.Kind=TGUSLCallKind.ImageSamples then begin
+ end else if aCall.Info.Kind=TGUSLCallKind.ImageSamples then begin
   fModule.Capability(50);
   result:=Result_(SpvOpImageQuerySamples,fModule.TypeOf(aCall.ExpressionType),[ResourceValue(aCall.Arguments[0])]);
   exit;
- end else if aCall.Kind=TGUSLCallKind.ImageSize then begin
+ end else if aCall.Info.Kind=TGUSLCallKind.ImageSize then begin
   fModule.Capability(50);
   result:=Result_(SpvOpImageQuerySize,fModule.TypeOf(aCall.ExpressionType),[ResourceValue(aCall.Arguments[0])]);
   exit;
- end else if aCall.Kind=TGUSLCallKind.ImageAtomic then begin
+ end else if aCall.Info.Kind=TGUSLCallKind.ImageAtomic then begin
   result:=Atomic(aCall);
   exit;
- end else if aCall.Kind in [TGUSLCallKind.ImageLoad,TGUSLCallKind.ImageStore] then begin
-  if GUSLResourceVariable(aCall.Arguments[0]).ImageFormat=TGUSLImageFormat.Unknown then begin
-   if aCall.Kind=TGUSLCallKind.ImageStore then begin
+ end else if aCall.Info.Kind in [TGUSLCallKind.ImageLoad,TGUSLCallKind.ImageStore] then begin
+  if aCall.Arguments[0].ResourceVariable.ImageFormat=TGUSLImageFormat.Unknown then begin
+   if aCall.Info.Kind=TGUSLCallKind.ImageStore then begin
     fModule.Capability(56); // StorageImageWriteWithoutFormat
    end else begin
     fModule.Capability(55); // StorageImageReadWithoutFormat
    end;
   end;
-  SetLength(Operands,length(aCall.Arguments));
+  SetLength(Operands,aCall.ArgumentCount);
   Operands[0]:=ResourceValue(aCall.Arguments[0]);
   for Index:=1 to length(Operands)-1 do begin
    Operands[Index]:=Expression(aCall.Arguments[Index]);
   end;
-  if GUSLResourceVariable(aCall.Arguments[0]).TextureType.Multisampled then begin
+  if aCall.Arguments[0].ResourceVariable.TextureType.Multisampled then begin
    SetLength(Operands,length(Operands)+1);
    Operands[high(Operands)]:=Operands[2];
-   if aCall.Kind=TGUSLCallKind.ImageStore then begin
+   if aCall.Info.Kind=TGUSLCallKind.ImageStore then begin
     Operands[2]:=Operands[3];
    end;
    Operands[high(Operands)-1]:=64; // Sample
   end;
   if fModule.fVulkanMemoryModel then begin
-   Mask:=VulkanAccessMask(GUSLResourceVariable(aCall.Arguments[0]).MemoryQualifiers,true,aCall.Kind=TGUSLCallKind.ImageStore);
+   Mask:=VulkanAccessMask(aCall.Arguments[0].ResourceVariable.MemoryQualifiers,true,aCall.Info.Kind=TGUSLCallKind.ImageStore);
    if Mask<>0 then begin
-    Index:=2+ord(aCall.Kind=TGUSLCallKind.ImageStore);
+    Index:=2+ord(aCall.Info.Kind=TGUSLCallKind.ImageStore);
     if Index=length(Operands) then begin
      SetLength(Operands,Index+1);
     end;
@@ -4767,30 +4787,30 @@ begin
     Operands[high(Operands)]:=fModule.ConstantUInt(SpvScopeQueueFamily);
    end;
   end;
-  if aCall.Kind=TGUSLCallKind.ImageStore then begin
+  if aCall.Info.Kind=TGUSLCallKind.ImageStore then begin
    Code(SpvOpImageWrite,Operands);
    result:=0;
   end else begin
    result:=Result_(SpvOpImageRead,fModule.TypeOf(aCall.ExpressionType),Operands);
   end;
   exit;
- end else if aCall.Kind=TGUSLCallKind.RayOperation then begin
+ end else if aCall.Info.Kind=TGUSLCallKind.RayOperation then begin
   result:=RayCall(aCall);
   exit;
  end;
 
- if (aCall.Kind=TGUSLCallKind.Builtin) and (GUSLBuiltinAt(aCall.Builtin).Code=TGUSLBuiltinCode.CoopMatMulI8) then begin
+ if (aCall.Info.Kind=TGUSLCallKind.Builtin) and (GUSLBuiltinAt(aCall.Info.Builtin).Code=TGUSLBuiltinCode.CoopMatMulI8) then begin
   CooperativeMatrix(aCall);
   result:=0;
   exit;
  end;
 
- if (aCall.Kind=TGUSLCallKind.Builtin) and (GUSLBuiltinAt(aCall.Builtin).Code=TGUSLBuiltinCode.SIMDMatMulHalf8x8) then begin
-  raise EGUSLError.CreateAt(aCall.Position,'The half SIMD-group matrix requires Metal',aCall.Module);
+ if (aCall.Info.Kind=TGUSLCallKind.Builtin) and (GUSLBuiltinAt(aCall.Info.Builtin).Code=TGUSLBuiltinCode.SIMDMatMulHalf8x8) then begin
+  raise EGUSLError.CreateAt(TGUSLIRSource(aCall).Position,'The half SIMD-group matrix requires Metal',TGUSLIRSource(aCall).Module);
  end;
 
- if (aCall.Kind=TGUSLCallKind.Builtin) and
-    (GUSLBuiltinAt(aCall.Builtin).Code in [TGUSLBuiltinCode.AtomicAdd..TGUSLBuiltinCode.AtomicCompareExchange,
+ if (aCall.Info.Kind=TGUSLCallKind.Builtin) and
+    (GUSLBuiltinAt(aCall.Info.Builtin).Code in [TGUSLBuiltinCode.AtomicAdd..TGUSLBuiltinCode.AtomicCompareExchange,
                                            TGUSLBuiltinCode.AtomicLoad,TGUSLBuiltinCode.AtomicStore]) then begin
   result:=Atomic(aCall);
   exit;
@@ -4800,26 +4820,26 @@ begin
  Arguments:=nil;
  Bases:=nil;
  Destinations:=nil;
- SetLength(Arguments,length(aCall.Arguments));
- if (aCall.Kind=TGUSLCallKind.Function_) or ((aCall.Kind=TGUSLCallKind.Builtin) and (GUSLBuiltinAt(aCall.Builtin).FirstOutput>=0)) then begin
+ SetLength(Arguments,aCall.ArgumentCount);
+ if (aCall.Info.Kind=TGUSLCallKind.Function_) or ((aCall.Info.Kind=TGUSLCallKind.Builtin) and (GUSLBuiltinAt(aCall.Info.Builtin).FirstOutput>=0)) then begin
   SetLength(Destinations,length(Arguments));
   SetLength(Bases,length(Arguments));
  end;
  SavedTarget:=fUpdateTarget;
  SavedPointer:=fUpdatePointer;
 
- for Index:=0 to length(aCall.Arguments)-1 do begin
+ for Index:=0 to aCall.ArgumentCount-1 do begin
   if aCall.Arguments[Index].ExpressionType.Base=TGUSLBase.RayQuery then begin
    Arguments[Index]:=PointerOf(aCall.Arguments[Index]).ID;
-  end else if GUSLCallArgumentMode(aCall,Index)<>TGUSLParameterMode.Input then begin
+  end else if aCall.ArgumentMode(Index)<>TGUSLParameterMode.Input then begin
    // Capture each address before the call. A swizzle is copied back into its original vector.
    Bases[Index]:=aCall.Arguments[Index];
-    if (Bases[Index] is TGUSLMember) and not HasPointer(Bases[Index]) then begin
-    Bases[Index]:=TGUSLMember(Bases[Index]).Target;
+    if (Bases[Index].Op=TGUSLIRValueOp.Member) and not HasPointer(Bases[Index]) then begin
+    Bases[Index]:=Bases[Index].Input(0);
    end;
    Destinations[Index]:=PointerOf(Bases[Index]);
    Arguments[Index]:=LocalVariable(aCall.Arguments[Index].ExpressionType);
-   if GUSLCallArgumentMode(aCall,Index)=TGUSLParameterMode.InputOutput then begin
+   if aCall.ArgumentMode(Index)=TGUSLParameterMode.InputOutput then begin
     fUpdateTarget:=Bases[Index];
     fUpdatePointer:=Destinations[Index];
     Code(SpvOpStore,[Arguments[Index],Expression(aCall.Arguments[Index])]);
@@ -4832,11 +4852,11 @@ begin
  end;
 
  // Emit the call according to its resolved kind.
- case aCall.Kind of
+ case aCall.Info.Kind of
   TGUSLCallKind.Function_:begin
    Operands:=nil;
    SetLength(Operands,1+length(Arguments));
-   Operands[0]:=fFunctionIDs[aCall.Callee.Number];
+   Operands[0]:=fFunctionIDs[aCall.Info.Callee.Number];
 
    for Index:=0 to length(Arguments)-1 do begin
     Operands[1+Index]:=Arguments[Index];
@@ -4853,7 +4873,7 @@ begin
  end;
 
  for Index:=0 to length(Bases)-1 do begin
-  if assigned(Bases[Index]) then begin
+  if Bases[Index].Valid then begin
    fUpdateTarget:=Bases[Index];
    fUpdatePointer:=Destinations[Index];
    Store(aCall.Arguments[Index],Result_(SpvOpLoad,fModule.TypeOf(aCall.Arguments[Index].ExpressionType),[Arguments[Index]]));
@@ -4865,19 +4885,19 @@ begin
 end;
 
 // Translate a typed shader expression into the target representation.
-function TGUSLSPIRVWriter.Expression(const aExpression:TGUSLExpression):TGUSLUInt32;
-var Literal:TGUSLLiteral;
+function TGUSLSPIRVWriter.Expression(const aExpression:TGUSLOperand):TGUSLUInt32;
+var Literal:TGUSLIRValue;
     Variable:TGUSLVariable;
-    Member:TGUSLMember;
-    Unary:TGUSLUnary;
-    Assignment:TGUSLAssignment;
+    Member:TGUSLOperand;
+    Unary:TGUSLOperand;
+    Assignment:TGUSLOperand;
     Old,New,One,Value:TGUSLUInt32;
     DoubleBits:TGUSLInt64;
     Operands:TGUSLWords;
     Index:TGUSLInt32;
     TypeID:TGUSLUInt32;
     Binary_:TGUSLBinaryOperator;
-    SavedNode:TGUSLNode;
+    SavedNode:TGUSLIRSource;
 begin
 
  result:=0;
@@ -4885,22 +4905,22 @@ begin
  fNode:=aExpression;
  TypeID:=fModule.TypeOf(aExpression.ExpressionType);
 
- if aExpression is TGUSLLiteral then begin
+ if aExpression.Op=TGUSLIRValueOp.Literal then begin
 
-  Literal:=TGUSLLiteral(aExpression);
+  Literal:=aExpression.Data;
 
-  case Literal.Kind of
+  case Literal.LiteralKind of
    TGUSLLiteralKind.Int64_,TGUSLLiteralKind.UInt64_:begin
-    result:=fModule.ConstantWide(Literal.ExpressionType.Base,Literal.IntValue);
+    result:=fModule.ConstantWide(Literal.ValueType.Base,Literal.IntegerValue);
    end;
    TGUSLLiteralKind.Int:begin
-    result:=fModule.ConstantInt(Literal.IntValue);
+    result:=fModule.ConstantInt(Literal.IntegerValue);
    end;
    TGUSLLiteralKind.UInt:begin
-    result:=fModule.ConstantUInt(TGUSLUInt32(Literal.IntValue));
+    result:=fModule.ConstantUInt(TGUSLUInt32(Literal.IntegerValue));
    end;
    TGUSLLiteralKind.Float:begin
-    if Literal.ExpressionType.Base=TGUSLBase.Half then begin
+    if Literal.ValueType.Base=TGUSLBase.Half then begin
      result:=HalfConstant(Literal.FloatValue);
     end else begin
      result:=fModule.ConstantFloat(Literal.FloatValue);
@@ -4915,11 +4935,13 @@ begin
    end;
   end;
 
- end else if aExpression is TGUSLNameExpression then begin
+ end else if aExpression.Op=TGUSLIRValueOp.Symbol then begin
 
-  Variable:=TGUSLNameExpression(aExpression).Variable;
+  Variable:=aExpression.Variable;
 
-  if Variable.Kind=TGUSLVariableKind.Spec then begin
+  if aExpression.LocalVersion>0 then begin
+   result:=fIRValues[fIRVersions[aExpression.LocalVersion].Representative];
+  end else if Variable.Kind=TGUSLVariableKind.Spec then begin
    result:=fSpecIDs[Variable.Slot];
   end else if (Variable.Kind=TGUSLVariableKind.RayBuiltin) and Variable.VariableType.Matrix then begin
    result:=ExpandRayTransform(Result_(SpvOpLoad,RayTransformType,[fRayIDs[Variable.Slot]]));
@@ -4931,13 +4953,13 @@ begin
    end;
   end;
 
- end else if aExpression is TGUSLUnary then begin
+ end else if aExpression.Op=TGUSLIRValueOp.Unary then begin
 
-  Unary:=TGUSLUnary(aExpression);
+  Unary:=aExpression;
 
-  case Unary.Operator_ of
+  case Unary.Data.UnaryOperator of
    TGUSLUnaryOperator.Negate:begin
-    Value:=Expression(Unary.Operand);
+    Value:=Expression(Unary.Input(0));
 
     if aExpression.ExpressionType.Matrix then begin
      result:=Result_(SpvOpMatrixTimesScalar,TypeID,[Value,Convert(fModule.ConstantFloat(-1.0),TGUSLType.FloatType,aExpression.ExpressionType.ScalarType)]);
@@ -4948,17 +4970,17 @@ begin
     end;
    end;
    TGUSLUnaryOperator.Plus:begin
-    result:=Expression(Unary.Operand);
+    result:=Expression(Unary.Input(0));
    end;
    TGUSLUnaryOperator.Invert:begin
-    result:=Result_(SpvOpLogicalNot,TypeID,[Expression(Unary.Operand)]);
+    result:=Result_(SpvOpLogicalNot,TypeID,[Expression(Unary.Input(0))]);
    end;
    TGUSLUnaryOperator.BitNot:begin
-    result:=Result_(SpvOpNot,TypeID,[Expression(Unary.Operand)]);
+    result:=Result_(SpvOpNot,TypeID,[Expression(Unary.Input(0))]);
    end;
    else begin
-    PrepareUpdate(Unary.Operand);
-    Old:=Expression(Unary.Operand);
+    PrepareUpdate(Unary.Input(0));
+    Old:=PreviousValue(Unary.Input(0));
 
     case aExpression.ExpressionType.Base of
      TGUSLBase.Float,TGUSLBase.Double_:begin
@@ -4975,16 +4997,16 @@ begin
      end;
     end;
 
-    if Unary.Operator_ in [TGUSLUnaryOperator.PreIncrement,TGUSLUnaryOperator.PostIncrement] then begin
+    if Unary.Data.UnaryOperator in [TGUSLUnaryOperator.PreIncrement,TGUSLUnaryOperator.PostIncrement] then begin
      New:=Arithmetic(TGUSLBinaryOperator.Add,aExpression.ExpressionType,Old,One);
     end else begin
      New:=Arithmetic(TGUSLBinaryOperator.Subtract,aExpression.ExpressionType,Old,One);
     end;
 
-    Store(Unary.Operand,New);
-    fUpdateTarget:=nil;
+    Store(Unary.Input(0),New);
+    fUpdateTarget:=Default(TGUSLOperand);
 
-    if Unary.Operator_ in [TGUSLUnaryOperator.PreIncrement,TGUSLUnaryOperator.PreDecrement] then begin
+    if Unary.Data.UnaryOperator in [TGUSLUnaryOperator.PreIncrement,TGUSLUnaryOperator.PreDecrement] then begin
      result:=New;
     end else begin
      result:=Old;
@@ -4992,33 +5014,33 @@ begin
    end;
   end;
 
- end else if aExpression is TGUSLBinary then begin
-  result:=Binary(TGUSLBinary(aExpression));
- end else if aExpression is TGUSLConditional then begin
-  result:=ConditionalValue(TGUSLConditional(aExpression));
- end else if aExpression is TGUSLAssignment then begin
+ end else if aExpression.Op=TGUSLIRValueOp.Binary then begin
+  result:=Binary(aExpression);
+ end else if aExpression.Op in [TGUSLIRValueOp.Select,TGUSLIRValueOp.Phi] then begin
+  result:=ConditionalValue(aExpression);
+ end else if aExpression.Op=TGUSLIRValueOp.Store then begin
 
-  Assignment:=TGUSLAssignment(aExpression);
-  Value:=Expression(Assignment.Value);
+  Assignment:=aExpression;
+  Value:=Expression(Assignment.Input(1));
 
-  if Assignment.Operator_<>TGUSLAssignmentOperator.Assign then begin
+  if Assignment.Data.StoreOperator<>TGUSLAssignmentOperator.Assign then begin
 
-   PrepareUpdate(Assignment.Target);
-   Old:=Expression(Assignment.Target);
+   PrepareUpdate(Assignment.Input(0));
+   Old:=PreviousValue(Assignment.Input(0));
 
-   if (aExpression.ExpressionType.Matrix and (Assignment.Operator_=TGUSLAssignmentOperator.Multiply)) and Assignment.Value.ExpressionType.Matrix then begin
+   if (aExpression.ExpressionType.Matrix and (Assignment.Data.StoreOperator=TGUSLAssignmentOperator.Multiply)) and Assignment.Input(1).ExpressionType.Matrix then begin
     Value:=Result_(SpvOpMatrixTimesMatrix,TypeID,[Old,Value]);
-   end else if aExpression.ExpressionType.Matrix and (Assignment.Operator_=TGUSLAssignmentOperator.Multiply) then begin
+   end else if aExpression.ExpressionType.Matrix and (Assignment.Data.StoreOperator=TGUSLAssignmentOperator.Multiply) then begin
     Value:=Result_(SpvOpMatrixTimesScalar,TypeID,[Old,Value]);
    end else if aExpression.ExpressionType.Matrix then begin
-    if Assignment.Operator_=TGUSLAssignmentOperator.Add then begin
+    if Assignment.Data.StoreOperator=TGUSLAssignmentOperator.Add then begin
      Value:=Arithmetic(TGUSLBinaryOperator.Add,aExpression.ExpressionType,Old,Value);
     end else begin
      Value:=Arithmetic(TGUSLBinaryOperator.Subtract,aExpression.ExpressionType,Old,Value);
     end;
    end else begin
 
-    case Assignment.Operator_ of
+    case Assignment.Data.StoreOperator of
      TGUSLAssignmentOperator.Add:begin
       Binary_:=TGUSLBinaryOperator.Add;
      end;
@@ -5052,7 +5074,7 @@ begin
     end;
 
     if Binary_ in [TGUSLBinaryOperator.ShiftLeft,TGUSLBinaryOperator.ShiftRight] then begin
-     Value:=Shift(Binary_,aExpression.ExpressionType,Assignment.Value.ExpressionType,Old,Value);
+     Value:=Shift(Binary_,aExpression.ExpressionType,Assignment.Input(1).ExpressionType,Old,Value);
     end else begin
      Value:=Arithmetic(Binary_,aExpression.ExpressionType,Old,Value);
     end;
@@ -5061,57 +5083,57 @@ begin
 
   end;
 
-  Store(Assignment.Target,Value);
-  fUpdateTarget:=nil;
+  Store(Assignment.Input(0),Value);
+  fUpdateTarget:=Default(TGUSLOperand);
   result:=Value;
 
- end else if (aExpression is TGUSLMember) and HasPointer(aExpression) then begin
+ end else if (aExpression.Op=TGUSLIRValueOp.Member) and HasPointer(aExpression) then begin
 
   // A member or a component where a pointer reaches it: only it is read
   result:=Load(PointerOf(aExpression));
- end else if aExpression is TGUSLMember then begin
+ end else if aExpression.Op=TGUSLIRValueOp.Member then begin
 
-  Member:=TGUSLMember(aExpression);
-  Value:=Expression(Member.Target);
+  Member:=aExpression;
+  Value:=Expression(Member.Input(0));
 
-  if Member.MemberIndex>=0 then begin
-   result:=Result_(SpvOpCompositeExtract,fModule.TypeOf(aExpression.ExpressionType),[Value,TGUSLUInt32(Member.MemberIndex)]);
-  end else if Member.Target.ExpressionType.IsScalar then begin
+  if Member.Data.MemberIndex>=0 then begin
+   result:=Result_(SpvOpCompositeExtract,fModule.TypeOf(aExpression.ExpressionType),[Value,TGUSLUInt32(Member.Data.MemberIndex)]);
+  end else if Member.Input(0).ExpressionType.IsScalar then begin
    result:=Splat(Value,aExpression.ExpressionType);
-  end else if Member.Count=1 then begin
-   result:=Result_(SpvOpCompositeExtract,TypeID,[Value,TGUSLUInt32(Member.Swizzle[0])]);
+  end else if Member.Data.ComponentCount=1 then begin
+   result:=Result_(SpvOpCompositeExtract,TypeID,[Value,TGUSLUInt32(Member.Data.Swizzle[0])]);
   end else begin
 
    Operands:=nil;
-   SetLength(Operands,2+Member.Count);
+   SetLength(Operands,2+Member.Data.ComponentCount);
    Operands[0]:=Value;
    Operands[1]:=Value;
 
-   for Index:=0 to Member.Count-1 do begin
-    Operands[2+Index]:=TGUSLUInt32(Member.Swizzle[Index]);
+   for Index:=0 to Member.Data.ComponentCount-1 do begin
+    Operands[2+Index]:=TGUSLUInt32(Member.Data.Swizzle[Index]);
    end;
 
    result:=Result_(SpvOpVectorShuffle,TypeID,Operands);
 
   end;
 
- end else if aExpression is TGUSLIndex then begin
+ end else if aExpression.Op=TGUSLIRValueOp.Index then begin
   if HasPointer(aExpression) then begin
    result:=Load(PointerOf(aExpression));
-  end else if TGUSLIndex(aExpression).Target.ExpressionType.Matrix or (TGUSLIndex(aExpression).Target.ExpressionType.ArrayLength>0) then begin
+  end else if aExpression.Input(0).ExpressionType.Matrix or (aExpression.Input(0).ExpressionType.ArrayLength>0) then begin
 
    // A column of a matrix that is no variable: through a variable of its own
-   Old:=LocalVariable(TGUSLIndex(aExpression).Target.ExpressionType);
-   Code(SpvOpStore,[Old,Expression(TGUSLIndex(aExpression).Target)]);
-   Value:=Result_(SpvOpAccessChain,fModule.TypePointer(SpvStorageFunction,TypeID),[Old,Expression(TGUSLIndex(aExpression).Index)]);
+   Old:=LocalVariable(aExpression.Input(0).ExpressionType);
+   Code(SpvOpStore,[Old,Expression(aExpression.Input(0))]);
+   Value:=Result_(SpvOpAccessChain,fModule.TypePointer(SpvStorageFunction,TypeID),[Old,Expression(aExpression.Input(1))]);
    result:=Result_(SpvOpLoad,TypeID,[Value]);
   end else begin
-   result:=Result_(SpvOpVectorExtractDynamic,TypeID,[Expression(TGUSLIndex(aExpression).Target),Expression(TGUSLIndex(aExpression).Index)]);
+   result:=Result_(SpvOpVectorExtractDynamic,TypeID,[Expression(aExpression.Input(0)),Expression(aExpression.Input(1))]);
   end;
- end else if aExpression is TGUSLCall then begin
-  result:=Call(TGUSLCall(aExpression));
- end else if aExpression is TGUSLConvert then begin
-  result:=Convert(Expression(TGUSLConvert(aExpression).Value),TGUSLConvert(aExpression).Value.ExpressionType,aExpression.ExpressionType);
+ end else if aExpression.Op=TGUSLIRValueOp.Call then begin
+  result:=Call(aExpression);
+ end else if aExpression.Op=TGUSLIRValueOp.Convert then begin
+  result:=Convert(Expression(aExpression.Input(0)),aExpression.Input(0).ExpressionType,aExpression.ExpressionType);
  end;
 
  fNode:=SavedNode;
@@ -5502,12 +5524,80 @@ procedure TGUSLSPIRVWriter.WriteIRGraph(const aFunction:TGUSLFunction;const aFir
 var Graph:TGUSLIRFlowGraph;
     Block:TGUSLIRFlowBlock;
     Selection:TGUSLIRRegion;
-    Labels,Operands:TGUSLSPIRVIDs;
-    Position,BlockID,Index,Count:TGUSLInt32;
+    Labels,ExitLabels,Operands:TGUSLSPIRVIDs;
+    PhiPositions:TGUSLInt32DynamicArray;
+    Position,BlockID,Index,Count,Version,Edge:TGUSLInt32;
     Condition:TGUSLUInt32;
+
+ function Undefined(const aType:TGUSLType):TGUSLUInt32;
+ var TypeID:TGUSLUInt32;
+     Key:TGUSLUTF8String;
+ begin
+  TypeID:=fModule.TypeOf(aType);
+  Key:='undef '+UIntToStr(TypeID);
+  if not fModule.Known(Key,result) then begin
+   result:=fModule.NewID;
+   fModule.Append(fModule.fGlobals,SpvOpUndef,[TypeID,result]);
+   fModule.Remember(Key,result);
+  end;
+ end;
+
+ procedure WriteLeaf(const aRegion:TGUSLIRRegion);
+ var Slot,Definition:TGUSLInt32;
+     Value:TGUSLOperand;
+     Pointer_:TGUSLSPIRVPointer;
+ begin
+  case aRegion.Op of
+   TGUSLIRRegionOp.Declare:begin
+    for Slot:=0 to length(aRegion.Definitions)-1 do begin
+     Value:=fIRModule.ValueRef(aRegion.Inputs[Slot]);
+     Definition:=aRegion.Definitions[Slot];
+     if Definition>0 then begin
+      if Value.Valid then begin
+       fIRValues[Definition]:=Expression(Value);
+      end else begin
+       fIRValues[Definition]:=Undefined(aRegion.Variables[Slot].VariableType);
+      end;
+     end else begin
+      Pointer_:=VariableOf(aRegion.Variables[Slot]);
+      if Value.Valid then begin
+       Code(SpvOpStore,[Pointer_.ID,Expression(Value)]);
+      end;
+     end;
+    end;
+   end;
+   TGUSLIRRegionOp.Evaluate:begin
+    Value:=fIRModule.ValueRef(aRegion.Inputs[0]);
+    if Value.Valid then begin
+     Expression(Value);
+    end;
+   end;
+   TGUSLIRRegionOp.Return_:begin
+    Value:=fIRModule.ValueRef(aRegion.Inputs[0]);
+    if Value.Valid then begin
+     Code(SpvOpReturnValue,[Expression(Value)]);
+    end else begin
+     Code(SpvOpReturn,[]);
+    end;
+    fEnded:=true;
+   end;
+   TGUSLIRRegionOp.Discard:begin
+    Code(SpvOpKill,[]);
+    fEnded:=true;
+   end;
+   else begin
+   end;
+  end;
+ end;
+
 begin
 
  Graph:=fIRModule.Graph(aFunction.Number);
+ fIRVersions:=Graph.Versions;
+ fIRValues:=nil;
+ SetLength(fIRValues,length(Graph.Versions));
+ SetLength(PhiPositions,length(Graph.Versions));
+ SetLength(ExitLabels,length(Graph.Blocks));
  SetLength(Labels,length(Graph.Blocks));
  Labels[0]:=aFirst;
  for Index:=1 to length(Labels)-1 do begin
@@ -5520,20 +5610,38 @@ begin
   if BlockID<>0 then begin
    Label_(Labels[BlockID]);
   end;
+  // The actual predecessor label can follow a lazy expression inside the source block.
+  for Index:=0 to Block.Phis.Count-1 do begin
+   Version:=Block.Phis.Items[Index];
+   if Graph.Versions[Version].Representative<>Version then begin
+    continue;
+   end;
+   if Block.Parents.Count=0 then begin
+    fIRValues[Version]:=Undefined(Graph.Versions[Version].Variable.VariableType);
+   end else begin
+    SetLength(Operands,2+(2*Block.Parents.Count));
+    Operands[0]:=fModule.TypeOf(Graph.Versions[Version].Variable.VariableType);
+    fIRValues[Version]:=fModule.NewID;
+    Operands[1]:=fIRValues[Version];
+    PhiPositions[Version]:=fBody.Count+3;
+    Code(SpvOpPhi,Operands);
+   end;
+  end;
   for Index:=0 to Block.Statements.Count-1 do begin
-   Statement(fIRModule.Leaf(Block.Statements.Items[Index]));
+   WriteLeaf(fIRModule.RegionAt(Block.Statements.Items[Index]));
   end;
   if fEnded then begin
+   ExitLabels[BlockID]:=fCurrentLabel;
    continue;
   end;
   if Block.Step>=0 then begin
-   Expression(fIRModule.Operand(Block.Step));
+   Expression(fIRModule.ValueRef(Block.Step));
   end;
 
   if Block.SwitchRegion>=0 then begin
    Selection:=fIRModule.RegionAt(Block.SwitchRegion);
    SetLength(Operands,2+(2*length(Selection.Cases)));
-   Operands[0]:=Expression(fIRModule.Operand(Selection.Inputs[0]));
+   Operands[0]:=Expression(fIRModule.ValueRef(Selection.Inputs[0]));
    Operands[1]:=Labels[Block.Target];
    Count:=2;
    for Index:=0 to length(Selection.Cases)-1 do begin
@@ -5548,7 +5656,7 @@ begin
    Code(SpvOpSwitch,Operands);
    fEnded:=true;
   end else if Block.Condition>=0 then begin
-   Condition:=Expression(fIRModule.Operand(Block.Condition));
+   Condition:=Expression(fIRModule.ValueRef(Block.Condition));
    if Block.Merge>=0 then begin
     Code(SpvOpSelectionMerge,[Labels[Block.Merge],0]);
    end;
@@ -5566,6 +5674,19 @@ begin
     Code(SpvOpUnreachable,[]);
    end;
    fEnded:=true;
+  end;
+  ExitLabels[BlockID]:=fCurrentLabel;
+ end;
+
+ // Resolve forward definitions and loop backedges after all instructions have IDs.
+ for Version:=1 to length(Graph.Versions)-1 do begin
+  if PhiPositions[Version]>0 then begin
+   Block:=Graph.Blocks[Graph.Versions[Version].Block];
+   for Edge:=0 to Block.Parents.Count-1 do begin
+    Index:=PhiPositions[Version]+(2*Edge);
+    fBody.Words[Index]:=fIRValues[Graph.Versions[Graph.Versions[Version].Incoming[Edge]].Representative];
+    fBody.Words[Index+1]:=ExitLabels[Block.Parents.Items[Edge]];
+   end;
   end;
  end;
 
@@ -6010,6 +6131,7 @@ end;
 // The SPIR-V entry initializes module constants, calls the user entry and declares its execution model and interface.
 procedure TGUSLSPIRVWriter.WriteEntry;
 var Entry,First,PositionValue,Model:TGUSLUInt32;
+    Initializer:TGUSLOperand;
     Head:TGUSLSPIRVSection;
     Index,VariableIndex,Count:TGUSLInt32;
     Declaration:TGUSLDeclaration;
@@ -6057,6 +6179,7 @@ begin
  fModule.Append(Head,SpvOpLabel,[First]);
 
  // The body, its variables gathered apart
+ fCurrentLabel:=First;
  fVariables.Clear;
  fBody.Clear;
  fEnded:=false;
@@ -6067,8 +6190,9 @@ begin
 
   for VariableIndex:=0 to length(Declaration.Variables)-1 do begin
    Pointer_:=VariableOf(Declaration.Variables[VariableIndex]);
-   if assigned(Declaration.Initializers[VariableIndex]) then begin
-    Code(SpvOpStore,[Pointer_.ID,Expression(Declaration.Initializers[VariableIndex])]);
+   Initializer:=GUSLInitializer(fProgram,fIRModule,Index,VariableIndex);
+   if Initializer.Valid then begin
+    Code(SpvOpStore,[Pointer_.ID,Expression(Initializer)]);
    end;
   end;
 
@@ -6218,7 +6342,7 @@ begin
  if assigned(fIRModule) then begin
   fIRModule.NameFunctions;
  end else begin
-  GUSLNameFunctions(fProgram);
+  GUSLNameFunctions(fProgram,not assigned(fIR));
  end;
  GUSLLayoutProgram(fProgram);
  fModule.Capability(SpvCapabilityShader);

@@ -561,7 +561,7 @@ end;
 function GUSLBuildNumericKernel(const aProgram:TGUSLProgram):TGUSLIRFunction;
 begin
  if ((aProgram.EntryPoint.Stage<>TGUSLStage.Compute) or (length(aProgram.Functions)<>1)) or
-    (aProgram.Precise or (length(aProgram.Constants)<>0)) then begin
+    ((aProgram.Precise or (length(aProgram.Constants)<>0)) or (length(aProgram.UniformValues)<>0)) then begin
   result:=nil;
   exit;
  end;

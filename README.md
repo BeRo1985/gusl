@@ -235,16 +235,16 @@ Phi nodes identify the incoming definitions of a local at a join. Short-circuit 
 and scalar conditionals evaluate only the selected operand. Locals passed by reference
 retain addressable storage. Both paths use the same binding layouts and reflection.
 
-The SPIR-V writer consumes the control-flow graph and emits `OpPhi` for scalar
-conditionals. Local promotion recovers register values from coalesced storage. GLSL and
-Metal emit structured source from the same regions. A compact IR for numeric compute
-kernels writes SSA registers directly and takes simultaneous copies on incoming edges
-in the two text backends. The independent `--ssa` option also enables local promotion
-on the direct SPIR-V path.
+All three writers select instructions directly from typed IR operands. The SPIR-V writer
+emits `OpPhi` for local values at control-flow joins and for scalar conditional expressions.
+GLSL and Metal keep structured control flow and copy the incoming values on each edge.
+All sources of a parallel copy are read before any destination changes, including on loop
+backedges and switch fall-through. A compact IR specializes numeric compute kernels.
+The independent `--ssa` option enables an additional SPIR-V local-promotion pass on either path.
 
 Run `bash tests/ir/run.sh --dump` to inspect and interpret the compact IR of a swap kernel.
 The suite also compiles a multi-function shader through all three writers after detaching
-its source function bodies. Set `GUSL_TEST_CODEGEN=ssa` when running the graphics, GLSL
+its source function bodies and initializers. Set `GUSL_TEST_CODEGEN=ssa` when running the graphics, GLSL
 or ray tracing suites to exercise the shared path. The GPU readback tests compare both
 swap kernels against values calculated on the host.
 

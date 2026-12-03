@@ -225,7 +225,7 @@ begin
   SpvOpTypeFunction:begin
    aShape:='RII*';
   end;
-  SpvOpConstantTrue,SpvOpConstantFalse,SpvOpSpecConstantTrue,SpvOpSpecConstantFalse,SpvOpFunctionParameter:begin
+  SpvOpUndef,SpvOpConstantTrue,SpvOpConstantFalse,SpvOpSpecConstantTrue,SpvOpSpecConstantFalse,SpvOpFunctionParameter:begin
    aShape:='TR';
   end;
   SpvOpConstant,SpvOpSpecConstant:begin
@@ -448,7 +448,7 @@ begin
   SpvOpDecorate,SpvOpMemberDecorate,332,5632,5633:begin
    result:=7;
   end;
-  SpvOpTypeAccelerationStructureKHR,SpvOpTypeRayQueryKHR,SpvOpTypeVoid..SpvOpTypeFunction,SpvOpTypeCooperativeMatrixKHR,
+  SpvOpUndef,SpvOpTypeAccelerationStructureKHR,SpvOpTypeRayQueryKHR,SpvOpTypeVoid..SpvOpTypeFunction,SpvOpTypeCooperativeMatrixKHR,
   SpvOpConstantTrue..SpvOpConstantComposite,SpvOpSpecConstantTrue..SpvOpSpecConstantComposite:begin
    result:=8;
   end;

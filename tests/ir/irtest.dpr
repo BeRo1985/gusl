@@ -34,6 +34,7 @@ uses Classes,
      GUSL.Types,
      GUSL.ShaderLanguage.Types,
      GUSL.ShaderLanguage.Lexer,
+     GUSL.ShaderLanguage.Syntax,
      GUSL.ShaderLanguage.Checker,
      GUSL.ShaderLanguage.IR,
      GUSL.ShaderLanguage.IR.Builder,
@@ -267,21 +268,36 @@ var Target:TGUSLTarget;
     Capabilities,Words:TGUSLUInt32DynamicArray;
     Extensions:TGUSLUTF8StringDynamicArray;
     Reason:string;
+    Output:TGUSLUTF8String;
+    Variable:TGUSLVariable;
 begin
  Options:=TGUSLOptions.Default;
  Options.CodegenPath:=TGUSLCodegenPath.SSA;
  Options.GLSLVersion:=TGUSLGLSLVersion.GLSL430;
  for Target:=low(TGUSLTarget) to high(TGUSLTarget) do begin
-  Program_:=GUSLCheck(aSource,Options,Target);
+  if Target=TGUSLTarget.GLSL then begin
+   Program_:=GUSLCheck('const float gain = 0.75; uniform_value float exposure = gain;'+#10+aSource,Options,Target);
+  end else begin
+   Program_:=GUSLCheck(aSource,Options,Target);
+  end;
   try
    Module_:=TGUSLIRModule.Create(Program_);
    try
     Check((Module_.PhiCount>0) and (Module_.LocalPhiCount>0),'Missing branch or loop phis');
-    Module_.PrepareGlobals;
+    Module_.Verify;
 
-    // Drop access to all source bodies before asking each backend to emit the module.
+    // Drop source expressions, including nested constant references in uniform defaults.
     for Index:=0 to length(Program_.Functions)-1 do begin
      Program_.Functions[Index].Body:=nil;
+    end;
+    for Index:=0 to length(Program_.Constants)-1 do begin
+     Program_.Constants[Index].Initializers:=nil;
+     for Variable in Program_.Constants[Index].Variables do begin
+      Variable.ConstantValue:=nil;
+     end;
+    end;
+    for Variable in Program_.UniformValues do begin
+     Variable.ConstantValue:=nil;
     end;
     case Target of
      TGUSLTarget.SPIRV:begin
@@ -289,10 +305,13 @@ begin
       Check(GUSLValidateSPIRV(Words,Reason),Reason);
      end;
      TGUSLTarget.GLSL:begin
-      Check(pos('switch(',GUSLWriteGLSL(Program_,Extensions,nil,Module_))>0,'Missing GLSL switch');
+      Output:=GUSLWriteGLSL(Program_,Extensions,nil,Module_);
+      Check((pos('switch(',Output)>0) and (pos('gusl_edge',Output)>0),'Missing GLSL switch or phi transfers');
+      Check(pos('exposure = 0.75',Output)>0,'Missing GLSL uniform initializer');
      end;
      TGUSLTarget.Metal:begin
-      Check(pos('switch(',GUSLWriteMSL(Program_,nil,Module_))>0,'Missing Metal switch');
+      Output:=GUSLWriteMSL(Program_,nil,Module_);
+      Check((pos('switch(',Output)>0) and (pos('gusl_edge',Output)>0),'Missing Metal switch or phi transfers');
      end;
     end;
    finally

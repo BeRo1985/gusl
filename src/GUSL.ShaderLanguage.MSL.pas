@@ -85,28 +85,29 @@ type { TGUSLMSLStorageAccess }
        procedure Line(const aText:TGUSLUTF8String);
        function NameOf(const aVariable:TGUSLVariable):TGUSLUTF8String;
        function ResourceType(const aVariable:TGUSLVariable):TGUSLUTF8String;
-       function TextureCall(const aCall:TGUSLCall):TGUSLUTF8String;
-       function ResourcePrefix(const aOperand:TGUSLExpression):TGUSLUTF8String;
+       function TextureCall(const aCall:TGUSLOperand):TGUSLUTF8String;
+       function ResourcePrefix(const aOperand:TGUSLOperand):TGUSLUTF8String;
        procedure WriteDescriptorTypes;
        procedure WriteUniformReader(const aVariable:TGUSLVariable);
        procedure WriteStorageHelpers(const aVariable:TGUSLVariable);
        function StorageHelper(const aVariable:TGUSLVariable;const aType:TGUSLType;const aOperation:TGUSLUTF8String):TGUSLUTF8String;
-       function StorageAccess(const aExpression:TGUSLExpression;out aAccess:TGUSLMSLStorageAccess):boolean;
+       function StorageAccess(const aExpression:TGUSLOperand;out aAccess:TGUSLMSLStorageAccess):boolean;
        function CaptureStorage(var aAccess:TGUSLMSLStorageAccess):TGUSLUTF8String;
        function StorageValue(const aAccess:TGUSLMSLStorageAccess;const aType:TGUSLType;const aValue:TGUSLUTF8String=''):TGUSLUTF8String;
        function TypeName(const aType:TGUSLType):TGUSLUTF8String;
        function Field(const aType:TGUSLType;const aName:TGUSLUTF8String):TGUSLUTF8String;
        function ElementType(const aVariable:TGUSLVariable):TGUSLUTF8String;
        function AddressSpace(const aVariable:TGUSLVariable):TGUSLUTF8String;
-       function Expression(const aExpression:TGUSLExpression;const aTarget:Boolean=false):TGUSLUTF8String;
-       function Binary(const aBinary:TGUSLBinary):TGUSLUTF8String;
-       function Call(const aCall:TGUSLCall):TGUSLUTF8String;
+       function Expression(const aExpression:TGUSLOperand;const aTarget:Boolean=false):TGUSLUTF8String;
+       function Binary(const aBinary:TGUSLOperand):TGUSLUTF8String;
+       function Call(const aCall:TGUSLOperand):TGUSLUTF8String;
        function CallTemporary(const aType:TGUSLType):TGUSLUTF8String;
-       function CaptureDestination(const aExpression:TGUSLExpression;var aSetup:TGUSLUTF8String):TGUSLUTF8String;
+       function CaptureDestination(const aExpression:TGUSLOperand;var aSetup:TGUSLUTF8String):TGUSLUTF8String;
        procedure Statement(const aStatement:TGUSLStatement);
+       procedure WriteIRStatement(const aRegion:TGUSLIRRegion);
        procedure WriteTypes;
        procedure WriteRayQueryHelper;
-       function RayCall(const aCall:TGUSLCall):TGUSLUTF8String;
+       function RayCall(const aCall:TGUSLOperand):TGUSLUTF8String;
        procedure WriteFunction(const aFunction:TGUSLFunction);
        function IRDivision(const aOperator:TGUSLBinaryOperator;const aType:TGUSLType;
                            const aLeft,aRight:TGUSLUTF8String):TGUSLUTF8String;
@@ -226,14 +227,14 @@ begin
  end;
 end;
 
-function TGUSLMSLWriter.ResourcePrefix(const aOperand:TGUSLExpression):TGUSLUTF8String;
+function TGUSLMSLWriter.ResourcePrefix(const aOperand:TGUSLOperand):TGUSLUTF8String;
 var Variable:TGUSLVariable;
 begin
- Variable:=GUSLResourceVariable(aOperand);
+ Variable:=aOperand.ResourceVariable;
  if fProgram.UsesArgumentBuffers then begin
   result:='ctx.set'+IntToStr(Variable.ArgumentBuffer)+'->';
-  if aOperand is TGUSLIndex then begin
-   result:=result+'table'+IntToStr(Variable.Binding)+'['+Expression(TGUSLIndex(aOperand).Index)+'].';
+  if aOperand.Op=TGUSLIRValueOp.Index then begin
+   result:=result+'table'+IntToStr(Variable.Binding)+'['+Expression(aOperand.Input(1))+'].';
   end;
  end else begin
   result:='ctx.';
@@ -372,7 +373,7 @@ begin
 end;
 
 // Emit the binary operation with the target language's arithmetic semantics.
-function TGUSLMSLWriter.Binary(const aBinary:TGUSLBinary):TGUSLUTF8String;
+function TGUSLMSLWriter.Binary(const aBinary:TGUSLOperand):TGUSLUTF8String;
 var Left,Right:TGUSLUTF8String;
 // Metal operator spellings in syntax-tree order.
 const Symbols:array[TGUSLBinaryOperator] of TGUSLUTF8String=
@@ -427,20 +428,20 @@ const Symbols:array[TGUSLBinaryOperator] of TGUSLUTF8String=
  end;
 begin
 
- Left:=Expression(aBinary.Left);
- Right:=Expression(aBinary.Right);
- if (aBinary.Operator_ in [TGUSLBinaryOperator.Equal,TGUSLBinaryOperator.NotEqual]) and
-    (aBinary.ExpressionType.IsScalar and not aBinary.Left.ExpressionType.IsScalar) then begin
-  Equality(aBinary.Left.ExpressionType);
+ Left:=Expression(aBinary.Input(0));
+ Right:=Expression(aBinary.Input(1));
+ if (aBinary.Data.BinaryOperator in [TGUSLBinaryOperator.Equal,TGUSLBinaryOperator.NotEqual]) and
+    (aBinary.ExpressionType.IsScalar and not aBinary.Input(0).ExpressionType.IsScalar) then begin
+  Equality(aBinary.Input(0).ExpressionType);
   result:='gusl_equal('+Left+','+Right+')';
-  if aBinary.Operator_=TGUSLBinaryOperator.NotEqual then begin
+  if aBinary.Data.BinaryOperator=TGUSLBinaryOperator.NotEqual then begin
    result:='(!'+result+')';
   end;
   exit;
  end;
 
  // Choose the Metal expression for the binary operator.
- case aBinary.Operator_ of
+ case aBinary.Data.BinaryOperator of
   TGUSLBinaryOperator.Modulo:begin
    if aBinary.ExpressionType.IsFloatLike then begin
     result:='gusl_mod('+Left+','+Right+')';
@@ -456,24 +457,24 @@ begin
    end;
   end;
   else begin
-   result:='('+Left+Symbols[aBinary.Operator_]+Right+')';
+   result:='('+Left+Symbols[aBinary.Data.BinaryOperator]+Right+')';
   end;
  end;
 
 end;
 
 // Lower the shader call to a function, constructor or target built-in.
-function TGUSLMSLWriter.RayCall(const aCall:TGUSLCall):TGUSLUTF8String;
+function TGUSLMSLWriter.RayCall(const aCall:TGUSLOperand):TGUSLUTF8String;
 var Op:TGUSLRayOperation;
     Info:TGUSLRayOperationInfo;
     Args:TGUSLUTF8String;
     Index:TGUSLInt32;
 begin
- Op:=TGUSLRayOperation(aCall.Builtin);
+ Op:=TGUSLRayOperation(aCall.Info.Builtin);
  Info:=GUSLRayOperations[Op];
  Args:='';
  if Op=TGUSLRayOperation.Init then begin
-  for Index:=0 to length(aCall.Arguments)-1 do begin
+  for Index:=0 to aCall.ArgumentCount-1 do begin
    if Index<>0 then begin
     Args:=Args+',';
    end;
@@ -525,7 +526,7 @@ begin
 end;
 
 // Texture helpers evaluate each source argument once. Metal takes an array slice separately from the coordinates.
-function TGUSLMSLWriter.TextureCall(const aCall:TGUSLCall):TGUSLUTF8String;
+function TGUSLMSLWriter.TextureCall(const aCall:TGUSLOperand):TGUSLUTF8String;
 const Gradients:array[TGUSLTextureShape] of shortstring=('gradient2d','gradient3d','gradientcube','gradient2d','gradientcube','','','','','','','','');
 var Variable,Sampler:TGUSLVariable;
     Index,First,Argument:TGUSLInt32;
@@ -533,23 +534,23 @@ var Variable,Sampler:TGUSLVariable;
     Sampling,OneDimensional,CubeImage:boolean;
 begin
 
- Variable:=GUSLResourceVariable(aCall.Arguments[0]);
+ Variable:=aCall.Arguments[0].ResourceVariable;
  CubeImage:=(Variable.Kind=TGUSLVariableKind.StorageImage) and
             (Variable.TextureType.Shape in [TGUSLTextureShape.TextureCube,TGUSLTextureShape.TextureCubeArray]);
  OneDimensional:=Variable.TextureType.Shape in [TGUSLTextureShape.Texture1D,TGUSLTextureShape.Texture1DArray];
- Sampling:=aCall.Kind in [TGUSLCallKind.Sample..TGUSLCallKind.Gather,TGUSLCallKind.TextureQueryLod];
+ Sampling:=aCall.Info.Kind in [TGUSLCallKind.Sample..TGUSLCallKind.Gather,TGUSLCallKind.TextureQueryLod];
  Sampler:=Variable;
  First:=1;
  if Sampling and (Variable.Kind=TGUSLVariableKind.Texture) then begin
-  Sampler:=GUSLResourceVariable(aCall.Arguments[1]);
+  Sampler:=aCall.Arguments[1].ResourceVariable;
   First:=2;
  end;
- Name:='gusl_'+aCall.Name+IntToStr(Variable.Binding);
- if aCall.Kind=TGUSLCallKind.Gather then begin
-  Name:=Name+'_c'+IntToStr(aCall.GatherComponent);
+ Name:='gusl_'+aCall.Info.Name+IntToStr(Variable.Binding);
+ if aCall.Info.Kind=TGUSLCallKind.Gather then begin
+  Name:=Name+'_c'+IntToStr(aCall.Info.GatherComponent);
  end;
- for Index:=0 to length(aCall.OffsetValues)-1 do begin
-  Name:=Name+'_'+StringReplace(IntToStr(aCall.OffsetValues[Index]),'-','m',[]);
+ for Index:=0 to length(aCall.Info.OffsetValues)-1 do begin
+  Name:=Name+'_'+StringReplace(IntToStr(aCall.Info.OffsetValues[Index]),'-','m',[]);
  end;
  Texture:='tex';
  Filter:='smp';
@@ -567,27 +568,27 @@ begin
    Arguments:=Arguments+','+ResourcePrefix(aCall.Arguments[First-1])+'gusl_smp'+IntToStr(Sampler.SamplerIndex);
   end;
  end;
- for Index:=First to length(aCall.Arguments)-1 do begin
-  if (Index=aCall.OffsetArgument) or ((aCall.Kind=TGUSLCallKind.Gather) and (Index>(First+ord(Variable.TextureType.Shadow)))) then begin
+ for Index:=First to aCall.ArgumentCount-1 do begin
+  if (Index=aCall.Info.OffsetArgument) or ((aCall.Info.Kind=TGUSLCallKind.Gather) and (Index>(First+ord(Variable.TextureType.Shadow)))) then begin
    continue;
   end;
   Parameters:=Parameters+','+TypeName(aCall.Arguments[Index].ExpressionType)+' p'+IntToStr(Index-First);
   Arguments:=Arguments+','+Expression(aCall.Arguments[Index]);
  end;
 
- if aCall.Kind in [TGUSLCallKind.TextureSamples,TGUSLCallKind.ImageSamples] then begin
+ if aCall.Info.Kind in [TGUSLCallKind.TextureSamples,TGUSLCallKind.ImageSamples] then begin
   Invocation:='int('+Texture+'.get_num_samples())';
- end else if aCall.Kind=TGUSLCallKind.TextureQueryLevels then begin
+ end else if aCall.Info.Kind=TGUSLCallKind.TextureQueryLevels then begin
   if OneDimensional then begin
    Invocation:='1';
   end else begin
    Invocation:='int('+Texture+'.get_num_mip_levels())';
   end;
- end else if aCall.Kind=TGUSLCallKind.TextureQueryLod then begin
+ end else if aCall.Info.Kind=TGUSLCallKind.TextureQueryLod then begin
   Invocation:='float2('+Texture+'.calculate_clamped_lod('+Filter+',p0),'+Texture+'.calculate_unclamped_lod('+Filter+',p0))';
- end else if aCall.Kind in [TGUSLCallKind.TextureSize,TGUSLCallKind.ImageSize] then begin
+ end else if aCall.Info.Kind in [TGUSLCallKind.TextureSize,TGUSLCallKind.ImageSize] then begin
   Level:='';
-  if (aCall.Kind=TGUSLCallKind.TextureSize) and (Variable.TextureType.HasMipLevels and not OneDimensional) then begin
+  if (aCall.Info.Kind=TGUSLCallKind.TextureSize) and (Variable.TextureType.HasMipLevels and not OneDimensional) then begin
    Level:='uint(p0)';
   end;
   Invocation:=TypeName(aCall.ExpressionType)+'('+Texture+'.get_width('+Level+')';
@@ -602,7 +603,7 @@ begin
   Invocation:=Invocation+')';
  end else begin
   Coord:='p0';
-  if aCall.Projected then begin
+  if aCall.Info.Projected then begin
    Coord:='(p0.'+copy('xyz',1,Variable.TextureType.CoordinateSize)+'/p0['+IntToStr(aCall.Arguments[First].ExpressionType.Size-1)+'])';
   end else if Variable.TextureType.Shape=TGUSLTextureShape.Texture1DArray then begin
    Coord:='p0.x';
@@ -617,8 +618,8 @@ begin
     Coord:=Coord+'%6u,uint(p0.z)/6u';
    end;
   end else if not Sampling then begin
-   if aCall.OffsetArgument>=0 then begin
-    Coord:='('+Coord+'+'+GUSLTextureOffsetText(aCall,'int',0)+')';
+   if aCall.Info.OffsetArgument>=0 then begin
+    Coord:='('+Coord+'+'+aCall.TextureOffsetText('int',0)+')';
    end;
    if OneDimensional or (Variable.TextureType.Shape=TGUSLTextureShape.TextureBuffer) then begin
     Coord:='uint('+Coord+')';
@@ -626,8 +627,8 @@ begin
     Coord:='uint'+IntToStr(Variable.TextureType.CoordinateSize-ord(Variable.TextureType.Arrayed))+'('+Coord+')';
    end;
   end;
-  if (Sampling and OneDimensional) and (aCall.OffsetArgument>=0) then begin
-   Coord:='('+Coord+'+float('+GUSLTextureOffsetText(aCall,'int',0)+')/float('+Texture+'.get_width()))';
+  if (Sampling and OneDimensional) and (aCall.Info.OffsetArgument>=0) then begin
+   Coord:='('+Coord+'+float('+aCall.TextureOffsetText('int',0)+')/float('+Texture+'.get_width()))';
   end;
   if Variable.TextureType.Arrayed and not CubeImage then begin
    if Sampling then begin
@@ -637,7 +638,7 @@ begin
     Coord:=Coord+',uint(p0['+IntToStr(Variable.TextureType.CoordinateSize-1)+'])';
    end;
   end;
-  if aCall.Kind=TGUSLCallKind.Gather then begin
+  if aCall.Info.Kind=TGUSLCallKind.Gather then begin
    if Variable.TextureType.Shadow then begin
     Gather:=Texture+'.gather_compare('+Filter+','+Coord+',p1';
    end else begin
@@ -646,15 +647,15 @@ begin
    Invocation:='';
    for Index:=0 to 3 do begin
     Options:='';
-    if aCall.OffsetArgument>=0 then begin
-     Options:=','+GUSLTextureOffsetText(aCall,'int',Index);
+    if aCall.Info.OffsetArgument>=0 then begin
+     Options:=','+aCall.TextureOffsetText('int',Index);
     end else if (not Variable.TextureType.Shadow) and (Variable.TextureType.Shape in [TGUSLTextureShape.Texture2D,TGUSLTextureShape.Texture2DArray]) then begin
      Options:=',int2(0)';
     end;
     if not Variable.TextureType.Shadow then begin
-     Options:=Options+',component::'+copy('xyzw',aCall.GatherComponent+1,1);
+     Options:=Options+',component::'+copy('xyzw',aCall.Info.GatherComponent+1,1);
     end;
-    if aCall.Name<>'textureGatherOffsets' then begin
+    if aCall.Info.Name<>'textureGatherOffsets' then begin
      Invocation:=Gather+Options+')';
      break;
     end;
@@ -674,7 +675,7 @@ begin
   end else if Sampling then begin
    Argument:=1;
    if Variable.TextureType.Shadow then begin
-    if aCall.Projected then begin
+    if aCall.Info.Projected then begin
      Invocation:=Texture+'.sample_compare('+Filter+','+Coord+',p0.z/p0.w';
     end else begin
      Invocation:=Texture+'.sample_compare('+Filter+','+Coord+',p1';
@@ -684,13 +685,13 @@ begin
     Invocation:=Texture+'.sample('+Filter+','+Coord;
    end;
    Options:='p'+IntToStr(Argument);
-   if aCall.BiasArgument>=0 then begin
-    Options:='p'+IntToStr(aCall.BiasArgument-First);
+   if aCall.Info.BiasArgument>=0 then begin
+    Options:='p'+IntToStr(aCall.Info.BiasArgument-First);
    end;
-   if aCall.ZeroLod then begin
+   if aCall.Info.ZeroLod then begin
     Invocation:=Invocation+',level(0.0f)';
    end;
-   case aCall.Kind of
+   case aCall.Info.Kind of
     TGUSLCallKind.SampleLod:begin
      Invocation:=Invocation+',level('+Options+')';
     end;
@@ -703,37 +704,37 @@ begin
     else begin
     end;
    end;
-   if aCall.OffsetArgument>=0 then begin
-    Invocation:=Invocation+','+GUSLTextureOffsetText(aCall,'int',0);
+   if aCall.Info.OffsetArgument>=0 then begin
+    Invocation:=Invocation+','+aCall.TextureOffsetText('int',0);
    end;
    Invocation:=Invocation+')';
-  end else if aCall.Kind=TGUSLCallKind.ImageAtomic then begin
+  end else if aCall.Info.Kind=TGUSLCallKind.ImageAtomic then begin
    if CubeImage then begin
     fRequiredVersion:=max(fRequiredVersion,400);
    end;
    Options:=TypeName(Variable.VariableType);
-   if GUSLBuiltinAt(aCall.Builtin).Code=TGUSLBuiltinCode.AtomicCompareExchange then begin
+   if GUSLBuiltinAt(aCall.Info.Builtin).Code=TGUSLBuiltinCode.AtomicCompareExchange then begin
     Invocation:=Options+' expected='+Options+'(p1); while (!'+Texture+'.atomic_compare_exchange_weak('+Coord+',&expected,'+
                 Options+'(p2)) && expected.x==p1) {} return expected.x';
    end else begin
-    if GUSLBuiltinAt(aCall.Builtin).Code=TGUSLBuiltinCode.AtomicExchange then begin
+    if GUSLBuiltinAt(aCall.Info.Builtin).Code=TGUSLBuiltinCode.AtomicExchange then begin
      Invocation:='atomic_exchange';
     end else begin
-     Invocation:='atomic_fetch_'+LowerCase(copy(aCall.Name,12,MaxInt));
+     Invocation:='atomic_fetch_'+LowerCase(copy(aCall.Info.Name,12,MaxInt));
     end;
     Invocation:='return '+Texture+'.'+Invocation+'('+Coord+','+Options+'(p1)).x';
    end;
-  end else if aCall.Kind=TGUSLCallKind.ImageStore then begin
+  end else if aCall.Info.Kind=TGUSLCallKind.ImageStore then begin
    Invocation:=Texture+'.write(p1,'+Coord+')';
-  end else if (((aCall.Kind=TGUSLCallKind.TexelFetch) and not OneDimensional) and
+  end else if (((aCall.Info.Kind=TGUSLCallKind.TexelFetch) and not OneDimensional) and
                (Variable.TextureType.Shape<>TGUSLTextureShape.TextureBuffer)) or
-              ((aCall.Kind=TGUSLCallKind.ImageLoad) and Variable.TextureType.Multisampled) then begin
+              ((aCall.Info.Kind=TGUSLCallKind.ImageLoad) and Variable.TextureType.Multisampled) then begin
    Invocation:=Texture+'.read('+Coord+',uint(p1))';
   end else begin
    Invocation:=Texture+'.read('+Coord+')';
   end;
  end;
- if (not aCall.ExpressionType.IsVoid) and (aCall.Kind<>TGUSLCallKind.ImageAtomic) then begin
+ if (not aCall.ExpressionType.IsVoid) and (aCall.Info.Kind<>TGUSLCallKind.ImageAtomic) then begin
   Invocation:='return '+Invocation;
  end;
  Source:='inline '+TypeName(aCall.ExpressionType)+' '+Name+'('+Parameters+') { '+Invocation+'; }';
@@ -769,9 +770,9 @@ begin
 end;
 
 // The address of a subobject includes each enclosing array or matrix stride in bytes.
-function TGUSLMSLWriter.StorageAccess(const aExpression:TGUSLExpression;out aAccess:TGUSLMSLStorageAccess):boolean;
-var Subscript:TGUSLIndex;
-    Member:TGUSLMember;
+function TGUSLMSLWriter.StorageAccess(const aExpression:TGUSLOperand;out aAccess:TGUSLMSLStorageAccess):boolean;
+var Subscript:TGUSLOperand;
+    Member:TGUSLOperand;
     Variable:TGUSLVariable;
     TargetType:TGUSLType;
     Index,Stride:TGUSLInt32;
@@ -781,8 +782,8 @@ begin
 
  result:=false;
 
- if aExpression is TGUSLNameExpression then begin
-  Variable:=TGUSLNameExpression(aExpression).Variable;
+ if aExpression.Op=TGUSLIRValueOp.Symbol then begin
+  Variable:=aExpression.Variable;
   if (Variable.Kind<>TGUSLVariableKind.Buffer) or not Variable.DirectBlock then begin
    exit;
   end;
@@ -791,13 +792,13 @@ begin
   aAccess.Address:=NameOf(Variable);
   aAccess.Components:='';
   aAccess.ComponentStride:=0;
- end else if aExpression is TGUSLIndex then begin
-  Subscript:=TGUSLIndex(aExpression);
+ end else if aExpression.Op=TGUSLIRValueOp.Index then begin
+  Subscript:=aExpression;
   StridedColumn:=false;
 
   // The outermost index selects a buffer element. Inner indices select its columns or components.
-  if Subscript.Target is TGUSLNameExpression then begin
-   Variable:=TGUSLNameExpression(Subscript.Target).Variable;
+  if Subscript.Input(0).Op=TGUSLIRValueOp.Symbol then begin
+   Variable:=Subscript.Input(0).Variable;
    if (Variable.Kind=TGUSLVariableKind.Buffer) and (Variable.DescriptorLength<>0) then begin
     aAccess.Variable:=Variable;
     aAccess.ValueType:=Variable.VariableType;
@@ -818,7 +819,7 @@ begin
    aAccess.Components:='';
    Stride:=GUSLBlockStride(Variable.VariableType,Variable.BlockLayout);
   end else begin
-   if not StorageAccess(Subscript.Target,aAccess) then begin
+   if not StorageAccess(Subscript.Input(0),aAccess) then begin
     exit;
    end;
 
@@ -844,7 +845,7 @@ begin
   end;
 
   // A dynamic index into a swizzle must select the original component.
-  Offset:=Expression(Subscript.Index);
+  Offset:=Expression(Subscript.Input(1));
   if aAccess.Components<>'' then begin
    Components:='';
    for Index:=1 to length(aAccess.Components) do begin
@@ -861,37 +862,37 @@ begin
   if StridedColumn then begin
    aAccess.Components:=copy('xyzw',1,aAccess.ValueType.Size);
   end;
- end else if aExpression is TGUSLMember then begin
-  Member:=TGUSLMember(aExpression);
-  if not StorageAccess(Member.Target,aAccess) then begin
+ end else if aExpression.Op=TGUSLIRValueOp.Member then begin
+  Member:=aExpression;
+  if not StorageAccess(Member.Input(0),aAccess) then begin
    exit;
   end;
 
-  if Member.MemberIndex>=0 then begin
-   Offset:=IntToStr(GUSLBlockOffset(Member.Target.ExpressionType,Member.MemberIndex,aAccess.Variable.BlockLayout));
+  if Member.Data.MemberIndex>=0 then begin
+   Offset:=IntToStr(GUSLBlockOffset(Member.Input(0).ExpressionType,Member.Data.MemberIndex,aAccess.Variable.BlockLayout));
    aAccess.Address:='('+aAccess.Address+'+'+Offset+'u)';
-   aAccess.ValueType:=Member.Target.ExpressionType.StorageMemberType(Member.MemberIndex);
+   aAccess.ValueType:=Member.Input(0).ExpressionType.StorageMemberType(Member.Data.MemberIndex);
    aAccess.ComponentStride:=aAccess.ValueType.ScalarBytes;
   end else begin
    Components:=aAccess.Components;
    if Components='' then begin
     Components:='xyzw';
-    if Member.Target.ExpressionType.IsScalar then begin
+    if Member.Input(0).ExpressionType.IsScalar then begin
      Components:='xxxx';
     end;
    end;
 
    aAccess.Components:='';
-   for Index:=0 to Member.Count-1 do begin
-    aAccess.Components:=aAccess.Components+Components[Member.Swizzle[Index]+1];
+   for Index:=0 to Member.Data.ComponentCount-1 do begin
+    aAccess.Components:=aAccess.Components+Components[Member.Data.Swizzle[Index]+1];
    end;
 
-   if Member.Count=1 then begin
+   if Member.Data.ComponentCount=1 then begin
     Offset:=IntToStr((pos(aAccess.Components,'xyzw')-1)*aAccess.ComponentStride);
     aAccess.Address:='('+aAccess.Address+'+'+Offset+'u)';
     aAccess.Components:='';
    end;
-   aAccess.ValueType:=TGUSLType.Make(aAccess.ValueType.Base,Member.Count);
+   aAccess.ValueType:=TGUSLType.Make(aAccess.ValueType.Base,Member.Data.ComponentCount);
   end;
  end else begin
   exit;
@@ -962,27 +963,27 @@ begin
 end;
 
 // Keep subscript side effects inside the original expression and evaluate them once.
-function TGUSLMSLWriter.CaptureDestination(const aExpression:TGUSLExpression;var aSetup:TGUSLUTF8String):TGUSLUTF8String;
-var Subscript:TGUSLIndex;
-    Member:TGUSLMember;
+function TGUSLMSLWriter.CaptureDestination(const aExpression:TGUSLOperand;var aSetup:TGUSLUTF8String):TGUSLUTF8String;
+var Subscript:TGUSLOperand;
+    Member:TGUSLOperand;
     Component:TGUSLInt32;
     Temporary:TGUSLUTF8String;
 begin
- if aExpression is TGUSLIndex then begin
-  Subscript:=TGUSLIndex(aExpression);
-  result:=CaptureDestination(Subscript.Target,aSetup);
-  Temporary:=CallTemporary(Subscript.Index.ExpressionType);
-  aSetup:=aSetup+Temporary+'='+Expression(Subscript.Index)+',';
+ if aExpression.Op=TGUSLIRValueOp.Index then begin
+  Subscript:=aExpression;
+  result:=CaptureDestination(Subscript.Input(0),aSetup);
+  Temporary:=CallTemporary(Subscript.Input(1).ExpressionType);
+  aSetup:=aSetup+Temporary+'='+Expression(Subscript.Input(1))+',';
   result:=result+'['+Temporary+']';
- end else if aExpression is TGUSLMember then begin
-  Member:=TGUSLMember(aExpression);
-  result:=CaptureDestination(Member.Target,aSetup);
-  if Member.MemberIndex>=0 then begin
-   result:=result+'.m_'+Member.Name;
-  end else if Member.Target.ExpressionType.IsVector then begin
+ end else if aExpression.Op=TGUSLIRValueOp.Member then begin
+  Member:=aExpression;
+  result:=CaptureDestination(Member.Input(0),aSetup);
+  if Member.Data.MemberIndex>=0 then begin
+   result:=result+'.m_'+Member.Data.Name;
+  end else if Member.Input(0).ExpressionType.IsVector then begin
    result:=result+'.';
-   for Component:=0 to Member.Count-1 do begin
-    result:=result+Copy('xyzw',Member.Swizzle[Component]+1,1);
+   for Component:=0 to Member.Data.ComponentCount-1 do begin
+    result:=result+Copy('xyzw',Member.Data.Swizzle[Component]+1,1);
    end;
   end;
  end else begin
@@ -990,7 +991,7 @@ begin
  end;
 end;
 
-function TGUSLMSLWriter.Call(const aCall:TGUSLCall):TGUSLUTF8String;
+function TGUSLMSLWriter.Call(const aCall:TGUSLOperand):TGUSLUTF8String;
 // Target names in enumeration order.
 const Names:array[TGUSLBuiltinCode.Sin..TGUSLBuiltinCode.BooleanMix] of TGUSLUTF8String=
        (
@@ -1094,13 +1095,13 @@ var Index:TGUSLInt32;
     Setup,CopyBack,Destination,ReturnValue:TGUSLUTF8String;
     Access:TGUSLMSLStorageAccess;
     Code:TGUSLBuiltinCode;
-    Target:TGUSLExpression;
+    Target:TGUSLOperand;
     Variable:TGUSLVariable;
     Atomic:Boolean;
 begin
 
- if (((aCall.Kind=TGUSLCallKind.Construct) and aCall.ExpressionType.Matrix) and (aCall.ExpressionType.ArrayLength=0)) and
-    ((length(aCall.Arguments)=1) and aCall.Arguments[0].ExpressionType.Matrix) then begin
+ if (((aCall.Info.Kind=TGUSLCallKind.Construct) and aCall.ExpressionType.Matrix) and (aCall.ExpressionType.ArrayLength=0)) and
+    ((aCall.ArgumentCount=1) and aCall.Arguments[0].ExpressionType.Matrix) then begin
   Argument:=Expression(aCall.Arguments[0]);
   Name:=TypeName(aCall.ExpressionType);
   SourceType:=TypeName(aCall.Arguments[0].ExpressionType);
@@ -1118,28 +1119,28 @@ begin
   end;
   exit;
  end;
- if aCall.Kind=TGUSLCallKind.ArrayLength then begin
-  Variable:=aCall.LengthBuffer;
+ if aCall.Info.Kind=TGUSLCallKind.ArrayLength then begin
+  Variable:=aCall.Info.LengthBuffer;
   if Variable.DescriptorLength<>0 then begin
-   result:='int('+ResourcePrefix(TGUSLMember(aCall.Arguments[0]).Target)+'gusl_length)';
+   result:='int('+ResourcePrefix(aCall.Arguments[0].Input(0))+'gusl_length)';
   end else begin
    result:='int(ctx.gusl_bufferLengths['+IntToStr(Variable.Binding)+'])';
   end;
   exit;
- end else if aCall.Kind=TGUSLCallKind.Interpolate then begin
-  result:='ctx.inputs->'+StageField(aCall.Interpolant);
-  if aCall.Name='interpolateAtCentroid' then begin
+ end else if aCall.Info.Kind=TGUSLCallKind.Interpolate then begin
+  result:='ctx.inputs->'+StageField(aCall.Info.Interpolant);
+  if aCall.Info.Name='interpolateAtCentroid' then begin
    result:=result+'.interpolate_at_centroid()';
-  end else if aCall.Name='interpolateAtSample' then begin
+  end else if aCall.Info.Name='interpolateAtSample' then begin
    result:=result+'.interpolate_at_sample(uint('+Expression(aCall.Arguments[1])+'))';
   end else begin
    result:=result+'.interpolate_at_offset('+Expression(aCall.Arguments[1])+'+float2(0.5f))';
   end;
   exit;
- end else if aCall.Kind in [TGUSLCallKind.Sample..TGUSLCallKind.ImageAtomic] then begin
+ end else if aCall.Info.Kind in [TGUSLCallKind.Sample..TGUSLCallKind.ImageAtomic] then begin
   result:=TextureCall(aCall);
   exit;
- end else if aCall.Kind=TGUSLCallKind.RayOperation then begin
+ end else if aCall.Info.Kind=TGUSLCallKind.RayOperation then begin
   result:=RayCall(aCall);
   exit;
  end;
@@ -1149,13 +1150,13 @@ begin
  Atomic:=false;
  Code:=TGUSLBuiltinCode.Sin;
 
- case aCall.Kind of
+ case aCall.Info.Kind of
   TGUSLCallKind.Function_:begin
-   Name:=aCall.Callee.EmitName;
+   Name:=aCall.Info.Callee.EmitName;
    Arguments:='ctx';
   end;
   TGUSLCallKind.Builtin:begin
-   Code:=GUSLBuiltinAt(aCall.Builtin).Code;
+   Code:=GUSLBuiltinAt(aCall.Info.Builtin).Code;
    Name:=Names[Code];
    Atomic:=Code in [TGUSLBuiltinCode.AtomicAdd..TGUSLBuiltinCode.AtomicCompareExchange];
 
@@ -1177,7 +1178,7 @@ begin
      fUsesBallot:=true;
      Arguments:='ctx.gusl_lane';
      SourceType:=TypeName(aCall.ExpressionType);
-     Name:='gusl_'+aCall.Name+'_'+SourceType;
+     Name:='gusl_'+aCall.Info.Name+'_'+SourceType;
      case Code of
       TGUSLBuiltinCode.SubgroupInclusiveMin,TGUSLBuiltinCode.SubgroupExclusiveMin:begin
        if aCall.ExpressionType.IsInteger then begin
@@ -1276,7 +1277,7 @@ begin
     end;
     TGUSLBuiltinCode.DFDXFine..TGUSLBuiltinCode.FWidthCoarse:begin
      SourceType:=TypeName(aCall.ExpressionType);
-     Name:='gusl_'+aCall.Name;
+     Name:='gusl_'+aCall.Info.Name;
      Argument:=SourceType+' dx=quad_shuffle_xor(v,1)-v; dx=quad_shuffle_xor(p.x,1)>p.x ? dx : -dx; ';
      Arguments:=SourceType+' dy=quad_shuffle_xor(v,2)-v; dy=quad_shuffle_xor(p.y,2)>p.y ? dy : -dy; ';
      if Code in [TGUSLBuiltinCode.DFDXFine,TGUSLBuiltinCode.DFDXCoarse] then begin
@@ -1319,7 +1320,7 @@ begin
      exit;
     end;
     TGUSLBuiltinCode.CoopMatMulI8:begin
-     raise EGUSLError.CreateAt(aCall.Position,'Metal has no signed Int8 cooperative matrix instruction',aCall.Module);
+     raise EGUSLError.CreateAt(TGUSLIRSource(aCall).Position,'Metal has no signed Int8 cooperative matrix instruction',TGUSLIRSource(aCall).Module);
     end;
     TGUSLBuiltinCode.SIMDMatMulHalf8x8:begin
      result:=Name+'(&'+Expression(aCall.Arguments[0],true)+',&'+Expression(aCall.Arguments[1],true)+',&'+Expression(aCall.Arguments[2],true)+','+
@@ -1336,20 +1337,20 @@ begin
  end;
 
  // Pass array addresses to the Metal atomic functions and retain ordinary GUSL value semantics elsewhere.
- for Index:=0 to length(aCall.Arguments)-1 do begin
+ for Index:=0 to aCall.ArgumentCount-1 do begin
 
-  if GUSLCallArgumentMode(aCall,Index)<>TGUSLParameterMode.Input then begin
+  if aCall.ArgumentMode(Index)<>TGUSLParameterMode.Input then begin
    Argument:=CallTemporary(aCall.Arguments[Index].ExpressionType);
 
    if StorageAccess(aCall.Arguments[Index],Access) then begin
     Setup:=Setup+CaptureStorage(Access);
-    if GUSLCallArgumentMode(aCall,Index)=TGUSLParameterMode.InputOutput then begin
+    if aCall.ArgumentMode(Index)=TGUSLParameterMode.InputOutput then begin
      Setup:=Setup+Argument+'='+StorageValue(Access,aCall.Arguments[Index].ExpressionType)+',';
     end;
     CopyBack:=CopyBack+','+StorageValue(Access,aCall.Arguments[Index].ExpressionType,Argument);
    end else begin
     Destination:=CaptureDestination(aCall.Arguments[Index],Setup);
-    if GUSLCallArgumentMode(aCall,Index)=TGUSLParameterMode.InputOutput then begin
+    if aCall.ArgumentMode(Index)=TGUSLParameterMode.InputOutput then begin
      Setup:=Setup+Argument+'='+Destination+',';
     end;
     CopyBack:=CopyBack+','+Destination+'='+Argument;
@@ -1362,15 +1363,15 @@ begin
 
    Target:=aCall.Arguments[0];
 
-   while (Target is TGUSLMember) or (Target is TGUSLIndex) do begin
-    if Target is TGUSLMember then begin
-     Target:=TGUSLMember(Target).Target;
+   while (Target.Op=TGUSLIRValueOp.Member) or (Target.Op=TGUSLIRValueOp.Index) do begin
+    if Target.Op=TGUSLIRValueOp.Member then begin
+     Target:=Target.Input(0);
     end else begin
-     Target:=TGUSLIndex(Target).Target;
+     Target:=Target.Input(0);
     end;
    end;
 
-   Variable:=TGUSLNameExpression(Target).Variable;
+   Variable:=Target.Variable;
    SourceType:=AddressSpace(Variable)+'atomic_'+TypeName(aCall.Arguments[0].ExpressionType);
    if aCall.Arguments[0].ExpressionType.ScalarBytes=8 then begin
     if Code=TGUSLBuiltinCode.AtomicMin then begin
@@ -1388,7 +1389,7 @@ begin
   end;
 
   Arguments:=Arguments+Argument;
-  if (aCall.Kind=TGUSLCallKind.Function_) and (aCall.Arguments[Index].ExpressionType.Base=TGUSLBase.RayQuery) then begin
+  if (aCall.Info.Kind=TGUSLCallKind.Function_) and (aCall.Arguments[Index].ExpressionType.Base=TGUSLBase.RayQuery) then begin
    Arguments:=Arguments+',gusl_flags_'+Argument;
   end;
 
@@ -1398,7 +1399,7 @@ begin
   Arguments:=Arguments+',memory_order_relaxed';
  end;
 
- if (aCall.Kind=TGUSLCallKind.Construct) and (aCall.ExpressionType.IsStruct or (aCall.ArrayLength>0)) then begin
+ if (aCall.Info.Kind=TGUSLCallKind.Construct) and (aCall.ExpressionType.IsStruct or (aCall.Info.ArrayLength>0)) then begin
   result:=Name+'{'+Arguments+'}';
  end else begin
   result:=Name+'('+Arguments+')';
@@ -1415,15 +1416,15 @@ begin
 end;
 
 // Translate a typed shader expression into the target representation.
-function TGUSLMSLWriter.Expression(const aExpression:TGUSLExpression;const aTarget:Boolean):TGUSLUTF8String;
-var Literal:TGUSLLiteral;
+function TGUSLMSLWriter.Expression(const aExpression:TGUSLOperand;const aTarget:Boolean):TGUSLUTF8String;
+var Literal:TGUSLOperand;
     Variable:TGUSLVariable;
-    Member:TGUSLMember;
+    Member:TGUSLOperand;
     Index:TGUSLInt32;
     Swizzle,Setup,PreviousValue,Value,Operand:TGUSLUTF8String;
     Access:TGUSLMSLStorageAccess;
-    Assignment:TGUSLAssignment;
-    Unary:TGUSLUnary;
+    Assignment:TGUSLOperand;
+    Unary:TGUSLOperand;
 // Metal spellings of the assignment operators.
 const Assignments:array[TGUSLAssignmentOperator] of TGUSLUTF8String=
        (
@@ -1454,38 +1455,38 @@ begin
   exit;
  end;
 
- Variable:=GUSLResourceVariable(aExpression);
+ Variable:=aExpression.ResourceVariable;
  if assigned(Variable) and (Variable.Kind=TGUSLVariableKind.UniformBuffer) and
-    ((aExpression is TGUSLNameExpression) or (Variable.DescriptorLength<>0)) then begin
+    ((aExpression.Op=TGUSLIRValueOp.Symbol) or (Variable.DescriptorLength<>0)) then begin
   result:='gusl_uniform'+IntToStr(Variable.Binding)+'('+ResourcePrefix(aExpression)+'v_'+Variable.Name+')';
   exit;
  end;
- if aExpression is TGUSLLiteral then begin
+ if aExpression.Op=TGUSLIRValueOp.Literal then begin
 
-  Literal:=TGUSLLiteral(aExpression);
+  Literal:=aExpression;
 
   // Preserve the GUSL literal type in the spelling of the Metal constant.
-  case Literal.Kind of
+  case Literal.Data.LiteralKind of
    TGUSLLiteralKind.Int:begin
-    result:=TGUSLUTF8String(IntToStr(Literal.IntValue));
-    if Literal.IntValue<0 then begin
+    result:=TGUSLUTF8String(IntToStr(Literal.Data.IntegerValue));
+    if Literal.Data.IntegerValue<0 then begin
      result:='('+result+')';
     end;
    end;
    TGUSLLiteralKind.UInt:begin
-    result:=TGUSLUTF8String(IntToStr(Literal.IntValue))+'u';
+    result:=TGUSLUTF8String(IntToStr(Literal.Data.IntegerValue))+'u';
    end;
    TGUSLLiteralKind.Int64_:begin
-    result:=IntToStr(Literal.IntValue)+'l';
+    result:=IntToStr(Literal.Data.IntegerValue)+'l';
    end;
    TGUSLLiteralKind.UInt64_:begin
-    result:=UIntToStr(TGUSLUInt64(Literal.IntValue))+'ul';
+    result:=UIntToStr(TGUSLUInt64(Literal.Data.IntegerValue))+'ul';
    end;
    TGUSLLiteralKind.Float:begin
-    result:=GUSLFloatText(Literal.FloatValue)+'f';
+    result:=GUSLFloatText(Literal.Data.FloatValue)+'f';
    end;
    else begin
-    if Literal.BoolValue then begin
+    if Literal.Data.BoolValue then begin
      result:='true';
     end else begin
      result:='false';
@@ -1493,27 +1494,27 @@ begin
    end;
   end;
 
- end else if aExpression is TGUSLNameExpression then begin
-  Variable:=TGUSLNameExpression(aExpression).Variable;
+ end else if aExpression.Op=TGUSLIRValueOp.Symbol then begin
+  Variable:=aExpression.Variable;
   result:=NameOf(Variable);
   if (Variable.Kind=TGUSLVariableKind.Shared) and not Variable.IsArray then begin
    result:=result+'[0]';
   end;
- end else if aExpression is TGUSLUnary then begin
-  Unary:=TGUSLUnary(aExpression);
-  if (Unary.Operator_ in [TGUSLUnaryOperator.PreIncrement..TGUSLUnaryOperator.PostDecrement]) and
-     StorageAccess(Unary.Operand,Access) then begin
+ end else if aExpression.Op=TGUSLIRValueOp.Unary then begin
+  Unary:=aExpression;
+  if (Unary.Data.UnaryOperator in [TGUSLUnaryOperator.PreIncrement..TGUSLUnaryOperator.PostDecrement]) and
+     StorageAccess(Unary.Input(0),Access) then begin
    Setup:=CaptureStorage(Access);
    Value:=CallTemporary(aExpression.ExpressionType);
    Setup:=Setup+Value+'='+StorageValue(Access,aExpression.ExpressionType)+',';
-   if Unary.Operator_ in [TGUSLUnaryOperator.PostIncrement,TGUSLUnaryOperator.PostDecrement] then begin
+   if Unary.Data.UnaryOperator in [TGUSLUnaryOperator.PostIncrement,TGUSLUnaryOperator.PostDecrement] then begin
     PreviousValue:=CallTemporary(aExpression.ExpressionType);
     Setup:=Setup+PreviousValue+'='+Value+',';
    end else begin
     PreviousValue:=Value;
    end;
 
-   if Unary.Operator_ in [TGUSLUnaryOperator.PreIncrement,TGUSLUnaryOperator.PostIncrement] then begin
+   if Unary.Data.UnaryOperator in [TGUSLUnaryOperator.PreIncrement,TGUSLUnaryOperator.PostIncrement] then begin
     Setup:=Setup+'++'+Value+',';
    end else begin
     Setup:=Setup+'--'+Value+',';
@@ -1522,68 +1523,68 @@ begin
    exit;
   end;
 
-  case TGUSLUnary(aExpression).Operator_ of
+  case aExpression.Data.UnaryOperator of
    TGUSLUnaryOperator.Negate:begin
-    result:='(-'+Expression(TGUSLUnary(aExpression).Operand)+')';
+    result:='(-'+Expression(aExpression.Input(0))+')';
    end;
    TGUSLUnaryOperator.Plus:begin
-    result:='(+'+Expression(TGUSLUnary(aExpression).Operand)+')';
+    result:='(+'+Expression(aExpression.Input(0))+')';
    end;
    TGUSLUnaryOperator.Invert:begin
-    result:='(!'+Expression(TGUSLUnary(aExpression).Operand)+')';
+    result:='(!'+Expression(aExpression.Input(0))+')';
    end;
    TGUSLUnaryOperator.BitNot:begin
-    result:='(~'+Expression(TGUSLUnary(aExpression).Operand)+')';
+    result:='(~'+Expression(aExpression.Input(0))+')';
    end;
    TGUSLUnaryOperator.PreIncrement:begin
-    result:='(++'+Expression(TGUSLUnary(aExpression).Operand)+')';
+    result:='(++'+Expression(aExpression.Input(0))+')';
    end;
    TGUSLUnaryOperator.PreDecrement:begin
-    result:='(--'+Expression(TGUSLUnary(aExpression).Operand)+')';
+    result:='(--'+Expression(aExpression.Input(0))+')';
    end;
    TGUSLUnaryOperator.PostIncrement:begin
-    result:='('+Expression(TGUSLUnary(aExpression).Operand)+'++)';
+    result:='('+Expression(aExpression.Input(0))+'++)';
    end;
    else begin
-    result:='('+Expression(TGUSLUnary(aExpression).Operand)+'--)';
+    result:='('+Expression(aExpression.Input(0))+'--)';
    end;
   end;
- end else if aExpression is TGUSLBinary then begin
-  result:=Binary(TGUSLBinary(aExpression));
- end else if aExpression is TGUSLConditional then begin
+ end else if aExpression.Op=TGUSLIRValueOp.Binary then begin
+  result:=Binary(aExpression);
+ end else if aExpression.Op in [TGUSLIRValueOp.Select,TGUSLIRValueOp.Phi] then begin
 
   // Metal uses select for vector conditions and the conditional operator for scalars.
-  if TGUSLConditional(aExpression).Condition.ExpressionType.Size>1 then begin
-   result:='select('+Expression(TGUSLConditional(aExpression).IfFalse)+','+Expression(TGUSLConditional(aExpression).IfTrue)+','+
-           Expression(TGUSLConditional(aExpression).Condition)+')';
+  if aExpression.Input(0).ExpressionType.Size>1 then begin
+   result:='select('+Expression(aExpression.Input(2))+','+Expression(aExpression.Input(1))+','+
+           Expression(aExpression.Input(0))+')';
   end else begin
-   result:='('+Expression(TGUSLConditional(aExpression).Condition)+'?'+Expression(TGUSLConditional(aExpression).IfTrue)+':'+
-           Expression(TGUSLConditional(aExpression).IfFalse)+')';
+   result:='('+Expression(aExpression.Input(0))+'?'+Expression(aExpression.Input(1))+':'+
+           Expression(aExpression.Input(2))+')';
   end;
- end else if aExpression is TGUSLAssignment then begin
+ end else if aExpression.Op=TGUSLIRValueOp.Store then begin
 
-  Assignment:=TGUSLAssignment(aExpression);
-  if StorageAccess(Assignment.Target,Access) then begin
+  Assignment:=aExpression;
+  if StorageAccess(Assignment.Input(0),Access) then begin
    Setup:=CaptureStorage(Access);
    Value:=CallTemporary(aExpression.ExpressionType);
-   Operand:=Expression(Assignment.Value);
-   if Assignment.Operator_<>TGUSLAssignmentOperator.Assign then begin
+   Operand:=Expression(Assignment.Input(1));
+   if Assignment.Data.StoreOperator<>TGUSLAssignmentOperator.Assign then begin
     Setup:=Setup+Value+'='+StorageValue(Access,aExpression.ExpressionType)+',';
    end;
 
    // Integer division and matrix multiplication have GUSL-specific value semantics.
-   if Assignment.Operator_=TGUSLAssignmentOperator.Modulo then begin
+   if Assignment.Data.StoreOperator=TGUSLAssignmentOperator.Modulo then begin
     if aExpression.ExpressionType.IsFloatLike then begin
      Setup:=Setup+Value+'=gusl_mod('+Value+','+Operand+'),';
     end else begin
      Setup:=Setup+Value+'=gusl_imod('+Value+','+Operand+'),';
     end;
-   end else if (Assignment.Operator_=TGUSLAssignmentOperator.Divide) and aExpression.ExpressionType.IsInteger then begin
+   end else if (Assignment.Data.StoreOperator=TGUSLAssignmentOperator.Divide) and aExpression.ExpressionType.IsInteger then begin
     Setup:=Setup+Value+'=gusl_idiv<'+TypeName(aExpression.ExpressionType.ScalarType)+'>('+Value+','+Operand+'),';
-   end else if (Assignment.Operator_=TGUSLAssignmentOperator.Multiply) and aExpression.ExpressionType.Matrix then begin
+   end else if (Assignment.Data.StoreOperator=TGUSLAssignmentOperator.Multiply) and aExpression.ExpressionType.Matrix then begin
     Setup:=Setup+Value+'=('+Value+'*'+Operand+'),';
    end else begin
-    Setup:=Setup+Value+Assignments[Assignment.Operator_]+Operand+',';
+    Setup:=Setup+Value+Assignments[Assignment.Data.StoreOperator]+Operand+',';
    end;
 
    result:='('+Setup+StorageValue(Access,aExpression.ExpressionType,Value)+','+Value+')';
@@ -1591,30 +1592,30 @@ begin
   end;
 
   // Floating-point remainder assignments need the GUSL helper.
-  if TGUSLAssignment(aExpression).Operator_=TGUSLAssignmentOperator.Modulo then begin
+  if aExpression.Data.StoreOperator=TGUSLAssignmentOperator.Modulo then begin
    if aExpression.ExpressionType.IsFloatLike then begin
-    result:='('+Expression(TGUSLAssignment(aExpression).Target,true)+'=gusl_mod('+Expression(TGUSLAssignment(aExpression).Target)+','+
-            Expression(TGUSLAssignment(aExpression).Value)+'))';
+    result:='('+Expression(aExpression.Input(0),true)+'=gusl_mod('+Expression(aExpression.Input(0))+','+
+            Expression(aExpression.Input(1))+'))';
    end else begin
-    result:='('+Expression(TGUSLAssignment(aExpression).Target,true)+'=gusl_imod('+Expression(TGUSLAssignment(aExpression).Target)+','+
-            Expression(TGUSLAssignment(aExpression).Value)+'))';
+    result:='('+Expression(aExpression.Input(0),true)+'=gusl_imod('+Expression(aExpression.Input(0))+','+
+            Expression(aExpression.Input(1))+'))';
    end;
-  end else if (TGUSLAssignment(aExpression).Operator_=TGUSLAssignmentOperator.Divide) and (aExpression.ExpressionType.IsInteger) then begin
-   result:='('+Expression(Assignment.Target,true)+'=gusl_idiv<'+TypeName(aExpression.ExpressionType.ScalarType)+'>('+
-           Expression(Assignment.Target)+','+Expression(Assignment.Value)+'))';
-  end else if (TGUSLAssignment(aExpression).Operator_=TGUSLAssignmentOperator.Multiply) and aExpression.ExpressionType.Matrix then begin
-   result:='gusl_matrix_mul_assign('+Expression(Assignment.Target,true)+','+Expression(Assignment.Value)+')';
+  end else if (aExpression.Data.StoreOperator=TGUSLAssignmentOperator.Divide) and (aExpression.ExpressionType.IsInteger) then begin
+   result:='('+Expression(Assignment.Input(0),true)+'=gusl_idiv<'+TypeName(aExpression.ExpressionType.ScalarType)+'>('+
+           Expression(Assignment.Input(0))+','+Expression(Assignment.Input(1))+'))';
+  end else if (aExpression.Data.StoreOperator=TGUSLAssignmentOperator.Multiply) and aExpression.ExpressionType.Matrix then begin
+   result:='gusl_matrix_mul_assign('+Expression(Assignment.Input(0),true)+','+Expression(Assignment.Input(1))+')';
   end else begin
-   result:='('+Expression(TGUSLAssignment(aExpression).Target,true)+Assignments[TGUSLAssignment(aExpression).Operator_]+
-           Expression(TGUSLAssignment(aExpression).Value)+')';
+   result:='('+Expression(aExpression.Input(0),true)+Assignments[aExpression.Data.StoreOperator]+
+           Expression(aExpression.Input(1))+')';
   end;
- end else if aExpression is TGUSLMember then begin
+ end else if aExpression.Op=TGUSLIRValueOp.Member then begin
 
-  Member:=TGUSLMember(aExpression);
+  Member:=aExpression;
 
-  if Member.MemberIndex>=0 then begin
+  if Member.Data.MemberIndex>=0 then begin
 
-   result:=Expression(Member.Target,true)+'.m_'+Member.Name;
+   result:=Expression(Member.Input(0),true)+'.m_'+Member.Data.Name;
 
    if ((not aTarget) and ((Member.ExpressionType.ArrayLength=0) and (Member.ExpressionType.Size=3))) and
       not Member.ExpressionType.Matrix then begin
@@ -1627,26 +1628,26 @@ begin
 
   Swizzle:='';
 
-  for Index:=0 to Member.Count-1 do begin
-   Swizzle:=Swizzle+TGUSLUTF8String(Copy('xyzw',Member.Swizzle[Index]+1,1));
+  for Index:=0 to Member.Data.ComponentCount-1 do begin
+   Swizzle:=Swizzle+TGUSLUTF8String(Copy('xyzw',Member.Data.Swizzle[Index]+1,1));
   end;
 
-  if Member.Target.ExpressionType.IsScalar then begin
-   result:=TypeName(Member.ExpressionType)+'('+Expression(Member.Target)+')';
+  if Member.Input(0).ExpressionType.IsScalar then begin
+   result:=TypeName(Member.ExpressionType)+'('+Expression(Member.Input(0))+')';
   end else begin
-   result:=Expression(Member.Target,aTarget)+'.'+Swizzle;
+   result:=Expression(Member.Input(0),aTarget)+'.'+Swizzle;
   end;
 
- end else if aExpression is TGUSLIndex then begin
-  result:=Expression(TGUSLIndex(aExpression).Target,aTarget)+'['+Expression(TGUSLIndex(aExpression).Index)+']';
+ end else if aExpression.Op=TGUSLIRValueOp.Index then begin
+  result:=Expression(aExpression.Input(0),aTarget)+'['+Expression(aExpression.Input(1))+']';
 
-  if (not aTarget) and TGUSLIndex(aExpression).Target.ExpressionType.IsStorageOnly then begin
+  if (not aTarget) and aExpression.Input(0).ExpressionType.IsStorageOnly then begin
    result:=TypeName(aExpression.ExpressionType)+'('+result+')';
   end;
- end else if aExpression is TGUSLCall then begin
-  result:=Call(TGUSLCall(aExpression));
- end else if aExpression is TGUSLConvert then begin
-  result:=TypeName(aExpression.ExpressionType)+'('+Expression(TGUSLConvert(aExpression).Value)+')';
+ end else if aExpression.Op=TGUSLIRValueOp.Call then begin
+  result:=Call(aExpression);
+ end else if aExpression.Op=TGUSLIRValueOp.Convert then begin
+  result:=TypeName(aExpression.ExpressionType)+'('+Expression(aExpression.Input(0))+')';
  end else begin
   result:='';
  end;
@@ -1654,6 +1655,43 @@ begin
 end;
 
 // Emit the shader statement and its control flow.
+// Leaf instructions reached through the structured module control flow.
+procedure TGUSLMSLWriter.WriteIRStatement(const aRegion:TGUSLIRRegion);
+var Index:TGUSLInt32;
+    Variable:TGUSLVariable;
+    Value:TGUSLOperand;
+    Text:TGUSLUTF8String;
+begin
+ case aRegion.Op of
+  TGUSLIRRegionOp.Declare:begin
+   for Index:=0 to length(aRegion.Variables)-1 do begin
+    Variable:=aRegion.Variables[Index];
+    Value:=fIRModule.ValueRef(aRegion.Inputs[Index]);
+    if Variable.VariableType.Base=TGUSLBase.RayQuery then begin
+     Line('uint gusl_flags_'+NameOf(Variable)+'=0u;');
+    end;
+    Text:=TypeName(Variable.VariableType)+' '+NameOf(Variable);
+    if Value.Valid then begin
+     Text:=Text+'='+Expression(Value);
+    end else begin
+     Text:=Text+'{}';
+    end;
+    Line(Text+';');
+   end;
+  end;
+  TGUSLIRRegionOp.Discard:begin
+   Line('discard_fragment();');
+   if fReturnType.IsVoid then begin
+    Line('return;');
+   end else begin
+    Line('return {};');
+   end;
+  end;
+  else begin
+  end;
+ end;
+end;
+
 procedure TGUSLMSLWriter.Statement(const aStatement:TGUSLStatement);
 var Index:TGUSLInt32;
     Arm:TGUSLSwitchArm;
@@ -2256,7 +2294,7 @@ begin
  if assigned(fIR) then begin
   GUSLWriteIRBody(fIR,fProgram,Line,TypeName,NameOf,IRDivision);
  end else if assigned(fIRModule) then begin
-  GUSLWriteIRRegions(fIRModule,fIRModule.FunctionRoot(aFunction.Number),fIndent,Line,Expression,Statement,NameOf);
+  GUSLWriteIRRegions(fIRModule,aFunction.Number,fIndent,Line,Expression,WriteIRStatement,NameOf,TypeName);
  end else begin
   Statement(aFunction.Body);
  end;
@@ -2554,6 +2592,7 @@ end;
 // Write the Metal entry point and bind its arguments.
 procedure TGUSLMSLWriter.WriteEntry;
 var Index,VariableIndex,SharedIndex:TGUSLInt32;
+    Initializer:TGUSLOperand;
     Variable:TGUSLVariable;
     Builtin:TGUSLBuiltinVariable;
     Size,Name,Parameter,Qualifier,ReturnType:TGUSLUTF8String;
@@ -2854,8 +2893,9 @@ begin
  for Index:=0 to length(fProgram.Constants)-1 do begin
   for VariableIndex:=0 to length(fProgram.Constants[Index].Variables)-1 do begin
    Variable:=fProgram.Constants[Index].Variables[VariableIndex];
-   if assigned(fProgram.Constants[Index].Initializers[VariableIndex]) then begin
-    Line(NameOf(Variable)+' = '+Expression(fProgram.Constants[Index].Initializers[VariableIndex])+';');
+   Initializer:=GUSLInitializer(fProgram,fIRModule,Index,VariableIndex);
+   if Initializer.Valid then begin
+    Line(NameOf(Variable)+' = '+Expression(Initializer)+';');
    end;
   end;
  end;
@@ -2911,7 +2951,7 @@ begin
  if assigned(fIRModule) then begin
   fIRModule.NameFunctions;
  end else begin
-  GUSLNameFunctions(fProgram);
+  GUSLNameFunctions(fProgram,not assigned(fIR));
  end;
  GUSLLayoutProgram(fProgram,TGUSLTarget.Metal);
 

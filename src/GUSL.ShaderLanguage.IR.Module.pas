@@ -56,11 +56,8 @@ type TGUSLIRValueOp=(
      // Checked overload, address and sampling information needed by the target selectors.
      TGUSLIRCallInfo=record
       Name:TGUSLUTF8String;
-      TypeArgument:TGUSLUTF8String;
       ArrayLength:TGUSLInt32;
-      InnerLengths:TGUSLInt32DynamicArray;
       AddressElement:TGUSLType;
-      ArgumentNames:TGUSLArgumentNames;
       SPIRVOperandKinds:TGUSLUTF8String;
       SamplingPair:TGUSLInt32;
       OffsetArgument:TGUSLInt32;
@@ -83,6 +80,7 @@ type TGUSLIRValueOp=(
      TGUSLIRSource=record
       Position:TGUSLPosition;
       Module:TGUSLUTF8String;
+      class operator Implicit(const aNode:TGUSLNode):TGUSLIRSource;
      end;
 
      // Each value has an ID, a type and the operands required by its opcode.
@@ -90,7 +88,6 @@ type TGUSLIRValueOp=(
       Op:TGUSLIRValueOp;
       Source:TGUSLIRSource;
       ValueType:TGUSLType;
-      Assignable:boolean;
       Inputs:TGUSLInt32DynamicArray;
       Name:TGUSLUTF8String;
       Variable:TGUSLVariable;
@@ -116,7 +113,6 @@ type TGUSLIRValueOp=(
 
      // One switch label. Its region remains in source order for fall-through.
      TGUSLIRCase=record
-      EndPosition:TGUSLPosition;
       Value:TGUSLInt64;
       IsDefault:boolean;
      end;
@@ -131,8 +127,10 @@ type TGUSLIRValueOp=(
       Children:TGUSLInt32DynamicArray;
       Cases:TGUSLIRCases;
       Variables:TGUSLVariables;
-      TypeName:TGUSLUTF8String;
-      IsConst:boolean;
+      Definitions:TGUSLInt32DynamicArray;
+      EntryBlock:TGUSLInt32;
+      ExitBlock:TGUSLInt32;
+      LoopHead:TGUSLInt32;
       TestAfterBody:boolean;
       ForLoop:boolean;
      end;
@@ -142,6 +140,7 @@ type TGUSLIRValueOp=(
      // Basic block with ordered effects, incoming edges and structured branch targets.
      TGUSLIRFlowBlock=record
       Parents:TGUSLIRList;
+      Phis:TGUSLIRList;
       Statements:TGUSLIRList;
       Step:TGUSLInt32;
       Target:TGUSLInt32;
@@ -155,7 +154,7 @@ type TGUSLIRValueOp=(
 
      TGUSLIRFlowBlocks=array of TGUSLIRFlowBlock;
 
-     // A local definition, its incoming versions at a join and its storage after coalescing.
+     // A local definition and its incoming values. Trivial phis alias their sole value.
      TGUSLIRLocalVersion=record
       Local:TGUSLInt32;
       Variable:TGUSLVariable;
@@ -179,6 +178,39 @@ type TGUSLIRValueOp=(
 
      TGUSLIRFlowGraphs=array of TGUSLIRFlowGraph;
 
+     TGUSLIRModule=class;
+
+     // Read-only instruction selector input. A module operand is identified by its SSA value ID.
+     TGUSLOperand=record
+      private
+       fSyntax:TGUSLExpression;
+       fModule:TGUSLIRModule;
+       fID:TGUSLInt32;
+       function GetArgument(const aIndex:TGUSLInt32):TGUSLOperand;
+      public
+       class operator Implicit(const aSyntax:TGUSLExpression):TGUSLOperand;
+       class operator Implicit(const aOperand:TGUSLOperand):TGUSLIRSource;
+       class operator Equal(const aLeft,aRight:TGUSLOperand):boolean;
+       class operator NotEqual(const aLeft,aRight:TGUSLOperand):boolean;
+       function Valid:boolean;
+       function Op:TGUSLIRValueOp;
+       function Data:TGUSLIRValue;
+       function Info:TGUSLIRCallInfo;
+       function Input(const aIndex:TGUSLInt32):TGUSLOperand;
+       function ExpressionType:TGUSLType;
+       function Variable:TGUSLVariable;
+       function LocalVersion:TGUSLInt32;
+       function ArgumentCount:TGUSLInt32;
+       function ArgumentMode(const aIndex:TGUSLInt32):TGUSLParameterMode;
+       function InterpolantBase:TGUSLOperand;
+       function PhysicalElement:TGUSLOperand;
+       function ResourceVariable:TGUSLVariable;
+       function TextureOffsetText(const aVectorName:TGUSLUTF8String;const aIndex:TGUSLInt32):TGUSLUTF8String;
+       property Arguments[const aIndex:TGUSLInt32]:TGUSLOperand read GetArgument;
+     end;
+
+     TGUSLOperands=array of TGUSLOperand;
+
      { TGUSLIRModule }
 
      TGUSLIRModule=class
@@ -190,6 +222,7 @@ type TGUSLIRValueOp=(
        fFunctions:TGUSLInt32DynamicArray;
        fGraphs:TGUSLIRFlowGraphs;
        fInitializers:TGUSLInt32DynamicArray;
+       fUniformDefaults:TGUSLInt32DynamicArray;
        fValueCount:TGUSLInt32;
        fRegionCount:TGUSLInt32;
        fCallCount:TGUSLInt32;
@@ -204,16 +237,18 @@ type TGUSLIRValueOp=(
        constructor Create(const aProgram:TGUSLProgram); reintroduce;
        destructor Destroy; override;
        procedure Verify;
-       procedure PrepareGlobals;
        procedure NameFunctions;
-       function Operand(const aID:TGUSLInt32):TGUSLExpression;
-       function Leaf(const aID:TGUSLInt32):TGUSLStatement;
        function RegionAt(const aID:TGUSLInt32):TGUSLIRRegion;
        function FunctionRoot(const aNumber:TGUSLInt32):TGUSLInt32;
        function Graph(const aNumber:TGUSLInt32):TGUSLIRFlowGraph;
+       function ValueRef(const aID:TGUSLInt32):TGUSLOperand;
        property PhiCount:TGUSLInt32 read fPhiCount;
        property LocalPhiCount:TGUSLInt32 read fLocalPhiCount;
      end;
+
+// Entry wrapper inputs and OpenGL default uniform values.
+function GUSLInitializer(const aProgram:TGUSLProgram;const aModule:TGUSLIRModule;const aDeclaration,aIndex:TGUSLInt32):TGUSLOperand;
+function GUSLConstantOperand(const aModule:TGUSLIRModule;const aVariable:TGUSLVariable):TGUSLOperand;
 
 implementation
 
@@ -221,7 +256,6 @@ uses GUSL.ShaderLanguage.Layout,
      GUSL.ShaderLanguage.RayTracing;
 
 type TGUSLIRDefinitionsByBlock=array of TGUSLInt32DynamicArray;
-     TGUSLIRLocalLists=array of TGUSLIRList;
 
 // Original source location for an instruction or control region.
 function SourceOf(const aNode:TGUSLNode):TGUSLIRSource;
@@ -230,7 +264,341 @@ begin
  result.Module:=aNode.Module;
 end;
 
+class operator TGUSLIRSource.Implicit(const aNode:TGUSLNode):TGUSLIRSource;
+begin
+ if assigned(aNode) then begin
+  result:=SourceOf(aNode);
+ end else begin
+  result:=Default(TGUSLIRSource);
+ end;
+end;
+
+// Checked overload and resource information used by both instruction selectors.
+function DescribeCall(const aCall:TGUSLCall):TGUSLIRCallInfo;
+begin
+ result.Name:=aCall.Name;
+ result.ArrayLength:=aCall.ArrayLength;
+ result.AddressElement:=aCall.AddressElement;
+ result.SPIRVOperandKinds:=aCall.SPIRVOperandKinds;
+ result.SamplingPair:=aCall.SamplingPair;
+ result.OffsetArgument:=aCall.OffsetArgument;
+ result.OffsetValues:=aCall.OffsetValues;
+ result.GatherComponent:=aCall.GatherComponent;
+ result.Projected:=aCall.Projected;
+ result.ZeroLod:=aCall.ZeroLod;
+ result.BiasArgument:=aCall.BiasArgument;
+ result.Interpolant:=aCall.Interpolant;
+ result.InterpolantDepth:=-1;
+ result.LengthBuffer:=aCall.LengthBuffer;
+ result.Kind:=aCall.Kind;
+ result.Callee:=aCall.Callee;
+ result.Builtin:=aCall.Builtin;
+end;
+
+class operator TGUSLOperand.Implicit(const aSyntax:TGUSLExpression):TGUSLOperand;
+begin
+ result.fSyntax:=aSyntax;
+ result.fModule:=nil;
+ result.fID:=-1;
+end;
+
+class operator TGUSLOperand.Implicit(const aOperand:TGUSLOperand):TGUSLIRSource;
+begin
+ if assigned(aOperand.fModule) then begin
+  result:=aOperand.fModule.fValues[aOperand.fID].Source;
+ end else begin
+  result:=aOperand.fSyntax;
+ end;
+end;
+
+class operator TGUSLOperand.Equal(const aLeft,aRight:TGUSLOperand):boolean;
+begin
+ result:=(aLeft.fSyntax=aRight.fSyntax) and
+         ((aLeft.fModule=aRight.fModule) and ((not assigned(aLeft.fModule)) or (aLeft.fID=aRight.fID)));
+end;
+
+class operator TGUSLOperand.NotEqual(const aLeft,aRight:TGUSLOperand):boolean;
+begin
+ result:=not (aLeft=aRight);
+end;
+
+function TGUSLOperand.Valid:boolean;
+begin
+ result:=assigned(fSyntax) or assigned(fModule);
+end;
+
+function TGUSLOperand.Op:TGUSLIRValueOp;
+begin
+ if assigned(fModule) then begin
+  result:=fModule.fValues[fID].Op;
+ end else if fSyntax is TGUSLLiteral then begin
+  result:=TGUSLIRValueOp.Literal;
+ end else if fSyntax is TGUSLNameExpression then begin
+  result:=TGUSLIRValueOp.Symbol;
+ end else if fSyntax is TGUSLUnary then begin
+  result:=TGUSLIRValueOp.Unary;
+ end else if fSyntax is TGUSLBinary then begin
+  result:=TGUSLIRValueOp.Binary;
+ end else if fSyntax is TGUSLConditional then begin
+  result:=TGUSLIRValueOp.Select;
+ end else if fSyntax is TGUSLAssignment then begin
+  result:=TGUSLIRValueOp.Store;
+ end else if fSyntax is TGUSLCall then begin
+  result:=TGUSLIRValueOp.Call;
+ end else if fSyntax is TGUSLIndex then begin
+  result:=TGUSLIRValueOp.Index;
+ end else if fSyntax is TGUSLMember then begin
+  result:=TGUSLIRValueOp.Member;
+ end else begin
+  result:=TGUSLIRValueOp.Convert;
+ end;
+end;
+
+// Immediate operands of the instruction. Child values are accessed independently by ID.
+function TGUSLOperand.Data:TGUSLIRValue;
+begin
+ if assigned(fModule) then begin
+  result:=fModule.fValues[fID];
+  exit;
+ end;
+ result:=Default(TGUSLIRValue);
+ result.Op:=Op;
+ result.ValueType:=fSyntax.ExpressionType;
+ case result.Op of
+  TGUSLIRValueOp.Literal:begin
+   result.LiteralKind:=TGUSLLiteral(fSyntax).Kind;
+   result.IntegerValue:=TGUSLLiteral(fSyntax).IntValue;
+   result.FloatValue:=TGUSLLiteral(fSyntax).FloatValue;
+   result.BoolValue:=TGUSLLiteral(fSyntax).BoolValue;
+  end;
+  TGUSLIRValueOp.Unary:begin
+   result.UnaryOperator:=TGUSLUnary(fSyntax).Operator_;
+  end;
+  TGUSLIRValueOp.Binary:begin
+   result.BinaryOperator:=TGUSLBinary(fSyntax).Operator_;
+   result.MatrixProduct:=TGUSLBinary(fSyntax).MatrixProduct;
+  end;
+  TGUSLIRValueOp.Store:begin
+   result.StoreOperator:=TGUSLAssignment(fSyntax).Operator_;
+  end;
+  TGUSLIRValueOp.Member:begin
+   result.Name:=TGUSLMember(fSyntax).Name;
+   result.MemberIndex:=TGUSLMember(fSyntax).MemberIndex;
+   result.Swizzle:=TGUSLMember(fSyntax).Swizzle;
+   result.ComponentCount:=TGUSLMember(fSyntax).Count;
+  end;
+  TGUSLIRValueOp.Index:begin
+   result.AddressReference:=TGUSLIndex(fSyntax).AddressReference;
+   result.StorageBlockElement:=TGUSLIndex(fSyntax).StorageBlockElement;
+  end;
+  else begin
+  end;
+ end;
+end;
+
+function TGUSLOperand.Info:TGUSLIRCallInfo;
+begin
+ if assigned(fModule) then begin
+  result:=fModule.fCalls[fModule.fValues[fID].CallIndex];
+ end else begin
+  result:=DescribeCall(TGUSLCall(fSyntax));
+ end;
+end;
+
+function TGUSLOperand.Input(const aIndex:TGUSLInt32):TGUSLOperand;
+begin
+ if assigned(fModule) then begin
+  result:=fModule.ValueRef(fModule.fValues[fID].Inputs[aIndex]);
+ end else begin
+  case Op of
+   TGUSLIRValueOp.Unary:begin
+    result:=TGUSLUnary(fSyntax).Operand;
+   end;
+   TGUSLIRValueOp.Binary:begin
+    if aIndex=0 then begin
+     result:=TGUSLBinary(fSyntax).Left;
+    end else begin
+     result:=TGUSLBinary(fSyntax).Right;
+    end;
+   end;
+   TGUSLIRValueOp.Select:begin
+    if aIndex=0 then begin
+     result:=TGUSLConditional(fSyntax).Condition;
+    end else if aIndex=1 then begin
+     result:=TGUSLConditional(fSyntax).IfTrue;
+    end else begin
+     result:=TGUSLConditional(fSyntax).IfFalse;
+    end;
+   end;
+   TGUSLIRValueOp.Store:begin
+    if aIndex=0 then begin
+     result:=TGUSLAssignment(fSyntax).Target;
+    end else begin
+     result:=TGUSLAssignment(fSyntax).Value;
+    end;
+   end;
+   TGUSLIRValueOp.Call:begin
+    if aIndex=0 then begin
+     result:=TGUSLCall(fSyntax).Selector;
+    end else begin
+     result:=TGUSLCall(fSyntax).Arguments[aIndex-1];
+    end;
+   end;
+   TGUSLIRValueOp.Member:begin
+    result:=TGUSLMember(fSyntax).Target;
+   end;
+   TGUSLIRValueOp.Index:begin
+    if aIndex=0 then begin
+     result:=TGUSLIndex(fSyntax).Target;
+    end else begin
+     result:=TGUSLIndex(fSyntax).Index;
+    end;
+   end;
+   else begin
+    result:=TGUSLConvert(fSyntax).Value;
+   end;
+  end;
+ end;
+end;
+
+function TGUSLOperand.ExpressionType:TGUSLType;
+begin
+ if assigned(fModule) then begin
+  result:=fModule.fValues[fID].ValueType;
+ end else begin
+  result:=fSyntax.ExpressionType;
+ end;
+end;
+
+function TGUSLOperand.Variable:TGUSLVariable;
+begin
+ if assigned(fModule) then begin
+  result:=fModule.fValues[fID].Storage;
+  if not assigned(result) then begin
+   result:=fModule.fValues[fID].Variable;
+  end;
+ end else begin
+  result:=TGUSLNameExpression(fSyntax).Variable;
+ end;
+end;
+
+function TGUSLOperand.LocalVersion:TGUSLInt32;
+begin
+ if assigned(fModule) then begin
+  result:=fModule.fValues[fID].LocalVersion;
+ end else begin
+  result:=0;
+ end;
+end;
+
+function TGUSLOperand.ArgumentCount:TGUSLInt32;
+begin
+ if assigned(fModule) then begin
+  result:=length(fModule.fValues[fID].Inputs)-1;
+ end else begin
+  result:=length(TGUSLCall(fSyntax).Arguments);
+ end;
+end;
+
+function TGUSLOperand.GetArgument(const aIndex:TGUSLInt32):TGUSLOperand;
+begin
+ result:=Input(aIndex+1);
+end;
+
+function TGUSLOperand.ArgumentMode(const aIndex:TGUSLInt32):TGUSLParameterMode;
+var Call:TGUSLIRCallInfo;
+    First:TGUSLInt32;
+begin
+ Call:=Info;
+ result:=TGUSLParameterMode.Input;
+ if Call.Kind=TGUSLCallKind.Function_ then begin
+  result:=Call.Callee.Parameters[aIndex].Mode;
+ end else if Call.Kind=TGUSLCallKind.Builtin then begin
+  First:=GUSLBuiltinAt(Call.Builtin).FirstOutput;
+  if (First>=0) and (aIndex>=First) then begin
+   result:=TGUSLParameterMode.Output;
+  end;
+ end;
+end;
+
+function TGUSLOperand.InterpolantBase:TGUSLOperand;
+var Depth:TGUSLInt32;
+begin
+ if assigned(fModule) then begin
+  Depth:=Info.InterpolantDepth;
+  if Depth<0 then begin
+   result:=Default(TGUSLOperand);
+   exit;
+  end;
+  result:=Arguments[0];
+  while Depth>0 do begin
+   result:=result.Input(0);
+   dec(Depth);
+  end;
+ end else begin
+  result:=TGUSLCall(fSyntax).InterpolantBase;
+ end;
+end;
+
+function TGUSLOperand.PhysicalElement:TGUSLOperand;
+begin
+ result:=self;
+ while result.Valid do begin
+  if (result.Op=TGUSLIRValueOp.Index) and assigned(result.Data.AddressReference) then begin
+   exit;
+  end;
+  if not (result.Op in [TGUSLIRValueOp.Member,TGUSLIRValueOp.Index]) then begin
+   break;
+  end;
+  result:=result.Input(0);
+ end;
+ result:=Default(TGUSLOperand);
+end;
+
+function TGUSLOperand.ResourceVariable:TGUSLVariable;
+var Base:TGUSLOperand;
+begin
+ Base:=self;
+ if Base.Op=TGUSLIRValueOp.Index then begin
+  Base:=Base.Input(0);
+ end;
+ if Base.Op=TGUSLIRValueOp.Symbol then begin
+  result:=Base.Variable;
+ end else begin
+  result:=nil;
+ end;
+end;
+
+function TGUSLOperand.TextureOffsetText(const aVectorName:TGUSLUTF8String;const aIndex:TGUSLInt32):TGUSLUTF8String;
+var Call:TGUSLIRCallInfo;
+    Width,Index:TGUSLInt32;
+begin
+ Call:=Info;
+ Width:=Arguments[Call.OffsetArgument].ExpressionType.Size;
+ if Width=1 then begin
+  result:=IntToStr(Call.OffsetValues[aIndex]);
+ end else begin
+  result:=aVectorName+IntToStr(Width)+'(';
+  for Index:=0 to Width-1 do begin
+   if Index>0 then begin
+    result:=result+',';
+   end;
+   result:=result+IntToStr(Call.OffsetValues[(aIndex*Width)+Index]);
+  end;
+  result:=result+')';
+ end;
+end;
+
 { TGUSLIRModule }
+
+function TGUSLIRModule.ValueRef(const aID:TGUSLInt32):TGUSLOperand;
+begin
+ result:=Default(TGUSLOperand);
+ if aID>=0 then begin
+  result.fModule:=self;
+  result.fID:=aID;
+ end;
+end;
 
 constructor TGUSLIRModule.Create(const aProgram:TGUSLProgram);
 var Index:TGUSLInt32;
@@ -242,6 +610,10 @@ begin
   fInitializers[Index]:=ReadRegion(fProgram.Constants[Index]);
  end;
  SetLength(fFunctions,length(fProgram.Functions));
+ SetLength(fUniformDefaults,length(fProgram.UniformValues));
+ for Index:=0 to length(fUniformDefaults)-1 do begin
+  fUniformDefaults[Index]:=ReadValue(fProgram.UniformValues[Index].ConstantValue);
+ end;
  SetLength(fGraphs,length(fFunctions));
  for Index:=0 to length(fFunctions)-1 do begin
   fFunctions[Index]:=ReadRegion(fProgram.Functions[Index].Body);
@@ -284,7 +656,6 @@ begin
  Value:=Default(TGUSLIRValue);
  Value.Source:=SourceOf(aValue);
  Value.ValueType:=aValue.ExpressionType;
- Value.Assignable:=aValue.Assignable;
 
  if aValue is TGUSLLiteral then begin
   Value.Op:=TGUSLIRValueOp.Literal;
@@ -357,22 +728,7 @@ begin
 
   // Keep the checked overload, descriptor pairing and compile-time operands with the operation.
   Call:=TGUSLCall(aValue);
-  Info.Name:=Call.Name;
-  Info.TypeArgument:=Call.TypeArgument;
-  Info.ArrayLength:=Call.ArrayLength;
-  Info.InnerLengths:=Call.InnerLengths;
-  Info.AddressElement:=Call.AddressElement;
-  Info.ArgumentNames:=Call.ArgumentNames;
-  Info.SPIRVOperandKinds:=Call.SPIRVOperandKinds;
-  Info.SamplingPair:=Call.SamplingPair;
-  Info.OffsetArgument:=Call.OffsetArgument;
-  Info.OffsetValues:=Call.OffsetValues;
-  Info.GatherComponent:=Call.GatherComponent;
-  Info.Projected:=Call.Projected;
-  Info.ZeroLod:=Call.ZeroLod;
-  Info.BiasArgument:=Call.BiasArgument;
-  Info.Interpolant:=Call.Interpolant;
-  Info.InterpolantDepth:=-1;
+  Info:=DescribeCall(Call);
   if assigned(Call.InterpolantBase) then begin
    Info.InterpolantDepth:=0;
    Base:=Call.Arguments[0];
@@ -387,10 +743,6 @@ begin
     inc(Info.InterpolantDepth);
    end;
   end;
-  Info.LengthBuffer:=Call.LengthBuffer;
-  Info.Kind:=Call.Kind;
-  Info.Callee:=Call.Callee;
-  Info.Builtin:=Call.Builtin;
 
   Value.Op:=TGUSLIRValueOp.Call;
   Value.CallIndex:=fCallCount;
@@ -487,6 +839,8 @@ begin
   exit;
  end;
  Region:=Default(TGUSLIRRegion);
+ Region.EntryBlock:=-1;
+ Region.ExitBlock:=-1;
  Region.Source:=SourceOf(aStatement);
  if aStatement is TGUSLBlock then begin
   Region.Op:=TGUSLIRRegionOp.Block;
@@ -498,8 +852,6 @@ begin
   Declaration:=TGUSLDeclaration(aStatement);
   Region.Op:=TGUSLIRRegionOp.Declare;
   Region.Variables:=Declaration.Variables;
-  Region.TypeName:=Declaration.TypeName;
-  Region.IsConst:=Declaration.IsConst;
   SetLength(Region.Inputs,length(Declaration.Initializers));
   for Index:=0 to length(Region.Inputs)-1 do begin
    Region.Inputs[Index]:=ReadValue(Declaration.Initializers[Index]);
@@ -532,7 +884,6 @@ begin
   for Index:=0 to length(Region.Children)-1 do begin
    Region.Cases[Index].Value:=Selection.Arms[Index].Value;
    Region.Cases[Index].IsDefault:=Selection.Arms[Index].IsDefault;
-   Region.Cases[Index].EndPosition:=Selection.Arms[Index].EndPosition;
    Region.Children[Index]:=ReadRegion(Selection.Arms[Index].Body);
   end;
  end else if aStatement is TGUSLReturn then begin
@@ -618,6 +969,14 @@ var Index,Input,Count:TGUSLInt32;
    if (Local.Representative<=0) or (Local.Representative>=length(aGraph.Versions)) then begin
     Invalid(aSource,'local storage representative');
    end;
+   if ((aGraph.Versions[Local.Representative].Representative<>Local.Representative) or
+       (aGraph.Versions[Local.Representative].Variable<>Local.Variable)) or
+      not assigned(aGraph.Versions[Local.Representative].Storage) then begin
+    Invalid(aSource,'local SSA definition');
+   end;
+   if (Local.Block<0) or (Local.Block>=length(aGraph.Blocks)) then begin
+    Invalid(aSource,'local definition block');
+   end;
    if Local.Phi then begin
     if length(Local.Incoming)<>aGraph.Blocks[Local.Block].Parents.Count then begin
      Invalid(aSource,'local phi predecessor count');
@@ -698,195 +1057,6 @@ begin
 
 end;
 
-// Materializes the operand form expected by the target instruction selector.
-function TGUSLIRModule.Operand(const aID:TGUSLInt32):TGUSLExpression;
-var Value:TGUSLIRValue;
-    Info:TGUSLIRCallInfo;
-    Call:TGUSLCall;
-    Index:TGUSLInt32;
-
- function Input(const aIndex:TGUSLInt32):TGUSLExpression;
- begin
-  result:=Operand(Value.Inputs[aIndex]);
- end;
-
-begin
-
- if aID<0 then begin
-  result:=nil;
-  exit;
- end;
- Value:=fValues[aID];
-
- // Legalize operations into the operand forms consumed by the target instruction
- // selectors. Address operands and lazy arms stay at the instruction that uses them.
- case Value.Op of
-  TGUSLIRValueOp.Literal:begin
-   result:=TGUSLLiteral.Create;
-   TGUSLLiteral(result).Kind:=Value.LiteralKind;
-   TGUSLLiteral(result).IntValue:=Value.IntegerValue;
-   TGUSLLiteral(result).FloatValue:=Value.FloatValue;
-   TGUSLLiteral(result).BoolValue:=Value.BoolValue;
-  end;
-  TGUSLIRValueOp.Symbol:begin
-   result:=TGUSLNameExpression.Create;
-   if Value.LocalVersion>0 then begin
-    TGUSLNameExpression(result).Name:=Value.Storage.Name;
-    TGUSLNameExpression(result).Variable:=Value.Storage;
-   end else begin
-    TGUSLNameExpression(result).Name:=Value.Name;
-    TGUSLNameExpression(result).Variable:=Value.Variable;
-   end;
-  end;
-  TGUSLIRValueOp.Unary:begin
-   result:=TGUSLUnary.Create;
-   TGUSLUnary(result).Operator_:=Value.UnaryOperator;
-   TGUSLUnary(result).Operand:=Input(0);
-  end;
-  TGUSLIRValueOp.Binary:begin
-   result:=TGUSLBinary.Create;
-   TGUSLBinary(result).Operator_:=Value.BinaryOperator;
-   TGUSLBinary(result).MatrixProduct:=Value.MatrixProduct;
-   TGUSLBinary(result).Left:=Input(0);
-   TGUSLBinary(result).Right:=Input(1);
-  end;
-  TGUSLIRValueOp.Phi,TGUSLIRValueOp.Select:begin
-   result:=TGUSLConditional.Create;
-   TGUSLConditional(result).Condition:=Input(0);
-   TGUSLConditional(result).IfTrue:=Input(1);
-   TGUSLConditional(result).IfFalse:=Input(2);
-  end;
-  TGUSLIRValueOp.Store:begin
-   result:=TGUSLAssignment.Create;
-   TGUSLAssignment(result).Operator_:=Value.StoreOperator;
-   TGUSLAssignment(result).Target:=Input(0);
-   TGUSLAssignment(result).Value:=Input(1);
-  end;
-  TGUSLIRValueOp.Member:begin
-   result:=TGUSLMember.Create;
-   TGUSLMember(result).Name:=Value.Name;
-   TGUSLMember(result).Swizzle:=Value.Swizzle;
-   TGUSLMember(result).Count:=Value.ComponentCount;
-   TGUSLMember(result).MemberIndex:=Value.MemberIndex;
-   TGUSLMember(result).Target:=Input(0);
-  end;
-  TGUSLIRValueOp.Index:begin
-   result:=TGUSLIndex.Create;
-   TGUSLIndex(result).AddressReference:=Value.AddressReference;
-   TGUSLIndex(result).StorageBlockElement:=Value.StorageBlockElement;
-   TGUSLIndex(result).Target:=Input(0);
-   TGUSLIndex(result).Index:=Input(1);
-  end;
-  TGUSLIRValueOp.Convert:begin
-   result:=TGUSLConvert.Create;
-   TGUSLConvert(result).Value:=Input(0);
-  end;
-  TGUSLIRValueOp.Call:begin
-   Info:=fCalls[Value.CallIndex];
-   Call:=TGUSLCall.Create;
-   result:=Call;
-   Call.Name:=Info.Name;
-   Call.TypeArgument:=Info.TypeArgument;
-   Call.ArrayLength:=Info.ArrayLength;
-   Call.InnerLengths:=Info.InnerLengths;
-   Call.AddressElement:=Info.AddressElement;
-   Call.SPIRVOperandKinds:=Info.SPIRVOperandKinds;
-   Call.SamplingPair:=Info.SamplingPair;
-   Call.OffsetArgument:=Info.OffsetArgument;
-   Call.OffsetValues:=Info.OffsetValues;
-   Call.GatherComponent:=Info.GatherComponent;
-   Call.Projected:=Info.Projected;
-   Call.ZeroLod:=Info.ZeroLod;
-   Call.BiasArgument:=Info.BiasArgument;
-   Call.Interpolant:=Info.Interpolant;
-   Call.LengthBuffer:=Info.LengthBuffer;
-   Call.Kind:=Info.Kind;
-   Call.Callee:=Info.Callee;
-   Call.Builtin:=Info.Builtin;
-
-   Call.Selector:=Input(0);
-   Call.ResizeArguments(length(Value.Inputs)-1);
-   Call.ArgumentNames:=Info.ArgumentNames;
-   for Index:=0 to length(Call.Arguments)-1 do begin
-    Call.Arguments[Index]:=Input(Index+1);
-   end;
-   if Info.InterpolantDepth>=0 then begin
-    Call.InterpolantBase:=Call.Arguments[0];
-    for Index:=1 to Info.InterpolantDepth do begin
-     if Call.InterpolantBase is TGUSLMember then begin
-      Call.InterpolantBase:=TGUSLMember(Call.InterpolantBase).Target;
-     end else begin
-      Call.InterpolantBase:=TGUSLIndex(Call.InterpolantBase).Target;
-     end;
-    end;
-   end;
-  end;
-  else begin
-   raise EGUSLError.Create('Unknown structured IR opcode');
-  end;
- end;
-
- fProgram.Arena.Own(result);
- result.Position:=Value.Source.Position;
- result.Module:=Value.Source.Module;
- result.ExpressionType:=Value.ValueType;
- result.Assignable:=Value.Assignable;
-
-end;
-
-// Target-specific lowering handles individual effects such as a discard or mesh dispatch.
-function TGUSLIRModule.Leaf(const aID:TGUSLInt32):TGUSLStatement;
-var Region:TGUSLIRRegion;
-    Declaration:TGUSLDeclaration;
-    Index:TGUSLInt32;
-begin
-
- if aID<0 then begin
-  result:=nil;
-  exit;
- end;
- Region:=fRegions[aID];
- case Region.Op of
-  TGUSLIRRegionOp.Declare:begin
-   Declaration:=TGUSLDeclaration.Create;
-   result:=Declaration;
-   Declaration.TypeName:=Region.TypeName;
-   Declaration.IsConst:=Region.IsConst;
-   Declaration.ResizeVariables(length(Region.Variables));
-   Declaration.Variables:=Region.Variables;
-   for Index:=0 to length(Region.Inputs)-1 do begin
-    Declaration.Initializers[Index]:=Operand(Region.Inputs[Index]);
-    if assigned(Declaration.Variables[Index].ConstantValue) then begin
-     Declaration.Variables[Index].ConstantValue:=Declaration.Initializers[Index];
-    end;
-   end;
-  end;
-  TGUSLIRRegionOp.Evaluate:begin
-   result:=TGUSLExpressionStatement.Create;
-   TGUSLExpressionStatement(result).Expression:=Operand(Region.Inputs[0]);
-  end;
-  TGUSLIRRegionOp.Return_:begin
-   result:=TGUSLReturn.Create;
-   TGUSLReturn(result).Value:=Operand(Region.Inputs[0]);
-  end;
-  TGUSLIRRegionOp.Break_:begin
-   result:=TGUSLBreak.Create;
-  end;
-  TGUSLIRRegionOp.Continue_:begin
-   result:=TGUSLContinue.Create;
-  end;
-  TGUSLIRRegionOp.Discard:begin
-   result:=TGUSLDiscard.Create;
-  end;
-  else begin
-   raise EGUSLError.Create('Unknown structured IR region');
-  end;
- end;
- fProgram.Arena.Own(result);
- result.Position:=Region.Source.Position;
- result.Module:=Region.Source.Module;
-
-end;
 
 // Constructs the CFG and connects reads to definitions after all backedges are available.
 procedure TGUSLIRModule.BuildFunction(const aRoot:TGUSLInt32;out aGraph:TGUSLIRFlowGraph);
@@ -894,12 +1064,11 @@ var Locals,Escaped:TList;
     Blocks:TGUSLIRFlowBlocks;
     Versions:TGUSLIRLocalVersions;
     Definitions:TGUSLIRDefinitionsByBlock;
-    ExtraStorage:TGUSLIRLocalLists;
-    Declarations,InitialVersions:TGUSLInt32DynamicArray;
+    InitialVersions:TGUSLInt32DynamicArray;
     Occurrences,UseVersions:TGUSLIRList;
-    BlockCount,VersionCount,Current,Index,Local,Block,Parent,Incoming,Version,Root,Count:TGUSLInt32;
+    BlockCount,VersionCount,Current,Index,Local,Block,Parent,Incoming,Version,Root,Common:TGUSLInt32;
     Storage,Original:TGUSLVariable;
-    Declaration:TGUSLIRRegion;
+    Changed:boolean;
 
  procedure Address(aID:TGUSLInt32);
  begin
@@ -971,7 +1140,7 @@ var Locals,Escaped:TList;
  procedure Scan(const aID:TGUSLInt32);
  var Region:TGUSLIRRegion;
      Variable:TGUSLVariable;
-     Child,Slot:TGUSLInt32;
+     Child:TGUSLInt32;
  begin
   if aID<0 then begin
    exit;
@@ -985,15 +1154,10 @@ var Locals,Escaped:TList;
    end;
   end;
   for Variable in Region.Variables do begin
-   if (Variable.Kind=TGUSLVariableKind.Local) and
-      ((((Variable.VariableType.IsScalar or Variable.VariableType.IsVector) or Variable.VariableType.Matrix) and Variable.VariableType.IsNumeric) or
-       (Variable.VariableType.Base=TGUSLBase.Bool)) and
+   if (Variable.Kind=TGUSLVariableKind.Local) and (Variable.VariableType.ArrayLength=0) and
+      ((Variable.VariableType.IsScalar or Variable.VariableType.IsVector) or Variable.VariableType.Matrix) and
       (((not Variable.ReadOnly) and not Variable.IsArray) and not Variable.AtomicAccess) then begin
-    Slot:=Locals.Add(Variable);
-    if Slot=length(Declarations) then begin
-     SetLength(Declarations,(Slot*2)+8);
-    end;
-    Declarations[Slot]:=aID;
+    Locals.Add(Variable);
    end;
   end;
   for Child:=0 to length(Region.Inputs)-1 do begin
@@ -1064,6 +1228,9 @@ var Locals,Escaped:TList;
   Versions[result].Definition:=aDefinition;
   Versions[result].Block:=aBlock;
   Versions[result].Phi:=aPhi;
+  if aPhi then begin
+   Blocks[aBlock].Phis.Add(result);
+  end;
   Versions[result].Representative:=result;
   if aLocal>=length(Definitions[aBlock]) then begin
    SetLength(Definitions[aBlock],(aLocal*2)+8);
@@ -1153,6 +1320,7 @@ var Locals,Escaped:TList;
    exit;
   end;
   Region:=fRegions[aID];
+  fRegions[aID].EntryBlock:=Current;
   case Region.Op of
    TGUSLIRRegionOp.Block:begin
     for Child in Region.Children do begin
@@ -1161,11 +1329,13 @@ var Locals,Escaped:TList;
    end;
    TGUSLIRRegionOp.Declare:begin
     Blocks[Current].Statements.Add(aID);
+    SetLength(fRegions[aID].Definitions,length(Region.Inputs));
     for Child:=0 to length(Region.Inputs)-1 do begin
      ReadOperands(Region.Inputs[Child]);
      Slot:=Locals.IndexOf(Region.Variables[Child]);
      if (Slot>=0) and (Escaped.IndexOf(Region.Variables[Child])<0) then begin
       InitialVersions[Slot]:=NewVersion(Slot,Current,Region.Inputs[Child],false);
+      fRegions[aID].Definitions[Child]:=InitialVersions[Slot];
      end;
     end;
    end;
@@ -1203,6 +1373,7 @@ var Locals,Escaped:TList;
      Walk(Region.Children[0],aBreak,aContinue);
     end;
     Head:=NewBlock;
+    fRegions[aID].LoopHead:=Head;
     Test:=NewBlock;
     Body:=NewBlock;
     Step:=NewBlock;
@@ -1283,6 +1454,7 @@ var Locals,Escaped:TList;
     Current:=-1;
    end;
   end;
+  fRegions[aID].ExitBlock:=Current;
 
  end;
 
@@ -1328,78 +1500,63 @@ begin
    inc(Version);
   end;
 
-  // Versions of one source local joined by a phi may share its storage: the
-  // assignments lie on mutually exclusive incoming paths. Different locals are
-  // never coalesced, including the two sides of a loop-carried swap.
-  for Version:=1 to VersionCount do begin
-   if Versions[Version].Previous>0 then begin
-    // A native read-modify-write instruction reads and writes the same storage.
-    Root:=Representative(Versions[Version].Previous);
-    Versions[Root].Representative:=Representative(Version);
-   end;
-   if Versions[Version].Phi then begin
-    if length(Versions[Version].Incoming)>1 then begin
-     for Parent:=1 to length(Versions[Version].Incoming)-1 do begin
-      if Representative(Versions[Version].Incoming[Parent])<>Representative(Versions[Version].Incoming[0]) then begin
-       inc(fLocalPhiCount);
-       break;
+  // A phi whose incoming values all resolve to the same definition is an alias.
+  // Ignore a reference to the phi itself when comparing loop backedges.
+  repeat
+   Changed:=false;
+   for Version:=1 to VersionCount do begin
+    if Versions[Version].Phi and (Representative(Version)=Version) then begin
+     Common:=0;
+     for Incoming in Versions[Version].Incoming do begin
+      Root:=Representative(Incoming);
+      if Root<>Version then begin
+       if Common=0 then begin
+        Common:=Root;
+       end else if Root<>Common then begin
+        Common:=0;
+        break;
+       end;
       end;
      end;
-    end;
-    for Incoming in Versions[Version].Incoming do begin
-     Root:=Representative(Incoming);
-     Versions[Root].Representative:=Representative(Version);
+     if Common<>0 then begin
+      Versions[Version].Representative:=Common;
+      Changed:=true;
+     end;
     end;
    end;
-  end;
-  for Local:=0 to Locals.Count-1 do begin
-   if InitialVersions[Local]>0 then begin
-    Versions[Representative(InitialVersions[Local])].Storage:=TGUSLVariable(Locals[Local]);
-   end;
-  end;
+  until not Changed;
 
-  // Separate noninterfering definitions outside of joins. Keep their declarations in
-  // the original scope so initialization and control-flow entry points stay intact.
-  SetLength(ExtraStorage,Locals.Count);
+  // Source targets need a name for each surviving definition. Retain the declared
+  // name for the initializer and introduce separate names for subsequent versions.
+  SetLength(Versions,VersionCount+1);
+  for Version:=1 to VersionCount do begin
+   Root:=Representative(Version);
+   Versions[Version].Representative:=Root;
+   if Root=Version then begin
+    Original:=Versions[Version].Variable;
+    if InitialVersions[Versions[Version].Local]=Version then begin
+     Storage:=Original;
+    end else begin
+     Storage:=TGUSLVariable(fProgram.Arena.Own(TGUSLVariable.Create));
+     Storage.Name:='ssa'+IntToStr(Version)+'_'+Original.Name;
+     Storage.Number:=-1;
+     Storage.Kind:=TGUSLVariableKind.Local;
+     Storage.VariableType:=Original.VariableType;
+     Storage.Position:=Original.Position;
+     Storage.Module:=Original.Module;
+    end;
+    Versions[Version].Storage:=Storage;
+    if Versions[Version].Phi and (length(Versions[Version].Incoming)>1) then begin
+     inc(fLocalPhiCount);
+    end;
+   end;
+  end;
   for Index:=0 to Occurrences.Count-1 do begin
    Version:=UseVersions.Items[Index];
-   Root:=Representative(Version);
-   Local:=Versions[Version].Local;
-   Storage:=Versions[Root].Storage;
-   if not assigned(Storage) then begin
-    Original:=TGUSLVariable(Locals[Local]);
-    Storage:=TGUSLVariable(fProgram.Arena.Own(TGUSLVariable.Create));
-    Storage.Name:=Original.Name+'_ssa'+IntToStr(Root);
-    Storage.Number:=-1;
-    Storage.Kind:=TGUSLVariableKind.Local;
-    Storage.VariableType:=Original.VariableType;
-    Storage.Position:=Original.Position;
-    Storage.Module:=Original.Module;
-    Versions[Root].Storage:=Storage;
-
-    ExtraStorage[Local].Add(Root);
-   end;
-   fValues[Occurrences.Items[Index]].Storage:=Storage;
+   fValues[Occurrences.Items[Index]].Storage:=Versions[Versions[Version].Representative].Storage;
    fValues[Occurrences.Items[Index]].LocalVersion:=Version;
   end;
-  for Local:=0 to Locals.Count-1 do begin
-   if ExtraStorage[Local].Count>0 then begin
-    Declaration:=fRegions[Declarations[Local]];
-    Count:=length(Declaration.Inputs);
-    SetLength(Declaration.Inputs,Count+ExtraStorage[Local].Count);
-    SetLength(Declaration.Variables,length(Declaration.Inputs));
-    for Index:=0 to ExtraStorage[Local].Count-1 do begin
-     Declaration.Inputs[Count+Index]:=-1;
-     Declaration.Variables[Count+Index]:=Versions[ExtraStorage[Local].Items[Index]].Storage;
-    end;
-    fRegions[Declarations[Local]]:=Declaration;
-   end;
-  end;
-  SetLength(aGraph.Versions,VersionCount+1);
-  for Version:=1 to VersionCount do begin
-   Versions[Version].Representative:=Representative(Version);
-   aGraph.Versions[Version]:=Versions[Version];
-  end;
+  aGraph.Versions:=Versions;
   SetLength(aGraph.Blocks,BlockCount);
   for Block:=0 to BlockCount-1 do begin
    aGraph.Blocks[Block]:=Blocks[Block];
@@ -1429,20 +1586,13 @@ begin
  result:=fGraphs[aNumber];
 end;
 
-// Entry wrappers obtain module initializers from the verified module.
-procedure TGUSLIRModule.PrepareGlobals;
-var Index:TGUSLInt32;
-begin
- Verify;
- for Index:=0 to length(fInitializers)-1 do begin
-  fProgram.Constants[Index]:=TGUSLDeclaration(Leaf(fInitializers[Index]));
- end;
-end;
 
-// Backend-local numbering includes the storage introduced by SSA coalescing.
+// Each backend assigns fresh names, including the registers introduced at joins.
 procedure TGUSLIRModule.NameFunctions;
 var Index:TGUSLInt32;
     Variable:TGUSLVariable;
+    Flow:TGUSLIRFlowGraph;
+    Version:TGUSLIRLocalVersion;
 begin
  GUSLNameFunctions(fProgram,false);
  for Index:=0 to fRegionCount-1 do begin
@@ -1450,6 +1600,48 @@ begin
    Variable.Number:=-1;
   end;
  end;
+ for Flow in fGraphs do begin
+  for Version in Flow.Versions do begin
+   if assigned(Version.Storage) then begin
+    Version.Storage.Number:=-1;
+   end;
+  end;
+ end;
+end;
+
+function GUSLInitializer(const aProgram:TGUSLProgram;const aModule:TGUSLIRModule;const aDeclaration,aIndex:TGUSLInt32):TGUSLOperand;
+begin
+ if assigned(aModule) then begin
+  result:=aModule.ValueRef(aModule.fRegions[aModule.fInitializers[aDeclaration]].Inputs[aIndex]);
+ end else begin
+  result:=aProgram.Constants[aDeclaration].Initializers[aIndex];
+ end;
+end;
+
+function GUSLConstantOperand(const aModule:TGUSLIRModule;const aVariable:TGUSLVariable):TGUSLOperand;
+var Index,Member:TGUSLInt32;
+    Region:TGUSLIRRegion;
+begin
+ if not assigned(aModule) then begin
+  result:=aVariable.ConstantValue;
+  exit;
+ end;
+ for Index:=0 to length(aModule.fUniformDefaults)-1 do begin
+  if aModule.fProgram.UniformValues[Index]=aVariable then begin
+   result:=aModule.ValueRef(aModule.fUniformDefaults[Index]);
+   exit;
+  end;
+ end;
+ for Index in aModule.fInitializers do begin
+  Region:=aModule.fRegions[Index];
+  for Member:=0 to length(Region.Variables)-1 do begin
+   if Region.Variables[Member]=aVariable then begin
+    result:=aModule.ValueRef(Region.Inputs[Member]);
+    exit;
+   end;
+  end;
+ end;
+ result:=Default(TGUSLOperand);
 end;
 
 end.

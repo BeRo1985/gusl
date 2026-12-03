@@ -43,8 +43,8 @@ uses Classes,
      GUSL.ShaderLanguage.IR.Module;
 
 type TGUSLIRLine=procedure(const aText:TGUSLUTF8String) of object;
-     TGUSLIRExpressionText=function(const aValue:TGUSLExpression;const aTarget:boolean):TGUSLUTF8String of object;
-     TGUSLIRStatementText=procedure(const aStatement:TGUSLStatement) of object;
+     TGUSLIRExpressionText=function(const aValue:TGUSLOperand;const aTarget:boolean):TGUSLUTF8String of object;
+     TGUSLIRStatementText=procedure(const aRegion:TGUSLIRRegion) of object;
      TGUSLIRTypeName=function(const aType:TGUSLType):TGUSLUTF8String of object;
      TGUSLIRVariableName=function(const aVariable:TGUSLVariable):TGUSLUTF8String of object;
      TGUSLIRDivision=function(const aOperator:TGUSLBinaryOperator;const aType:TGUSLType;
@@ -53,9 +53,9 @@ type TGUSLIRLine=procedure(const aText:TGUSLUTF8String) of object;
 // Textual definitions, predecessor/value pairs and branch targets of a verified function.
 function GUSLIRDump(const aIR:TGUSLIRFunction):TGUSLUTF8String;
 
-procedure GUSLWriteIRRegions(const aModule:TGUSLIRModule;const aRoot:TGUSLInt32;var aIndent:TGUSLInt32;
+procedure GUSLWriteIRRegions(const aModule:TGUSLIRModule;const aFunction:TGUSLInt32;var aIndent:TGUSLInt32;
                              const aLine:TGUSLIRLine;const aExpression:TGUSLIRExpressionText;
-                             const aLeaf:TGUSLIRStatementText;const aNameOf:TGUSLIRVariableName);
+                             const aLeaf:TGUSLIRStatementText;const aNameOf:TGUSLIRVariableName;const aTypeName:TGUSLIRTypeName);
 
 // Each target supplies the names for its types, bindings and integer division helpers.
 procedure GUSLWriteIRBody(const aIR:TGUSLIRFunction;const aProgram:TGUSLProgram;const aLine:TGUSLIRLine;
@@ -327,106 +327,346 @@ begin
 
 end;
 
-procedure GUSLWriteIRRegions(const aModule:TGUSLIRModule;const aRoot:TGUSLInt32;var aIndent:TGUSLInt32;
+procedure GUSLWriteIRRegions(const aModule:TGUSLIRModule;const aFunction:TGUSLInt32;var aIndent:TGUSLInt32;
                              const aLine:TGUSLIRLine;const aExpression:TGUSLIRExpressionText;
-                             const aLeaf:TGUSLIRStatementText;const aNameOf:TGUSLIRVariableName);
+                             const aLeaf:TGUSLIRStatementText;const aNameOf:TGUSLIRVariableName;const aTypeName:TGUSLIRTypeName);
+var Graph:TGUSLIRFlowGraph;
+    Root,Version:TGUSLInt32;
+    Storage:TGUSLIRRegion;
 
- function Text(const aValue:TGUSLInt32):TGUSLUTF8String;
+ function Name(const aVersion:TGUSLInt32):TGUSLUTF8String;
  begin
-  result:=aExpression(aModule.Operand(aValue),false);
+  result:=aNameOf(Graph.Versions[Graph.Versions[aVersion].Representative].Storage);
  end;
 
- procedure WriteRegion(const aID:TGUSLInt32;const aBraces:boolean);
- var Region,Declaration:TGUSLIRRegion;
-     Condition,Step,Name,Suffix:TGUSLUTF8String;
-     Selector:TGUSLExpression;
-     Index:TGUSLInt32;
-     Wrap:boolean;
+ function Sequence(const aFirst,aSecond:TGUSLUTF8String):TGUSLUTF8String;
  begin
+  if length(aFirst)=0 then begin
+   result:=aSecond;
+  end else if length(aSecond)=0 then begin
+   result:=aFirst;
+  end else begin
+   result:=aFirst+','+aSecond;
+  end;
+ end;
 
+ // Capture every incoming value before modifying any destination of this edge.
+ function Copies(const aFrom,aTo:TGUSLInt32):TGUSLUTF8String;
+ var Block:TGUSLIRFlowBlock;
+     Parent,Index,Phi,Incoming:TGUSLInt32;
+     Writes,Temporary:TGUSLUTF8String;
+ begin
+  result:='';
+  if (aFrom<0) or (aTo<0) then begin
+   exit;
+  end;
+  Block:=Graph.Blocks[aTo];
+  if Block.Phis.Count=0 then begin
+   exit;
+  end;
+  Parent:=0;
+  while (Parent<Block.Parents.Count) and (Block.Parents.Items[Parent]<>aFrom) do begin
+   inc(Parent);
+  end;
+  if Parent=Block.Parents.Count then begin
+   raise EGUSLError.Create('Missing SSA predecessor for a source edge');
+  end;
+
+  Writes:='';
+  for Index:=0 to Block.Phis.Count-1 do begin
+   Phi:=Block.Phis.Items[Index];
+   if Graph.Versions[Phi].Representative=Phi then begin
+    Incoming:=Graph.Versions[Phi].Incoming[Parent];
+    if Graph.Versions[Incoming].Representative<>Phi then begin
+     Temporary:='gusl_edge'+IntToStr(Phi);
+     result:=Sequence(result,Temporary+'='+Name(Incoming));
+     Writes:=Sequence(Writes,Name(Phi)+'='+Temporary);
+    end;
+   end;
+  end;
+  result:=Sequence(result,Writes);
+ end;
+
+ procedure Edge(const aFrom,aTo:TGUSLInt32);
+ var Transfers:TGUSLUTF8String;
+ begin
+  Transfers:=Copies(aFrom,aTo);
+  if length(Transfers)>0 then begin
+   aLine(Transfers+';');
+  end;
+ end;
+
+ function After(const aChild,aEmptyBlock:TGUSLInt32):TGUSLInt32;
+ begin
+  if aChild>=0 then begin
+   result:=aModule.RegionAt(aChild).ExitBlock;
+  end else begin
+   result:=aEmptyBlock;
+  end;
+ end;
+
+ function Text(const aValue:TGUSLInt32):TGUSLUTF8String;
+ var Value:TGUSLOperand;
+     Written,Previous:TGUSLInt32;
+ begin
+  Value:=aModule.ValueRef(aValue);
+  result:=aExpression(Value,false);
+  if (Value.Op=TGUSLIRValueOp.Store) or ((Value.Op=TGUSLIRValueOp.Unary) and
+     (Value.Data.UnaryOperator in [TGUSLUnaryOperator.PreIncrement..TGUSLUnaryOperator.PostDecrement])) then begin
+   Written:=Value.Input(0).LocalVersion;
+   if Written>0 then begin
+    Previous:=Graph.Versions[Written].Previous;
+    if Previous>0 then begin
+     result:='('+Name(Written)+'='+Name(Previous)+','+result+')';
+    end;
+   end;
+  end;
+ end;
+
+ procedure WriteRegion(const aID:TGUSLInt32); forward;
+
+ procedure Arm(const aChild,aFrom,aEntry,aExit:TGUSLInt32);
+ begin
+  aLine('{');
+  inc(aIndent);
+  Edge(aFrom,aEntry);
+  WriteRegion(aChild);
+  Edge(After(aChild,aEntry),aExit);
+  dec(aIndent);
+  aLine('}');
+ end;
+
+ procedure WriteLoop(const aRegion:TGUSLIRRegion);
+ var Head,Test,Body,Step,Merge,FromBlock,Child:TGUSLInt32;
+     Condition,Update,ContinueCondition:TGUSLUTF8String;
+     Declaration:TGUSLIRRegion;
+ begin
+  Head:=aRegion.LoopHead;
+  Test:=Graph.Blocks[Head].Target;
+  Body:=Graph.Blocks[Test].Target;
+  Step:=Graph.Blocks[Head].ContinueTarget;
+  Merge:=Graph.Blocks[Head].Merge;
+  FromBlock:=aRegion.EntryBlock;
+  Child:=aRegion.Children[length(aRegion.Children)-1];
+
+  aLine('{');
+  inc(aIndent);
+  Condition:='true';
+  Update:='';
+  if aRegion.Inputs[0]>=0 then begin
+   Condition:=Text(aRegion.Inputs[0]);
+  end;
+  if aRegion.ForLoop then begin
+   WriteRegion(aRegion.Children[0]);
+   FromBlock:=After(aRegion.Children[0],FromBlock);
+   if aRegion.Children[1]>=0 then begin
+    Declaration:=aModule.RegionAt(aRegion.Children[1]);
+    aLine('bool '+aNameOf(Declaration.Variables[0])+';');
+    Condition:='('+aNameOf(Declaration.Variables[0])+'='+Text(Declaration.Inputs[0])+')';
+   end;
+   if aRegion.Inputs[1]>=0 then begin
+    Update:=Text(aRegion.Inputs[1]);
+   end;
+  end;
+
+  Edge(FromBlock,Head);
+  if aRegion.TestAfterBody then begin
+   aLine('do {');
+  end else begin
+   Update:=Sequence(Update,Copies(Step,Head));
+   aLine('for(;;'+Update+') {');
+  end;
+  inc(aIndent);
+  Edge(Head,Test);
+  if (not aRegion.TestAfterBody) and (aRegion.Inputs[0]>=0) then begin
+   aLine('if(!('+Condition+')) {');
+   inc(aIndent);
+   Edge(Test,Merge);
+   aLine('break;');
+   dec(aIndent);
+   aLine('}');
+  end;
+  Edge(Test,Body);
+  WriteRegion(Child);
+  Edge(After(Child,Body),Step);
+  dec(aIndent);
+  if aRegion.TestAfterBody then begin
+   ContinueCondition:=Sequence(Copies(Step,Head),'true');
+   Update:=Sequence(Copies(Step,Merge),'false');
+   aLine('} while(('+Condition+')?('+ContinueCondition+'):('+Update+'));');
+  end else begin
+   aLine('}');
+  end;
+  dec(aIndent);
+  aLine('}');
+ end;
+
+ procedure WriteSwitch(const aID:TGUSLInt32;const aRegion:TGUSLIRRegion);
+ var Dispatch:TGUSLIRFlowBlock;
+     Index,Entry,Next:TGUSLInt32;
+     Flag,Suffix,Transfers:TGUSLUTF8String;
+     TrackDispatch:boolean;
+ begin
+  Dispatch:=Graph.Blocks[aRegion.EntryBlock];
+  Flag:='gusl_dispatch'+IntToStr(aID);
+  Suffix:=':';
+  if aModule.ValueRef(aRegion.Inputs[0]).ExpressionType.Base=TGUSLBase.UInt then begin
+   Suffix:='u:';
+  end;
+  aLine('{');
+  inc(aIndent);
+  // Distinguish dispatch from fall-through only at labels with incoming copies.
+  TrackDispatch:=(Dispatch.Target=Dispatch.Merge) and (length(Copies(aRegion.EntryBlock,Dispatch.Merge))>0);
+  for Index:=0 to Dispatch.Cases.Count-1 do begin
+   if length(Copies(aRegion.EntryBlock,Dispatch.Cases.Items[Index]))>0 then begin
+    TrackDispatch:=true;
+    break;
+   end;
+  end;
+  if TrackDispatch then begin
+   aLine('bool '+Flag+'=true;');
+  end;
+  aLine('switch('+Text(aRegion.Inputs[0])+') {');
+  inc(aIndent);
+  for Index:=0 to length(aRegion.Cases)-1 do begin
+   Entry:=Dispatch.Cases.Items[Index];
+   if aRegion.Cases[Index].IsDefault then begin
+    aLine('default:');
+   end else begin
+    aLine('case '+IntToStr(aRegion.Cases[Index].Value)+Suffix);
+   end;
+   Transfers:=Copies(aRegion.EntryBlock,Entry);
+   if length(Transfers)>0 then begin
+    aLine('if('+Flag+') { '+Transfers+'; }');
+   end;
+   if TrackDispatch then begin
+    aLine(Flag+'=false;');
+   end;
+   WriteRegion(aRegion.Children[Index]);
+   if (Index+1)<length(aRegion.Children) then begin
+    Next:=Dispatch.Cases.Items[Index+1];
+   end else begin
+    Next:=Dispatch.Merge;
+   end;
+   Edge(After(aRegion.Children[Index],Entry),Next);
+  end;
+  if Dispatch.Target=Dispatch.Merge then begin
+   Transfers:=Copies(aRegion.EntryBlock,Dispatch.Merge);
+   if length(Transfers)>0 then begin
+    // A final fall-through has already transferred its values into the merge.
+    aLine('default: if('+Flag+') { '+Transfers+'; }');
+   end;
+  end;
+  dec(aIndent);
+  aLine('}');
+  dec(aIndent);
+  aLine('}');
+ end;
+
+ procedure WriteRegion(const aID:TGUSLInt32);
+ var Region,Item:TGUSLIRRegion;
+     Block:TGUSLIRFlowBlock;
+     Index,Definition:TGUSLInt32;
+     Value:TGUSLOperand;
+ begin
   if aID<0 then begin
    exit;
   end;
   Region:=aModule.RegionAt(aID);
-  Wrap:=aBraces or ((Region.Op=TGUSLIRRegionOp.Block) or ((Region.Op=TGUSLIRRegionOp.Loop) and Region.ForLoop));
-  if Wrap then begin
-   aLine('{');
-   inc(aIndent);
+  if Region.EntryBlock<0 then begin
+   exit;
   end;
+  Block:=Graph.Blocks[Region.EntryBlock];
   case Region.Op of
    TGUSLIRRegionOp.Block:begin
-    for Index in Region.Children do begin
-     WriteRegion(Index,false);
-    end;
-   end;
-   TGUSLIRRegionOp.Selection:begin
-    aLine('if('+Text(Region.Inputs[0])+')');
-    WriteRegion(Region.Children[0],true);
-    if Region.Children[1]>=0 then begin
-     aLine('else');
-     WriteRegion(Region.Children[1],true);
-    end;
-   end;
-   TGUSLIRRegionOp.Loop:begin
-    if Region.ForLoop then begin
-     WriteRegion(Region.Children[0],false);
-     if Region.Children[1]>=0 then begin
-      Declaration:=aModule.RegionAt(Region.Children[1]);
-      Name:=aNameOf(Declaration.Variables[0]);
-      aLine('bool '+Name+';');
-      Condition:='('+Name+'='+Text(Declaration.Inputs[0])+')';
-     end else if Region.Inputs[0]>=0 then begin
-      Condition:=Text(Region.Inputs[0]);
-     end else begin
-      Condition:='true';
-     end;
-     Step:='';
-     if Region.Inputs[1]>=0 then begin
-      Step:=Text(Region.Inputs[1]);
-     end;
-     aLine('for(;'+Condition+';'+Step+')');
-     WriteRegion(Region.Children[2],true);
-    end else if Region.TestAfterBody then begin
-     aLine('do');
-     WriteRegion(Region.Children[0],true);
-     aLine('while('+Text(Region.Inputs[0])+');');
-    end else begin
-     aLine('while('+Text(Region.Inputs[0])+')');
-     WriteRegion(Region.Children[0],true);
-    end;
-   end;
-   TGUSLIRRegionOp.Switch:begin
-    Selector:=aModule.Operand(Region.Inputs[0]);
-    Suffix:=':';
-    if Selector.ExpressionType.Base=TGUSLBase.UInt then begin
-     Suffix:='u:';
-    end;
-    aLine('switch('+aExpression(Selector,false)+') {');
+    aLine('{');
     inc(aIndent);
-    for Index:=0 to length(Region.Cases)-1 do begin
-     if Region.Cases[Index].IsDefault then begin
-      aLine('default:');
-     end else begin
-      aLine('case '+IntToStr(Region.Cases[Index].Value)+Suffix);
-     end;
-     WriteRegion(Region.Children[Index],true);
+    for Index in Region.Children do begin
+     WriteRegion(Index);
     end;
     dec(aIndent);
     aLine('}');
    end;
+   TGUSLIRRegionOp.Selection:begin
+    aLine('if('+Text(Region.Inputs[0])+')');
+    Arm(Region.Children[0],Region.EntryBlock,Block.Target,Block.Merge);
+    aLine('else');
+    Arm(Region.Children[1],Region.EntryBlock,Block.FalseTarget,Block.Merge);
+   end;
+   TGUSLIRRegionOp.Loop:begin
+    WriteLoop(Region);
+   end;
+   TGUSLIRRegionOp.Switch:begin
+    WriteSwitch(aID,Region);
+   end;
+   TGUSLIRRegionOp.Break_,TGUSLIRRegionOp.Continue_:begin
+    Edge(Region.EntryBlock,Block.Target);
+    if Region.Op=TGUSLIRRegionOp.Break_ then begin
+     aLine('break;');
+    end else begin
+     aLine('continue;');
+    end;
+   end;
+   TGUSLIRRegionOp.Declare:begin
+    for Index:=0 to length(Region.Variables)-1 do begin
+     Definition:=Region.Definitions[Index];
+     if Definition>0 then begin
+      if Region.Inputs[Index]>=0 then begin
+       aLine(Name(Definition)+'='+Text(Region.Inputs[Index])+';');
+      end;
+     end else begin
+      Item:=Region;
+      Item.Variables:=[Region.Variables[Index]];
+      Item.Inputs:=[Region.Inputs[Index]];
+      aLeaf(Item);
+     end;
+    end;
+   end;
+   TGUSLIRRegionOp.Evaluate:begin
+    Value:=aModule.ValueRef(Region.Inputs[0]);
+    if Value.Valid then begin
+     aLine(Text(Region.Inputs[0])+';');
+     if ((Value.Op=TGUSLIRValueOp.Call) and (Value.Info.Kind=TGUSLCallKind.Builtin)) and
+        (GUSLBuiltinAt(Value.Info.Builtin).Code=TGUSLBuiltinCode.EmitMeshTasks) then begin
+      aLine('return;');
+     end;
+    end;
+   end;
+   TGUSLIRRegionOp.Return_:begin
+    if Region.Inputs[0]>=0 then begin
+     aLine('return '+Text(Region.Inputs[0])+';');
+    end else begin
+     aLine('return;');
+    end;
+   end;
    else begin
-    aLeaf(aModule.Leaf(aID));
+    aLeaf(Region);
    end;
   end;
-  if Wrap then begin
-   dec(aIndent);
-   aLine('}');
-  end;
-
  end;
 
 begin
- WriteRegion(aRoot,false);
+
+ Graph:=aModule.Graph(aFunction);
+ Root:=aModule.FunctionRoot(aFunction);
+ aLine('{');
+ inc(aIndent);
+ Storage:=Default(TGUSLIRRegion);
+ Storage.Op:=TGUSLIRRegionOp.Declare;
+ Storage.Inputs:=[-1];
+ for Version:=1 to length(Graph.Versions)-1 do begin
+  if Graph.Versions[Version].Representative=Version then begin
+   Storage.Variables:=[Graph.Versions[Version].Storage];
+   aLeaf(Storage);
+   if Graph.Versions[Version].Phi and (length(Graph.Versions[Version].Incoming)>0) then begin
+    aLine(aTypeName(Storage.Variables[0].VariableType)+' gusl_edge'+IntToStr(Version)+';');
+   end;
+  end;
+ end;
+ WriteRegion(Root);
+ dec(aIndent);
+ aLine('}');
+
 end;
 
 end.

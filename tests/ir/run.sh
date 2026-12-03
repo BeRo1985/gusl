@@ -35,7 +35,7 @@ for optimization in -Od -O; do
     ./guslc --codegen ssa "$optimization" --target-env vulkan1.0 "$testdir/module-swap.comp.gusl" -o module.spv
     spirv-val --target-env vulkan1.0 module.spv
     spirv-dis module.spv -o module.spvasm
-    grep -q 'OpPhi ' module.spvasm
+    grep -q 'OpPhi %v2uint ' module.spvasm
     grep -q 'OpLoopMerge ' module.spvasm
     grep -q 'OpSwitch ' module.spvasm
 done
