@@ -1784,11 +1784,20 @@ var LayoutIndex:TGUSLInt32;
 
  function MemoryAccess(const aVariable:TGUSLVariable):TGUSLUTF8String;
  var Qualifier:TGUSLMemoryQualifier;
+     Qualifiers:TGUSLMemoryQualifiers;
  begin
+  Qualifiers:=aVariable.MemoryQualifiers;
+  if aVariable.Kind=TGUSLVariableKind.Buffer then begin
+   Include(Qualifiers,TGUSLMemoryQualifier.Coherent);
+   // A later ordinary load can alias an atomic update through another block index.
+   if (aVariable.DescriptorLength>0) and aVariable.AtomicAccess then begin
+    Include(Qualifiers,TGUSLMemoryQualifier.Volatile_);
+   end;
+  end;
+
   result:='';
   for Qualifier:=low(Qualifier) to high(Qualifier) do begin
-   if (Qualifier in aVariable.MemoryQualifiers) or
-      ((Qualifier=TGUSLMemoryQualifier.Coherent) and (aVariable.Kind=TGUSLVariableKind.Buffer)) then begin
+   if Qualifier in Qualifiers then begin
     result:=result+GUSLMemoryQualifierNames[Qualifier]+' ';
    end;
   end;
@@ -2361,6 +2370,10 @@ begin
  if fProgram.Options.GLSLCompatibility and (fVersion>=150) then begin
   fOutput.Insert(0,'#version '+IntToStr(fVersion)+' compatibility');
  end else begin
+  // GLSL 1.40 exposes fixed-function built-ins through the OpenGL 3.1 extension.
+  if fProgram.Options.GLSLCompatibility then begin
+   fOutput.Insert(0,'#ifdef GL_ARB_compatibility'+#10+'#extension GL_ARB_compatibility : enable'+#10+'#endif');
+  end;
   fOutput.Insert(0,'#version '+IntToStr(fVersion));
  end;
 
